@@ -92,6 +92,7 @@ export const NovelList: React.FC<NovelListProps> = ({ state, onRetry, onPrefetch
             <tbody
               key={novel.id}
               className="entry-group"
+              data-home-work-href={`/read/${encodeURIComponent(novel.id)}`}
               onClick={() => openNovel(novel.id)}
               onPointerEnter={() => onPrefetch?.(novel.id)}
               onFocus={() => onPrefetch?.(novel.id)}

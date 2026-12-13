@@ -10,7 +10,7 @@ import { loadReaderIndentMode, saveReaderIndentMode } from './services/readerPre
 import { insertNovelWithAuthorIndentFallback } from './services/supabaseCompatibility';
 import { FootnoteMode } from './components/FootnoteRenderer';
 import { BASE_PATH, getLegacyHashPath, navigate, parseRoute as parseAppRoute } from './router';
-import { useNovelList } from './features/novels/useNovelList';
+import { finishHomePreview, useNovelList } from './features/novels/useNovelList';
 import { novelsToSummaries } from './features/novels/novelSummaries';
 import { clearNovelReadCache, evictNovelReadCache, peekNovelReadCache, writeNovelReadCache } from './lib/cache/novelReadCache';
 import { clearNovelListCache } from './lib/cache/novelListCache';
@@ -105,6 +105,16 @@ const App: React.FC = () => {
       [currentPage, searchQuery],
     ),
   );
+
+  useLayoutEffect(() => {
+    if (!document.documentElement.hasAttribute('data-fast-home')) return;
+    // Reveal the full UI as soon as React mounts, unless doing so would hide
+    // usable work links that arrived early. The pending fetch is still shared.
+    const earlyLinks = document.querySelector('#fast-home-list a');
+    if (!earlyLinks || view !== 'list' || currentPage !== 1 || searchQuery || supabaseListState.status !== 'loading') {
+      finishHomePreview();
+    }
+  }, [view, currentPage, searchQuery, supabaseListState]);
 
   const { listState: supabaseRyuseigaiListState } = useNovelList(
     isSupabaseMode && view === 'ryuseigai',

@@ -29,6 +29,7 @@ export default defineConfig({
     port: 5180,
     reuseExistingServer: false,
     env: {
+      VITE_FAST_HOME: '1',
       VITE_SUPABASE_URL: 'http://127.0.0.1:54329',
       VITE_SUPABASE_ANON_KEY: 'e2e-test-anon-key',
       VITE_ADMIN_PASSWORD: '',
