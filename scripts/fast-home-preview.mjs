@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-const bootstrap = readFileSync(new URL('./fast-home-bootstrap.js', import.meta.url), 'utf8').trim();
+// HTML parsing normalizes CRLF and CR before checking an inline script's CSP hash.
+export const normalizeInlineScript = (source) => source.replace(/\r\n?/g, '\n').trim();
+const bootstrap = normalizeInlineScript(readFileSync(new URL('./fast-home-bootstrap.js', import.meta.url), 'utf8'));
 const shell = '<section id="fast-home" aria-label="公開ホーム"><header><h1>文章アリの穴NEO</h1><p>匿名で文章を投稿・添削できる場所</p><nav aria-label="メニュー"><a href="/">作品一覧</a>　<a href="/post">投稿する</a></nav></header><h2>作品一覧</h2><p id="fast-home-status" role="status">作品一覧を読み込んでいます……</p><ul id="fast-home-list"></ul></section>';
 const css = '#fast-home{display:none}html[data-fast-home] #root{display:none}html[data-fast-home] #fast-home{display:block;box-sizing:border-box;max-width:64rem;margin:auto;padding:1rem;font-family:system-ui,sans-serif}#fast-home h1,#fast-home h2{margin:.55em 0}#fast-home-list{padding-inline-start:1.4rem}#fast-home-list a{display:inline-block;padding:.3rem 0}';
 

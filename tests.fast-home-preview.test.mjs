@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { fastHomePreview } from './scripts/fast-home-preview.mjs';
+import { fastHomePreview, normalizeInlineScript } from './scripts/fast-home-preview.mjs';
 
 const enabled = {
   VITE_FAST_HOME: '1',
@@ -34,4 +34,10 @@ test('rejects off-origin endpoints and service credentials', () => {
   assert.throws(() => fastHomePreview({ ...enabled, VITE_SUPABASE_ANON_KEY: 'sb_secret_test' }, 'production'));
   const serviceRole = 'eyJ.test-'.replace('test-', Buffer.from(JSON.stringify({ role: 'service_role' })).toString('base64url')) + '.signature';
   assert.throws(() => fastHomePreview({ ...enabled, VITE_SUPABASE_ANON_KEY: serviceRole }, 'production'));
+});
+
+test('normalizes a Windows checkout before calculating the browser CSP hash', () => {
+  const lf = 'a();\nb();\nc();';
+  assert.equal(normalizeInlineScript('a();\r\nb();\rc();\r\n'), lf);
+  assert.equal(normalizeInlineScript(lf), lf);
 });
