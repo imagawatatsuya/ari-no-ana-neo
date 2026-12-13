@@ -115,3 +115,41 @@ test('online reader revalidates edits, comments and visibility across visits', a
   await expect(page.locator('.ryuseigai-entry')).toHaveCount(1);
   await expect(page.locator('.ryuseigai-entry-score')).toHaveCount(0);
 });
+
+test('the home exposes an early work link before React and reuses the RPC result after mounting', async ({ page }) => {
+  let release = () => {};
+  const hold = new Promise<void>((done) => { release = done; });
+  let reads = 0;
+  const title = '<img src=x onerror=alert(1)>';
+  await page.route('**/assets/index-*.js', async (route) => {
+    await hold;
+    await route.continue();
+  });
+  await page.route('http://127.0.0.1:54329/**', async (route) => {
+    if (new URL(route.request().url()).pathname.endsWith('/rpc/list_public_novels')) {
+      reads++;
+      expect(route.request().postDataJSON()).toEqual({ p_offset: 0, p_limit: 20, p_search: null, p_is_ryuseigai: false });
+      await route.fulfill({ json: [{
+        id: 'early-link', title, author: '作者', date: '2026-01-01T00:00:00Z',
+        total_count: 1, comment_count: 0, vote_count: 0, vote_sum: 0, view_count: 0,
+      }] });
+    } else {
+      await route.fulfill({ json: [] });
+    }
+  });
+  await page.goto('/', { waitUntil: 'commit' });
+  try {
+    const early = page.locator('#fast-home-list a');
+    await expect(early).toBeVisible();
+    await expect(early).toHaveText(title);
+    await expect(early).toHaveAttribute('href', '/read/early-link');
+    await expect(early.locator('img')).toHaveCount(0);
+    await early.focus();
+  } finally { release(); }
+  await expect(page.locator('#fast-home')).toHaveCount(0);
+  const main = page.locator('.entry-title-link');
+  await expect(main).toBeVisible();
+  await expect(main).toHaveText(title);
+  await expect(page.locator('[data-home-work-href="/read/early-link"]')).toBeFocused();
+  expect(reads).toBe(1);
+});

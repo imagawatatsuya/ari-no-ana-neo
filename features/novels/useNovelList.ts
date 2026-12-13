@@ -5,8 +5,25 @@ import {
   novelListParamsKey,
   type NovelListCacheEntry,
 } from '../../lib/cache/novelListCache';
-import { fetchNovelListPage, NovelListQueryParams } from '../../services/supabase/novelQueries';
+import { fetchNovelListPage, NovelListQueryParams, type InitialHomeRpc } from '../../services/supabase/novelQueries';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+
+declare global {
+  interface Window { __ariFastHomeRequest?: InitialHomeRpc }
+}
+
+export function finishHomePreview() {
+  const shell = document.getElementById('fast-home');
+  const active = document.activeElement;
+  const href = active instanceof HTMLAnchorElement && shell?.contains(active) ? active.getAttribute('href') : null;
+  document.documentElement.removeAttribute('data-fast-home');
+  shell?.remove();
+  if (href) {
+    const replacement = Array.from(document.querySelectorAll<HTMLElement>('#root a, #root [data-home-work-href]'))
+      .find((link) => (link.getAttribute('href') ?? link.getAttribute('data-home-work-href')) === href);
+    replacement?.focus({ preventScroll: true });
+  }
+}
 
 export { novelListParamsKey } from '../../lib/cache/novelListCache';
 
@@ -28,6 +45,9 @@ export function useNovelList(
   const [totalCount, setTotalCount] = useState(0);
   const requestIdRef = useRef(0);
   const paramsKey = novelListParamsKey(params);
+  const initialMatch = params.page === 1 && !params.search.trim() && !params.isRyuseigai && params.pageSize === 20;
+  const initialRpc = useRef<InitialHomeRpc | undefined>(undefined);
+  const visited = useRef(false);
 
   // ページ切替時にペイント前へ古い一覧を消す（別ページの作品が一瞬見えるのを防ぐ）
   useLayoutEffect(() => {
@@ -46,9 +66,18 @@ export function useNovelList(
     if (!enabled) return;
 
     const requestId = ++requestIdRef.current;
+    if (!visited.current) {
+      visited.current = true;
+      if (initialMatch && window.__ariFastHomeRequest) {
+        initialRpc.current = window.__ariFastHomeRequest;
+        delete window.__ariFastHomeRequest;
+      }
+    }
+    const pending = initialMatch ? initialRpc.current : undefined;
 
     const load = async () => {
-      const result = await fetchNovelListPage(params);
+      const result = await fetchNovelListPage(params, pending);
+      if (initialRpc.current === pending) initialRpc.current = undefined;
       if (requestId !== requestIdRef.current) return;
 
       if (result.ok) {
@@ -78,6 +107,7 @@ export function useNovelList(
     };
 
     void load();
+    return () => { ++requestIdRef.current; };
     // paramsKey が変わったときだけ再取得（params オブジェクト参照は毎 render で変わる）
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, paramsKey]);

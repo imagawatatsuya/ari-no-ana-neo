@@ -48,8 +48,13 @@ const mapRpcRow = (row: RpcRow, isRyuseigai: boolean): NovelSummary => {
   };
 };
 
+export type InitialHomeRpc = Promise<{
+  data: RpcRow[] | null;
+  error: { code?: string; message: string } | null;
+}>;
+
 /** RPC で一覧を1回取得。未デプロイ時は最適化フォールバックへ */
-export async function fetchNovelListPage(params: NovelListQueryParams): Promise<NovelListFetchResult> {
+export async function fetchNovelListPage(params: NovelListQueryParams, initialRpc?: InitialHomeRpc): Promise<NovelListFetchResult> {
   if (!supabase) {
     return { ok: false, message: 'Supabase が設定されていません。' };
   }
@@ -58,12 +63,12 @@ export async function fetchNovelListPage(params: NovelListQueryParams): Promise<
   const offset = (params.page - 1) * pageSize;
   const trimmed = params.search.trim();
 
-  const rpcResult = await supabase.rpc('list_public_novels', {
+  const rpcResult = await (initialRpc ?? supabase.rpc('list_public_novels', {
     p_offset: offset,
     p_limit: pageSize,
     p_search: trimmed || null,
     p_is_ryuseigai: params.isRyuseigai,
-  });
+  }));
 
   if (!rpcResult.error && rpcResult.data) {
     const rows = rpcResult.data as RpcRow[];
