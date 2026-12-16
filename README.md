@@ -1,148 +1,130 @@
 # 文章アリの穴NEO
 
-2000年代中盤のテキストサイト・投稿サイトの懐かしい雰囲気を再現したReactアプリケーション。
+2000年代中盤のテキストサイト・投稿サイトの雰囲気を現代のWeb環境で再現した、小説・文章投稿サイトです。
 
-🔗 **Live Demo:** https://ari.denmei.org/
+🔗 **公開サイト:** https://ari.denmei.org/
 
-## 概要
+## できること
 
-このプロジェクトは、かつてのインターネット文化の象徴であったテキストサイトや投稿サイトの風情をモダンなWeb技術で蘇らせたものです。Supabaseをバックエンドとして利用し、投稿・感想の保存と取得を行います。
+- 作品を読む
+- タイトル・作者名で作品を検索する
+- 作品を投稿する
+- 投稿前にプレビューで確認する
+- 作品へ感想と5段階評価を付ける
+- 読みやすい字下げ表示を選ぶ
+- 長い作品を分割して読み、しおりから続きを開く
+- 脚注や本文中URLを読みやすく表示する
+- 管理者は作品の編集・削除・公開 / 非公開を管理する
 
-## 主な機能
+## 作品を読む
 
-- **5段階評価** — 感想に「とても良い / 良い / 普通 / 良くない / 最悪」を付けられる。採点しない票はポイントの合計・平均・投票数に含めない
-- **2段階投稿** — 入力 → プレビュー確認 → 送信のフロー（原稿用紙換算枚数表示付き）
-- **脚注レンダラー** — 本文内のURL自動リンク化 + 脚注構文のポップアップ表示
-- **字下げ設定** — 投稿者の意図（自動字下げなし / 自動字下げあり）と、読者の表示設定（なし / 自動 / 投稿者設定）を分離して管理。未設定の読者は投稿者設定に従い、保存済みの読者設定は維持する。表示用コピーでは一字の標準字下げマーカーを読者設定に応じて整理し、二字以上の手動空白は保持
-- **公開ホームの先行表示** — 画面の枠を先に表示し、作品一覧はアプリの起動と並行して取得します。[仕組みと無効化方法](docs/FAST-HOME-PREVIEW.md)
-- **サーバーサイドページング** — Supabaseモードでは20件/页のサーバー側ページング
-- **作品検索** — タイトル・作者を検索（オンラインはDB側、オフラインは端末内）
-- **分割読み・しおり** — 作品を短い断片に分けて読み、作品ごとに続きから再開
-- **オフラインフォールバック** — Supabase未設定時は localStorage + シードデータで動作
-- **管理ダッシュボード** — Supabase Auth ログイン + RLS で編集 / 削除 / 非表示を制御
-  - 作品の編集・削除
-  - 非表示/公開トグル（Supabase `is_hidden` 列と同期）
-  - 一括非表示/公開（チェックボックス選択）
-  - フィルタタブ（全て / 公開中 / 非表示）
-- **日本語組版** — ezdog由来のCSS組版（禁則処理・ぶら下げ・両端揃え）
-- **モバイルレスポンシブ** — iPhone 8相当の画面幅に対応
-- **連投制限** — UIとDBで60秒クールダウン。オンラインは接続元・投稿種別ごとに判定
-- **公開制御と再取得** — 非表示作品と感想はRLSで一般閲覧を拒否。読書キャッシュは30秒で失効し、再訪・画面復帰・表示中の30秒間隔で最新データを確認
-- **閲覧数カウント** — Supabase RPC（`increment_novel_view`）で安全に加算
+トップページから作品を選ぶと本文を読めます。
 
-> ✅ 推奨構成: 管理認証は Supabase Auth、更新・削除権限は RLS（`admin_users` テーブル）で制御します。
+読書画面では、作品によって次の機能を利用できます。
 
-## 技術スタック
+- 脚注表示
+- URL自動リンク
+- 字下げ表示の変更
+- 分割読み
+- しおり / 続きから再開
+- 感想・評価
 
-- **Frontend:** React 18 + TypeScript 5.5
-- **Backend:** Supabase (PostgreSQL + Auth + RLS)
-- **Deployment:** GitHub Actions → Cloudflare Workers Static Assets または GitHub Pages
-- **Build Tool:** Vite 7.3 / Node.js 22.12以上（CIは22系）
-- **Routing:** History APIベースのクライアントルーティング（`/`、`/read/:id`、`/ryuseigai`、`/ryuseigai/read/:id`、`/post`、`/admin`、`/page/:n`）。旧hash形式（`#read/:id`、`#post`、`#admin`、`#page/:n` など）はHistory API URLへ互換変換します。
+### 字下げ表示
 
-## インストール・セットアップ
+読者側では、投稿者が指定した字下げ設定に従うか、自分の表示設定を選べます。
 
-### 1. リポジトリをクローン
+投稿者が手動で入れた二字以上の空白など、意図的なレイアウトはできるだけ保持します。
 
-```bash
-git clone https://github.com/imagawatatsuya/ari-no-ana-neo.git
-cd ari-no-ana-neo
+詳しい仕様は [字下げ仕様](docs/INDENTATION_SPEC.md) を参照してください。
+
+## 作品を投稿する
+
+投稿画面:
+
+https://ari.denmei.org/post
+
+基本的な流れ:
+
+1. タイトル、作者名、本文などを入力する
+2. 必要に応じて本文の自動字下げを選ぶ
+3. プレビューで見た目を確認する
+4. 内容に問題がなければ投稿する
+
+投稿画面では原稿用紙換算枚数も確認できます。
+
+### 執筆しながら確認したい場合
+
+左右分割で本文を書きながらリアルタイム確認できる専用ツールがあります。
+
+🔗 **ari-preview-editor:** https://imagawatatsuya.github.io/ari-preview-editor/
+
+preview-editor は執筆・推敲・組版確認専用です。  
+完成後は本文を**手動でコピーして本サイトの投稿画面へ貼り付ける**のが正式な使い方です。
+
+直接投稿・ログイン・Supabase連携は行いません。
+
+## 脚注
+
+本文では次の形式の脚注を利用できます。
+
+```text
+本文中の脚注です[^1]。
+
+[^1]: ここが脚注本文です。
 ```
 
-### 2. 依存パッケージのインストール
+表示方法は読書画面の設定に応じて、スクロールまたはツールチップで表示されます。
 
-```bash
-npm ci
-```
+## 感想と評価
 
-### 3. 環境変数を設定
+感想には次の5段階評価を付けられます。
 
-プロジェクトルートに `.env.local` ファイルを作成し、以下の内容を記述してください：
+- とても良い
+- 良い
+- 普通
+- 良くない
+- 最悪
 
-```bash
-cp .env.example .env.local
-```
+採点せず感想だけ送ることもできます。未採点の感想は評価点・平均・投票数には含まれません。
 
-```env
-# Supabase Configuration (SupabaseのProject Settingsから取得)
-VITE_SUPABASE_URL=your_supabase_project_url
-VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
+連続投稿には一定時間の制限があります。
 
-# 任意: Supabase未使用のローカル運用でのみ管理画面PWを使う場合
-# VITE_ADMIN_PASSWORD=your_local_admin_password
-```
+## 管理画面
 
-### 4. Supabaseの初期設定
+管理者用画面では、認証後に次の操作ができます。
 
-1. [Supabase](https://supabase.com/) で新しいプロジェクトを作成
-2. `supabase_schema_v2.sql` の内容をコピー
-3. Supabaseの SQL Editor で実行してテーブル / RLS / policy / RPC を作成
-   - 新規DBは続けて `supabase/migrations/20260730_list_public_novels.sql` を適用します
-   - 既存DBは [マイグレーション手順](docs/SUPABASE_MIGRATIONS.md) に従い、未適用分だけ適用してください
-4. Supabase Auth で管理者ユーザーを作成（Email+Password）
-5. 作成したユーザーID（auth.users.id）を `admin_users` に登録
+- 作品の編集
+- 作品の削除
+- 公開 / 非公開の切り替え
+- 複数作品の一括公開 / 非公開
+- 公開状態による絞り込み
 
-### 5. ローカル開発サーバーを起動
+本番では Supabase Auth とRLSを利用して管理権限を制御します。
 
-```bash
-npm run dev
-```
+## オフライン時
 
-ブラウザで http://localhost:5173 にアクセスして実行を確認できます。
+Supabaseが利用できない構成では、ローカルデータとシードデータを使った表示に切り替わる場合があります。
 
-## デプロイ
+本番公開サイトで通信障害が発生している場合、投稿や最新データの取得は正常に行えないことがあります。
 
-このプロジェクトはGitHub Actionsで自動デプロイします。PR時とデプロイ前にLinux / Windowsの単体・DBテスト、ビルド、Chromium / WebKitのE2Eと依存監査を実行し、失敗時はデプロイしません。公開先の設定と切り戻しは [運用手順](docs/OPERATIONS.md#cloudflare-workers-への切り替え) を参照してください。
+## このREADMEについて
 
-```bash
-npm test
-npm run build
-npx playwright install chromium webkit
-npm run test:e2e
-npm audit --audit-level=moderate
-```
+このREADMEは、サイトの目的と基本的な使い方を確認するための取扱説明書です。
 
-DBテストはPGlite内のPostgreSQLでRLS・トリガー・既存DB移行を検証します。E2Eは専用のビルド出力 `.e2e/` とポート5179 / 5180を使用し、Supabase未接続のローカル動作とモックAPIを使うオンライン動作を検証します。本番DBへの接続や投稿は行いません。E2E用管理パスワードはテスト用ビルドにだけ渡し、公開用の `dist/` には含めません。
+開発環境、テスト、デプロイ、DB移行、セキュリティ、preview-editorとの同期などの保守情報は [docs/README.md](docs/README.md) に整理しています。
 
-マージの必須チェック設定と障害時の復旧は [運用手順](docs/OPERATIONS.md) を参照してください。
+## 開発・保守ドキュメント
 
-Viteのビルドは独自ドメインのroot deployment向けに絶対アセットパス（`base: '/'`）を使います。`router.ts` はViteのbase、生成されたasset path、現在のpathnameからproject pathを検出し、History APIのURLに適用します。GitHub Pagesのdeep linkは `public/404.html` が一時保存してアプリへ引き渡します。
+開発や運用を行う場合は、まず [ドキュメント一覧](docs/README.md) を参照してください。
 
-正式URL、canonical、OG URL、sitemap、robotsのSitemap URLは `https://ari.denmei.org/` に統一しています。
+## 由来
 
-### デプロイ設定
+このプロジェクトは、かつての「2ch文章アリの穴」の雰囲気を参考にしています。
 
-`.github/workflows/deploy.yml` に設定が含まれています。
+参考アーカイブ:
 
-### 環境変数の登録
-
-GitHub上でデプロイするには、以下の手順で環境変数を登録してください：
-
-1. リポジトリの **Settings** にアクセス
-2. **Secrets and variables > Actions** を選択
-3. 以下の変数を新規作成：
-   - `VITE_SUPABASE_URL`
-   - `VITE_SUPABASE_ANON_KEY`
-
-## セキュリティに関する注意
-
-このリポジトリにはAPIキーなどの機密情報は含まれていません。必ず環境変数を通じて設定してください。本番環境ではSupabaseの行レベルセキュリティ（RLS）の設定を確認してください。
-
-## 参考
-
-このプロジェクトのインスピレーション元となった「2ch文章アリの穴」は、以下のアーカイブで確認できます：
-
-🔗 [Web Archive - アリの穴](https://web.archive.org/web/20130729143317/http://ana.vis.ne.jp/ali/)
+https://web.archive.org/web/20130729143317/http://ana.vis.ne.jp/ali/
 
 ## ライセンス
 
-詳細はリポジトリを参照してください。
-
-## 今後の予定
-
-- [ ] Supabase無料枠の7日停止対策（定期アクセス or 有料プラン移行）
-- [ ] 他の機能拡張
-
----
-
-**最終更新:** 2026年10月22日
+ライセンスは [LICENSE](LICENSE) を参照してください。
