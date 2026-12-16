@@ -2,9 +2,9 @@
 
 本番リポジトリ [ari-no-ana-neo](https://github.com/imagawatatsuya/ari-no-ana-neo) を**正**とし、執筆用ツール [ari-preview-editor](https://github.com/imagawatatsuya/ari-preview-editor) へレンダリング部分を自動同期する。
 
-`ari-preview-editor` は本文の入力・表示だけを行うレンダリング用ツールで、Supabaseへの投稿・`authorIndentMode` の保存経路ではない。投稿者設定と投稿payloadの正本は本リポジトリの `components/PostForm.tsx` とする。将来プレビューエディタから投稿する場合は、`docs/INDENTATION_SPEC.md` の契約に従って別途投稿連携を実装する。
+`ari-preview-editor` は執筆中の本文を左右分割で確認する専用ツールで、Supabaseへの投稿経路ではない。投稿payloadの正本は本リポジトリの `components/PostForm.tsx` とする。プレビューエディタはブラウザ下書き保存、文字数・原稿用紙換算、本番相当プレビューを提供するが、投稿・認証・DB更新は行わない。
 
-同期対象の `FootnoteRenderer.tsx` は外部の型・サービスをimportせず、字下げ処理は本番アプリから `formatBody` として注入する。本プレビューエディタでは未指定時の原文表示を使うため、同期後も単独でビルドできる。
+`FootnoteRenderer.tsx` に加え、字下げポリシー `shared/editorIndentation.ts` も同期する。これにより本番とプレビューエディタで `jisage-core` の適用規則を同一に保つ。
 
 ## 同期されるファイル
 
@@ -12,6 +12,7 @@
 |---|---|
 | `components/FootnoteRenderer.tsx` | `components/FootnoteRenderer.tsx` |
 | `styles/footnote-renderer.css` | `styles/footnote-renderer.css` |
+| `shared/editorIndentation.ts` | `lib/editorIndentation.ts` |
 | `assets/fonts/*.woff2` | `assets/fonts/*.woff2` |
 | `public/licenses/OFL-Noto-Serif-JP.txt` | `public/licenses/OFL-Noto-Serif-JP.txt` |
 
@@ -65,7 +66,7 @@ pwsh scripts/bootstrap-preview-editor.ps1
 
 ## 動作確認
 
-1. `components/FootnoteRenderer.tsx` または `styles/footnote-renderer.css` を編集して `main` に push
+1. `components/FootnoteRenderer.tsx`、`styles/footnote-renderer.css`、または `shared/editorIndentation.ts` を編集して `main` に push
 2. `ari-no-ana-neo` の **Actions** タブで `Sync editor to preview-editor` が成功することを確認
 3. `ari-preview-editor` に `sync: update editor from ari-no-ana-neo@...` のコミットが入ることを確認
 
