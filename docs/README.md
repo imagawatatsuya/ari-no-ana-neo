@@ -33,6 +33,9 @@
 - [SYNC_EDITOR.md](SYNC_EDITOR.md)  
   `ari-preview-editor` と共有するレンダラー・CSS・字下げポリシーの同期仕様。
 
+- [MARGIN_NOTE_PLAN.md](MARGIN_NOTE_PLAN.md)  
+  将来実装する傍注機能のPC組版、スマホ2レイヤーUI、脚注との役割分担、preview-editor連携、受入基準。
+
 ## ルートにある補足資料
 
 - [../ezdog-typography.md](../ezdog-typography.md)  
