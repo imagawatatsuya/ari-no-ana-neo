@@ -55,7 +55,7 @@ test('narrow preview opens above the footer, restores position and focus', async
   expect(await panel.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
   const readingPosition = await page.evaluate(() => scrollY);
   await panel.evaluate(el => { el.scrollTop = el.scrollHeight; });
-  await expect(panel.getByRole('button')).toBeInViewport();
+  expect(await panel.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
   expect(await page.evaluate(() => scrollY)).toBe(readingPosition);
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
@@ -126,7 +126,7 @@ test('CRLF notes in Ryuseigai keep the reader scrollable and clean up on navigat
 
 test('ruby, footnotes and margin notes coexist in preview and fragmented reading', async ({ page }) => {
   const body = Array.from({ length: 5 }, (_, i) =>
-    '山道を歩く。'.repeat(25) + '｜夏目漱石《なつめそうせき》[~' + i + ']の作品[^' + i + ']。'
+    '山道を歩く。'.repeat(25) + '｜夏目漱石《なつめそうせき》[@' + i + ']の｜作品［＾' + i + '］。'
   ).join('\n\n') + '\n\n' + Array.from({ length: 5 }, (_, i) =>
     '[~' + i + ']: 傍注の内容\n[^' + i + ']: 脚注の内容'
   ).join('\n');
@@ -147,6 +147,81 @@ test('ruby, footnotes and margin notes coexist in preview and fragmented reading
 
 test.describe('mobile annotations', () => {
   test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 2, viewport: { width: 375, height: 667 } });
+  test('茶わんの湯 highlights only the source term and closes without a footer row', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const cases = [
+      ['湯の面からは白い｜湯げ[@]', '湯げ'],
+      ['その滴の｜心《しん》[@]', '心'],
+      ['ちょうど｜竜巻《たつまき》[@]', '竜巻'],
+      ['地面から｜何尺[@]', '何尺'],
+      ['そして｜雹《ひょう》[@]', '雹'],
+      ['ところでは湯は｜冷えて重くなり[@]', '冷えて重くなり'],
+      ['ところとの境で｜光が曲がる[@]', '光が曲がる'],
+      ['その直前の文章[~8|小さな｜雲《くも》]', '小さな雲'],
+    ];
+    await preview(page, cases.map(([line]) => line).join('\n') + '\n\n' +
+      cases.map(([, word], i) => (i === 7 ? '[~8]' : '[@' + word + ']') + ': 解説。').join('\n'));
+    const panel = page.locator('.margin-layer');
+    const marked = page.locator('.article-paragraphs p .note-highlight');
+    const term = () => marked.evaluate(el => {
+      const copy = el.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll('rp,rt').forEach(node => node.remove());
+      return copy.textContent;
+    });
+    for (const [i, [, expected]] of cases.entries()) {
+      const anchor = page.locator('.margin-anchor').nth(i);
+      await anchor.tap();
+      await expect(panel).toBeVisible();
+      expect(await term()).toBe(expected);
+      const close = panel.getByRole('button', { name: '閉じる' });
+      await expect(close).toHaveText('✕');
+      expect((await panel.boundingBox())!.height).toBeLessThan(55);
+      await (i % 2 ? panel.locator('.note-text') : close).tap();
+      await expect(panel).toHaveCount(0);
+      expect(await term()).toBe(expected);
+    }
+  });
+
+  test('full-width notes, shared definitions, custom IDs and legacy markers', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await preview(page, '前の語｜雲《くも》［＠］と|雲[@]。｜雨［＾］と｜降雨[^雨]。｜長い説明［＠別名］。旧記法[~1]旧脚注[^1]。\n\n' +
+      '［＾１］：未使用\n[@別名]: 補足\n[^1]: 旧脚注\n［＠雲］：雲の注\n[~1]: 旧傍注\n［＾雨］：雨の注');
+    await expect(page.getByRole('alert')).toContainText('未使用');
+    await expect(page.locator('ruby rt')).toHaveText('くも');
+    await expect(page.locator('.margin-anchor')).toHaveText(['※1', '※2', '※3', '※4']);
+    await expect(page.locator('.footnote-ref-link')).toHaveText(['[1]', '[1]', '[2]']);
+    await expect(page.locator('.footnote-list li')).toHaveCount(2);
+    for (const [i, text] of ['雲の注', '雲の注', '補足', '旧傍注'].entries()) {
+      await page.locator('.margin-anchor').nth(i).tap();
+      await expect(page.locator('.margin-layer .note-text')).toHaveText(text);
+      if (i === 3) {
+        await expect(page.locator('.article-paragraphs p .note-highlight')).toHaveText('※4');
+      }
+      await page.locator('.margin-layer button').tap();
+    }
+    for (const [i, text] of ['雨', '降雨', '[2]'].entries()) {
+      await page.locator('.footnote-ref-link').nth(i).tap();
+      await page.locator('.footnote-list li.note-highlight a').tap();
+      await expect(page.locator('.article-paragraphs p .note-highlight')).toHaveText(text);
+    }
+  });
+
+  test('preview diagnoses invalid, undefined and duplicate notes', async ({ page }) => {
+    await preview(page, '｜水[@] 無指定[^] ｜欠落［＾］\n\n[@水]: 一\n［＠水］：二');
+    const warning = page.getByRole('alert');
+    await expect(warning).toContainText('対象語の先頭');
+    await expect(warning).toContainText('定義がありません');
+    await expect(warning).toContainText('重複');
+  });
+
+  test('unreferenced definition-like lines do not hide the rest of an article', async ({ page }) => {
+    await page.goto('/post');
+    await page.locator('textarea[maxlength="100000"]').fill('手紙\n[@宛先]: 読者へ\n最後の一行。');
+    await page.getByRole('tab', { name: 'プレビュー' }).click();
+    await expect(page.locator('.article-paragraphs')).toContainText('最後の一行。');
+    await expect(page.getByRole('alert')).toContainText('未使用');
+  });
+
   test('notes open between wrapped lines and scroll only to reveal trailing context', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await preview(page, '前の段落。\n\n'.repeat(22) + '前の行。\n水仙[~1]を見た。' +
@@ -188,7 +263,7 @@ test.describe('mobile annotations', () => {
 
   test('inline notes stay within a containing block and navigation highlights last one second', async ({ page }) => {
     const body = Array.from({ length: 5 }, (_, i) =>
-      '駅の夜。'.repeat(50) + '\n｜樋口一葉《ひぐちいちよう》の水仙[~' + i + ']。出典[^' + i + ']。'
+      '駅の夜。'.repeat(50) + '\n｜樋口一葉《ひぐちいちよう》の水仙[~' + i + ']。｜出典[^' + i + ']。'
     ).join('\n\n') + '\n\n' + Array.from({ length: 5 }, (_, i) =>
       '[~' + i + ']: 水仙の説明。\n[^' + i + ']: たけくらべ。'
     ).join('\n');
