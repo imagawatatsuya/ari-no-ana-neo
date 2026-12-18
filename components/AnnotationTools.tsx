@@ -1,0 +1,132 @@
+import React, { useRef, useState } from 'react';
+import { noteFields, type NoteEdit } from './FootnoteRenderer';
+
+const prose = '茶わんから｜湯げ[@]が立っている。\nこれは｜水蒸気[^]とは異なる。';
+const notes = '[@湯げ]: 水蒸気が冷えてできた細かな水滴。\n[^水蒸気]: 気体の状態にある水。目には見えない。';
+const sample = prose + '\n\n' + notes;
+
+export type Revision = { text: string; start: number; end: number; hint?: string };
+type Tool = 'ルビ' | '傍注' | '脚注';
+
+export function editNote(text: string, { start, end, addKey }: NoteEdit): Revision {
+  if (!addKey) return { text, start, end };
+  const existing = noteFields(text).find(field => field.key === addKey);
+  if (existing) {
+    return { text, start: existing.end, end: existing.end, hint: '同じ言葉の説明欄を使います。' };
+  }
+  const separator = text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n';
+  const next = text + separator + '[' + addKey + ']: ';
+  return { text: next, start: next.length, end: next.length, hint: 'ここに説明を書いてください。' };
+}
+
+export function annotate(text: string, start: number, end: number, tool: Tool): Revision | string {
+  const term = text.slice(start, end);
+  if (!term.trim()) return '本文で' + tool + 'を付けたい言葉を選択してください。';
+  if (term.trim() !== term || /[\r\n｜|《》［］\[\]]/u.test(term)) {
+    return '改行や記号、前後の空白を除いて、言葉だけを選択してください。';
+  }
+  if (end > (noteFields(text)[0]?.start ?? text.length)) return '説明欄より前の本文から言葉を選んでください。';
+  // Do not nest new markup inside an existing range, reading or note marker.
+  for (const m of text.matchAll(/(?:[｜|][^｜|《》［］\[\]\r\n]+(?:《[^《》\r\n]*》)?(?=[［\[][@＠^＾])|[｜|][^｜|《》\r\n]+《[^《》\r\n]*》|[［\[][@＠^＾~][^\]］\r\n]*[\]］])/gu)) {
+    if (m.index! >= end) break;
+    if (m.index! + m[0].length > start) return 'すでに記号が付いています。ルビと注釈を併用する場合は「書き方」の応用例をご覧ください。';
+  }
+  const before = text.slice(0, start) + '｜' + term;
+  const after = text.slice(end);
+  if (tool === 'ルビ') {
+    const caret = before.length + 1;
+    return { text: before + '《》' + after, start: caret, end: caret, hint: '《 》の中に読みがなを入力してください。' };
+  }
+  const kind = tool === '傍注' ? '@' : '^';
+  return editNote(before + '[' + kind + ']' + after, { start, end, addKey: kind + term });
+}
+
+// Measure wrapped lines using the textarea's actual content width, including on mobile.
+export function revealRange(area: HTMLTextAreaElement, start: number, end: number) {
+  area.focus({ preventScroll: true });
+  area.setSelectionRange(start, end);
+  const mirror = document.createElement('div');
+  const style = getComputedStyle(area);
+  Object.assign(mirror.style, {
+    position: 'fixed', visibility: 'hidden', top: '0', left: '0', boxSizing: 'border-box',
+    width: area.clientWidth + 'px', padding: style.padding, font: style.font,
+    fontSize: style.fontSize, fontFamily: style.fontFamily, lineHeight: style.lineHeight,
+    letterSpacing: style.letterSpacing, whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
+    wordBreak: style.wordBreak, tabSize: style.tabSize,
+  });
+  mirror.textContent = area.value.slice(0, start);
+  const marker = document.createElement('span');
+  marker.textContent = '\u200b';
+  mirror.append(marker);
+  document.body.append(mirror);
+  const y = marker.offsetTop;
+  mirror.remove();
+  if (y < area.scrollTop || y + 28 > area.scrollTop + area.clientHeight) {
+    area.scrollTop = y - area.clientHeight / 2;
+  }
+  area.scrollIntoView({ block: 'nearest' });
+}
+
+export function AnnotationTools({ area, apply, hint, setHint, children }: {
+  children: React.ReactNode;
+  area: React.RefObject<HTMLTextAreaElement>;
+  apply: (change: Revision) => void;
+  hint: string;
+  setHint: (hint: string) => void;
+}) {
+  const guide = useRef<HTMLDetailsElement>(null);
+  const [copied, setCopied] = useState('');
+  const insert = (tool: Tool) => {
+    const box = area.current!;
+    const result = annotate(box.value, box.selectionStart, box.selectionEnd, tool);
+    if (typeof result === 'string') setHint(result);
+    else apply(result);
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(sample);
+      setCopied('本文と説明文の記入例をコピーしました。');
+    } catch {
+      setCopied('コピーできませんでした。下の例を選択してコピーしてください。');
+    }
+  };
+  return <>
+    <div className="annotation-tools" role="group" aria-label="選択した言葉に付ける">
+      {(['ルビ', '傍注', '脚注'] as const).map(tool =>
+        <button type="button" className="classic-button" key={tool}
+          onMouseDown={e => e.preventDefault()} onClick={() => insert(tool)}>{tool}</button>)}
+      <button type="button" className="classic-button" onClick={() => {
+        const panel = guide.current!;
+        panel.open = true;
+        panel.querySelector('summary')?.focus();
+        panel.scrollIntoView({ block: 'start' });
+      }}>書き方</button>
+    </div>
+    <div role="status" id="annotation-hint" className="annotation-hint">{hint || '本文の言葉を選択してからボタンを押します。'}</div>
+    {children}
+    <details className="annotation-guide" ref={guide}>
+      <summary>ルビ・傍注・脚注の書き方</summary>
+      <p><b>ルビ</b>　読みがなを付けます。<br /><code>大きな｜竜巻《たつまき》が発生した。</code></p>
+      <p><b>傍注 [@]</b>　本文の「※」を押すと、その場で説明が開きます。<br />
+        <b>脚注 [^]</b>　作品の最後に説明をまとめて載せます。</p>
+      <p>ボタンで注釈を付けると、説明欄まで移動します。手入力の場合は次のように書きます。</p>
+      <b>① 本文で、説明したい言葉の前に「｜」、後ろに「[@]」か「[^]」を付けます。</b>
+      <pre>{prose}</pre>
+      <b>② 作品の最後で改行し、行の先頭から説明を一つずつ書きます。</b>
+      <pre>{notes}</pre>
+      <p>本文と説明欄は同じ言葉で結び付きます。番号は自動で付きます。説明欄の後に本文は書かないでください。</p>
+      <button type="button" className="classic-button" onClick={copy}>記入例をコピー</button>
+      <span role="status">{copied}</span>
+      {copied.startsWith('コピーでき') && <pre>{sample}</pre>}
+      <details>
+        <summary>応用的な書き方</summary>
+        <p>全角記号も使えます。</p>
+        <pre>{'｜雲［＠］と｜霧［＾］\n\n［＠雲］：雲の説明\n［＾霧］：霧の説明'}</pre>
+        <p>ルビを付けたときは、説明欄には読みがなを入れません。</p>
+        <pre>{'｜竜巻《たつまき》[@]\n\n[@竜巻]: 竜巻の説明'}</pre>
+        <p>長い言葉や、同じ言葉に別の説明を付けるときは、短い名前を指定できます。</p>
+        <pre>{'｜冷えて重くなり[@冷却]\n\n[@冷却]: 空気が冷えたときの変化'}</pre>
+      </details>
+    </details>
+  </>;
+}

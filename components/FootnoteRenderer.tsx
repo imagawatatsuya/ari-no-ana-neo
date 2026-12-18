@@ -28,6 +28,7 @@ const stripFragmentBoundaryLineFeeds = (text: string): string =>
 type FootnoteRendererProps = {
   content: string;
   preview?: boolean;
+  onEditNote?: (target: NoteEdit) => void;
   indentMode?: ReaderIndentMode;
   authorIndentMode?: AuthorIndentMode;
   footnoteMode?: FootnoteMode;
@@ -164,18 +165,38 @@ function sourceOf(match: RegExpMatchArray) {
   return { key, term };
 }
 
-function parseNotes(content: string) {
+export type NoteEdit = { start: number; end: number; addKey?: string };
+type NoteIssue = NoteEdit & { message: string; line: number; inBody: boolean };
+
+export function noteFields(source: string) {
+  return Array.from(source.matchAll(definition), match => ({
+    key: noteKey(match[1], match[2]), start: match.index!, end: match.index! + match[0].length,
+  }));
+}
+
+function parseNotes(content: string, preview = false) {
   const source = content.replace(/\r\n?/g, '\n');
   const definitions = new Map<string, string>();
-  const warnings = new Set<string>();
-  const headers = Array.from(source.matchAll(definition));
-  const body = source.slice(0, headers[0]?.index ?? source.length);
+  const warnings: NoteIssue[] = [];
+  const headers = noteFields(source);
+  const body = source.slice(0, headers[0]?.start ?? source.length);
+  const fields = new Map<string, typeof headers[number]>();
+  const label = (key: string) => key.startsWith('@') ? '傍注' : '脚注';
+  const name = (key: string) => label(key) + '「' + key.slice(1) + '」';
+  const warn = (start: number, end: number, message: string, addKey?: string) => {
+    if (preview) warnings.push({ start, end, message, addKey, line: 1, inBody: start < body.length });
+  };
   headers.forEach((header, i) => {
-    const key = noteKey(header[1], header[2]);
-    const value = source.slice(header.index! + header[0].length, headers[i + 1]?.index ?? source.length).trimEnd();
-    if (key.length === 1 || !value.trim()) warnings.add('IDまたは説明が空です：' + header[0]);
-    else if (definitions.has(key)) warnings.add('定義が重複しています：[' + key + ']');
-    else definitions.set(key, value);
+    const { key, start, end } = header;
+    const value = source.slice(end, headers[i + 1]?.start ?? source.length).trimEnd();
+    if (key.length === 1) {
+      warn(start + 2, start + 2, label(key) + 'の言葉が空です。「' + key + '」の後に本文と同じ言葉を書いてください。例 [' + key + '湯げ]: 説明文');
+      return;
+    }
+    if (fields.has(key)) warn(start, end, name(key) + 'の説明欄が重複しています。最初の欄に説明をまとめてください。');
+    else fields.set(key, header);
+    if (!value) warn(end, end, name(key) + 'の説明文が空です。「:」の後に説明を書いてください。');
+    else if (!definitions.has(key)) definitions.set(key, value);
   });
 
   const margins: MarginNote[] = [];
@@ -184,20 +205,31 @@ function parseNotes(content: string) {
   for (const match of body.matchAll(reference)) {
     const { key } = sourceOf(match);
     const text = definitions.get(key);
-    if (key.length === 1) warnings.add('対象語の先頭に「｜」を付けるかIDを指定してください：' + match[0]);
-    else if (!text) warnings.add('定義がありません：[' + key + ']');
-    else {
+    const start = match.index!;
+    if (key.length === 1) {
+      warn(start, start + match[0].length, label(key) + 'の範囲が分かりません。説明したい言葉の前に「｜」を付けてください。例 ｜湯げ[' + key + ']');
+    } else if (!fields.has(key)) {
+      warn(start, start + match[0].length, name(key) + 'の説明欄がありません。作品の最後に改行して「[' + key + ']: 説明文」を追加してください。', key);
+    } else if (text) {
       used.add(key);
       if (key.startsWith('@')) margins.push({ id: key, index: margins.length + 1, text });
       else if (!feet.has(key)) feet.set(key, { id: key, index: feet.size + 1, text });
     }
   }
   for (const key of definitions.keys()) {
-    if (!used.has(key)) warnings.add('未使用の定義です：[' + key + ']');
+    if (!used.has(key)) {
+      const { start, end } = fields.get(key)!;
+      warn(start, end, name(key) + 'に対応する箇所が本文にありません。本文の表記を確認してください。例 ｜' + key.slice(1) + '[' + key[0] + ']');
+    }
+  }
+  let cursor = 0, line = 1;
+  for (const issue of warnings.sort((a, b) => a.start - b.start)) {
+    while (cursor < issue.start) if (source[cursor++] === '\n') line++;
+    issue.line = line;
   }
   // A literal line such as "[@name]: ..." in an older work must not hide
   // the remainder of the article when there is no matching reference.
-  return { body: used.size ? body : source, margins, footnotes: Array.from(feet.values()), warnings: Array.from(warnings) };
+  return { body: used.size ? body : source, margins, footnotes: Array.from(feet.values()), warnings };
 }
 
 export function annotationSummary(content: string) {
@@ -440,6 +472,7 @@ function MarginLayer({ current, dismiss, close }: {
 export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   content,
   preview = false,
+  onEditNote,
   indentMode = 'none',
   authorIndentMode = 'raw',
   footnoteMode = 'scroll',
@@ -512,7 +545,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   const dismiss = useCallback(() => setOpen(null), []);
   React.useLayoutEffect(dismiss, [content, segmentBody, indentMode, authorIndentMode, dismiss]);
 
-  const { body, margins, footnotes, warnings } = useMemo(() => parseNotes(content), [content]);
+  const { body, margins, footnotes, warnings } = useMemo(() => parseNotes(content, preview), [content, preview]);
   const mainContent = useMemo(() => formatBody(body, indentMode, authorIndentMode),
     [body, indentMode, authorIndentMode, formatBody]);
   const bodyNodes = useMemo(() => {
@@ -642,8 +675,17 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   return (
     <div ref={root} className={margins.length ? 'footnote-container has-margins' : 'footnote-container'}>
       {preview && warnings.length > 0 && <div className="annotation-warnings" role="alert">
-        <strong>注釈を確認してください</strong>
-        <ul>{warnings.map(message => <li key={message}>{message}</li>)}</ul>
+        <strong>注釈に確認が必要な箇所が{warnings.length}件あります</strong>
+        <ul>{warnings.map(issue => <li key={issue.start + issue.message}>
+          <b>{issue.line}行目　</b>{issue.message}
+          {onEditNote && <div>
+            <button type="button" className="classic-button" onClick={() => onEditNote({ start: issue.start, end: issue.end })}>
+              {issue.inBody ? '本文の該当箇所へ' : '説明文の入力箇所へ'}
+            </button>
+            {issue.addKey && <button type="button" className="classic-button"
+              onClick={() => onEditNote(issue)}>説明欄を追加</button>}
+          </div>}
+        </li>)}</ul>
       </div>}
       <div className="article-paragraphs">
         {bodyNodes}

@@ -186,7 +186,7 @@ test.describe('mobile annotations', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await preview(page, '前の語｜雲《くも》［＠］と|雲[@]。｜雨［＾］と｜降雨[^雨]。｜長い説明［＠別名］。旧記法[~1]旧脚注[^1]。\n\n' +
       '［＾１］：未使用\n[@別名]: 補足\n[^1]: 旧脚注\n［＠雲］：雲の注\n[~1]: 旧傍注\n［＾雨］：雨の注');
-    await expect(page.getByRole('alert')).toContainText('未使用');
+    await expect(page.getByRole('alert')).toContainText('対応する箇所が本文にありません');
     await expect(page.locator('ruby rt')).toHaveText('くも');
     await expect(page.locator('.margin-anchor')).toHaveText(['※1', '※2', '※3', '※4']);
     await expect(page.locator('.footnote-ref-link')).toHaveText(['[1]', '[1]', '[2]']);
@@ -209,8 +209,8 @@ test.describe('mobile annotations', () => {
   test('preview diagnoses invalid, undefined and duplicate notes', async ({ page }) => {
     await preview(page, '｜水[@] 無指定[^] ｜欠落［＾］\n\n[@水]: 一\n［＠水］：二');
     const warning = page.getByRole('alert');
-    await expect(warning).toContainText('対象語の先頭');
-    await expect(warning).toContainText('定義がありません');
+    await expect(warning).toContainText('説明したい言葉の前');
+    await expect(warning).toContainText('説明欄がありません');
     await expect(warning).toContainText('重複');
   });
 
@@ -219,7 +219,7 @@ test.describe('mobile annotations', () => {
     await page.locator('textarea[maxlength="100000"]').fill('手紙\n[@宛先]: 読者へ\n最後の一行。');
     await page.getByRole('tab', { name: 'プレビュー' }).click();
     await expect(page.locator('.article-paragraphs')).toContainText('最後の一行。');
-    await expect(page.getByRole('alert')).toContainText('未使用');
+    await expect(page.getByRole('alert')).toContainText('対応する箇所が本文にありません');
   });
 
   test('notes open between wrapped lines and scroll only to reveal trailing context', async ({ page }) => {

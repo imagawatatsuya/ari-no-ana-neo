@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { AnnotationTools, editNote, revealRange, type Revision } from './AnnotationTools';
 import { AuthorIndentMode, Novel, SubmitResult } from '../types';
 import { formatManuscriptPages, formatDate, countBodyCharacters, resolveAuthorName, getCooldownRemainSec, markCooldown, cooldownErrorText, LAST_POST_KEY } from '../utils';
 import { FootnoteRenderer, FootnoteMode } from './FootnoteRenderer';
@@ -36,6 +38,18 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
   const [fieldErrors, setFieldErrors] = useState<{ title?: string; body?: string }>({});
   const [formMessage, setFormMessage] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
   const [isDraftLoaded, setIsDraftLoaded] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const [hint, setHint] = useState('');
+  const applyRevision = (change: Revision) => {
+    const tooLong = change.text.length > MAX_BODY && change.text !== body;
+    flushSync(() => {
+      setMode('input');
+      setHint(tooLong ? '10万文字を超えるため追加できません。本文を短くしてください。' : change.hint ?? '');
+      if (!tooLong) setBody(change.text);
+    });
+    if (tooLong) area.current?.scrollIntoView({ block: 'center' });
+    else if (area.current) revealRange(area.current, change.start, change.end);
+  };
 
   useEffect(() => {
     const draft = readPostDraft();
@@ -139,6 +153,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
     setAuthorMessage('');
     setName('');
     setBody('');
+    setHint('');
     setAuthorIndentMode('none');
     setFieldErrors({});
     setMode('input');
@@ -299,16 +314,20 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
               <tr>
                 <td className="form-label">本文（必須）</td>
                 <td>
+                  <AnnotationTools area={area} apply={applyRevision} hint={hint} setHint={setHint}>
                   <textarea
+                    ref={area}
+                    aria-label="本文"
                     value={body}
                     onChange={(e) => {
                       setBody(e.target.value);
+                      setHint('');
                       if (fieldErrors.body) setFieldErrors((prev) => ({ ...prev, body: undefined }));
                     }}
                     maxLength={MAX_BODY}
                     style={{ minHeight: 280 }}
                     aria-invalid={!!fieldErrors.body}
-                    aria-describedby={fieldErrors.body ? 'post-error-body' : 'post-count-body'}
+                    aria-describedby={fieldErrors.body ? 'post-error-body' : 'annotation-hint post-count-body'}
                     aria-required="true"
                   />
                   {fieldErrors.body && (
@@ -319,6 +338,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
                     <span>入力: {body.length.toLocaleString()} / {MAX_BODY.toLocaleString()}</span>
                     {livePageCount && <span>原稿用紙: {livePageCount}</span>}
                   </div>
+                  </AnnotationTools>
                 </td>
               </tr>
             </tbody>
@@ -328,9 +348,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
         <div className="post-form-note">
           ※ タイトルと本文は必須です。投稿はプレビュー画面から行います。
           <br />
-          ※ HTMLタグは使えません。改行はそのまま保持されます。ルビは <code>｜竜巻《たつまき》</code> と書きます。
-          <br />※ 傍注は <code>｜湯げ[@]</code>、脚注は <code>｜水蒸気[^]</code>。末尾に <code>[@湯げ]: 説明</code>、<code>[^水蒸気]: 説明</code> と書きます。
-          <br />※ 全角の <code>｜湯げ［＠］</code>、<code>｜水蒸気［＾］</code> や、任意のIDを付けた <code>｜長い語句[@補足]</code> も使えます。
+          ※ HTMLタグは使えません。改行はそのまま保持されます。
           <br />
           ※ 入力内容はこのブラウザに下書きとして自動保存されます。「クリア」または投稿完了で消去されます。
         </div>
@@ -370,6 +388,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
               <td className="article-body">
                 <FootnoteRenderer
                   preview
+                  onEditNote={target => applyRevision(editNote(area.current?.value ?? body, target))}
                   content={body}
                   indentMode="author"
                   authorIndentMode={authorIndentMode}

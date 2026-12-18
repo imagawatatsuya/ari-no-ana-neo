@@ -19,6 +19,9 @@
 
 ## セキュリティ
 
+- [ADMIN_RECOVERY.md](ADMIN_RECOVERY.md)
+  本番の認証経路、管理者IDの確認、パスワードの手動復旧。
+
 - [SECURITY.md](SECURITY.md)  
   認証、RLS、管理機能、公開データの扱いなどのセキュリティ方針。
 
