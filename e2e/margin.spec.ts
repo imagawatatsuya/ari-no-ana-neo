@@ -138,3 +138,56 @@ test('ruby, footnotes and margin notes coexist in preview and fragmented reading
   await page.getByRole('button', { name: '断片読み', exact: true }).click();
   await verify();
 });
+
+test.describe('mobile annotations', () => {
+  test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 2, viewport: { width: 375, height: 667 } });
+  test('fixed notes escape a containing block and navigation highlights last one second', async ({ page }) => {
+    const body = Array.from({ length: 5 }, (_, i) =>
+      '駅の夜。'.repeat(50) + '\n｜樋口一葉《ひぐちいちよう》の水仙[~' + i + ']。出典[^' + i + ']。'
+    ).join('\n\n') + '\n\n' + Array.from({ length: 5 }, (_, i) =>
+      '[~' + i + ']: 水仙の説明。\n[^' + i + ']: たけくらべ。'
+    ).join('\n');
+    await preview(page, body);
+    page.once('dialog', d => d.accept());
+    await page.getByRole('button', { name: '投稿する' }).click();
+    await page.locator('.entry-title-link').filter({ hasText: '傍注のある作品' }).click();
+    // Model a size container that also establishes a fixed positioning context.
+    await page.locator('.has-margins').evaluate(el => { (el as HTMLElement).style.contain = 'layout'; });
+    await expect(page.locator('ruby rt')).toHaveCount(5);
+    const panel = page.locator('.margin-layer');
+    for (const anchor of await page.locator('.margin-anchor').all()) {
+      await anchor.evaluate(e => e.scrollIntoView({ block: 'center' }));
+      await anchor.tap();
+      await expect(panel).toBeVisible();
+      await panel.evaluate(e => Promise.all(e.getAnimations().map(a => a.finished)));
+      await expect(panel).toBeInViewport({ ratio: 0.99 });
+      await expect(panel.getByRole('button')).toBeInViewport({ ratio: 1 });
+      await expect(panel.locator('.note-text')).toHaveCSS('animation-duration', '1s');
+      await panel.getByRole('button').tap();
+      await expect(panel).toHaveCount(0);
+      await expect(anchor).toBeInViewport();
+    }
+    await page.locator('.footnote-ref-link').first().tap();
+    const note = page.locator('.footnote-list li').first();
+    await expect(note).toBeInViewport();
+    await expect(note).toHaveCSS('animation-duration', '1s');
+    await note.getByRole('link').tap();
+    await expect(note).not.toHaveClass(/note-highlight/);
+    const source = page.locator('.note-term').filter({ hasText: '出典' }).first();
+    await expect(source).toBeInViewport();
+    await expect(source).toHaveCSS('animation-duration', '1s');
+    await expect(source).not.toHaveClass(/note-highlight/, { timeout: 2000 });
+    await expect(source).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  });
+
+  test('long tooltip stays inside the landscape viewport', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('bunsho_footnote_mode', 'tooltip'));
+    await page.setViewportSize({ width: 667, height: 375 });
+    await preview(page, '水仙[~1]。' + 'あ'.repeat(26) + '出典[^1]。\n\n[~1]: 花\n[^1]: ' + '長い説明。'.repeat(90));
+    await page.locator('.footnote-ref-link').tap();
+    await expect(page.locator('.footnote-tooltip')).toBeInViewport({ ratio: 0.99 });
+    await expect(page.locator('.footnote-tooltip-body')).toHaveCSS('animation-duration', '1s');
+    await page.getByRole('button', { name: '閉じる', exact: true }).tap();
+    await expect(page.locator('.footnote-tooltip')).toHaveCount(0);
+  });
+});

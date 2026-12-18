@@ -152,6 +152,38 @@ type OpenNote = { note: MarginNote; anchor: HTMLButtonElement; slot: HTMLElement
 
 const marginReference = /\[~([^\s\]|:]+)(?:\|([^\]\n]+))?\]/g;
 
+function finishHighlight(event: Event) {
+  if (event.target !== event.currentTarget || (event as AnimationEvent).animationName !== 'note-highlight') return;
+  const target = event.currentTarget as Element;
+  target.classList.remove('note-highlight');
+  target.removeEventListener('animationend', finishHighlight);
+}
+
+function highlight(target: Element | null) {
+  if (!target) return;
+  const group = target.closest('.footnote-container, .margin-layer, .footnote-tooltip');
+  group?.querySelectorAll('.note-highlight').forEach(previous => {
+    previous.classList.remove('note-highlight');
+    previous.removeEventListener('animationend', finishHighlight);
+  });
+  target.classList.remove('note-highlight');
+  target.getBoundingClientRect(); // Restart even when the same note is tapped twice.
+  target.classList.add('note-highlight');
+  target.addEventListener('animationend', finishHighlight);
+}
+
+function highlightSource(marker: HTMLElement) {
+  const term = marker.previousElementSibling;
+  highlight(term?.matches('.note-term, ruby') ? term : marker);
+}
+
+function jumpToNote(target: HTMLElement | null, back = false) {
+  if (!target) return;
+  target.scrollIntoView({ behavior: 'instant', block: 'center' });
+  if (back) highlightSource(target);
+  else highlight(target);
+}
+
 function readingArea(anchor: HTMLElement) {
   for (let parent = anchor.parentElement; parent; parent = parent.parentElement) {
     if (/^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) return parent;
@@ -208,9 +240,14 @@ function MarginLayer({ current, dismiss, close }: {
   close: React.MutableRefObject<() => void>;
 }) {
   const panel = useRef<HTMLElement>(null);
+  // Older WebKit can make an inline-size container the containing block of
+  // fixed descendants. Only the in-flow fallback belongs inside the article.
+  const [host] = useState(() => document.createElement('div'));
   const { anchor, note, slot } = current;
   React.useLayoutEffect(() => {
     const element = panel.current!;
+    document.body.append(host);
+    host.classList.toggle('margin-dark', !!anchor.closest('.ryuseigai-shell'));
     element.style.removeProperty('display');
     element.classList.remove('margin-inline');
     const area = readingArea(anchor);
@@ -255,7 +292,7 @@ function MarginLayer({ current, dismiss, close }: {
       const viewTop = viewport?.offsetTop ?? 0;
       const viewBottom = viewTop + (viewport?.height ?? window.innerHeight);
       const style = getComputedStyle(element);
-      const top = Math.max(viewTop + parseFloat(style.scrollPaddingTop), page ? 0 : bounds.top);
+      const top = Math.max(viewTop + (parseFloat(style.scrollPaddingTop) || 0), page ? 0 : bounds.top);
       let bottom = Math.min(viewBottom, page ? viewBottom : bounds.bottom);
       const actions = anchor.closest('.post-form')?.querySelector<HTMLElement>('.post-form-actions');
       if (actions && getComputedStyle(actions).position === 'fixed') {
@@ -279,6 +316,7 @@ function MarginLayer({ current, dismiss, close }: {
         area.style.overflowY = overflow;
         element.classList.add('margin-inline');
         element.removeAttribute('style');
+        slot.append(host);
         spacer.remove();
         return;
       }
@@ -304,6 +342,8 @@ function MarginLayer({ current, dismiss, close }: {
     };
     place();
     slide(false);
+    highlightSource(source);
+    highlight(element.querySelector('.note-text'));
     if (!inline) element.focus({ preventScroll: true });
     const observer = new ResizeObserver(() => {
       if (container.querySelector<HTMLElement>('.margin-rail')?.offsetWidth || !anchor.getClientRects().length) dismiss();
@@ -313,6 +353,7 @@ function MarginLayer({ current, dismiss, close }: {
     if (!page) observer.observe(area);
     window.addEventListener('resize', resize);
     viewport?.addEventListener('resize', resize);
+    viewport?.addEventListener('scroll', resize);
     document.fonts.addEventListener('loadingdone', resize);
     document.addEventListener('keydown', keydown);
     return () => {
@@ -321,19 +362,24 @@ function MarginLayer({ current, dismiss, close }: {
       animation?.cancel();
       window.removeEventListener('resize', resize);
       viewport?.removeEventListener('resize', resize);
+      viewport?.removeEventListener('scroll', resize);
       document.fonts.removeEventListener('loadingdone', resize);
       document.removeEventListener('keydown', keydown);
       area.style.overflowY = overflow;
       spacer.remove();
       element.style.display = 'none';
+      host.remove();
       if (anchor.isConnected && anchor.getClientRects().length) {
         const delta = source.getBoundingClientRect().top - (page ? 0 : area.getBoundingClientRect().top) - relativeTop;
         area.scrollTo({ top: resized ? area.scrollTop + delta : original, behavior: 'instant' });
         // Restore focus after React removes the portal and finishes its own focus handling.
-        if (closing) queueMicrotask(() => anchor.focus({ preventScroll: true }));
+        if (closing) queueMicrotask(() => {
+          anchor.focus({ preventScroll: true });
+          highlightSource(source);
+        });
       }
     };
-  }, [anchor, dismiss, close]);
+  }, [anchor, dismiss, close, host, slot]);
 
   const start = useRef<{ x: number; y: number; scroll: number } | null>(null);
   return createPortal(
@@ -348,9 +394,9 @@ function MarginLayer({ current, dismiss, close }: {
         if (down && down.scroll === event.currentTarget.scrollTop &&
             Math.hypot(event.clientX - down.x, event.clientY - down.y) < 8) close.current();
       }}>
-      <b>※{note.index}</b> {renderTextWithLinks(note.text)}
+      <b>※{note.index}</b> <span className="note-text">{renderTextWithLinks(note.text)}</span>
       <button type="button" onClick={() => close.current()}>閉じる</button>
-    </aside>, slot);
+    </aside>, host);
 }
 
 
@@ -364,8 +410,34 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   bookmarkedFragmentIndex = null,
   onBookmarkToggle,
 }) => {
-  const [activeTooltip, setActiveTooltip] = useState<{ index: number; text: string; x: number; y: number } | null>(null);
+  const [activeTooltip, setActiveTooltip] = useState<{ index: number; text: string; anchor: HTMLElement } | null>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
+
+  React.useLayoutEffect(() => {
+    const tip = tooltipRef.current;
+    if (!tip || !activeTooltip) return;
+    const viewport = window.visualViewport;
+    const place = () => {
+      const anchor = activeTooltip.anchor.getBoundingClientRect();
+      const left = (viewport?.offsetLeft ?? 0) + 8;
+      const top = (viewport?.offsetTop ?? 0) + 8;
+      const width = (viewport?.width ?? innerWidth) - 16;
+      const height = (viewport?.height ?? innerHeight) - 16;
+      tip.style.width = Math.min(320, width) + 'px';
+      tip.style.maxHeight = height + 'px';
+      tip.style.left = Math.max(left, Math.min(anchor.left, left + width - tip.offsetWidth)) + 'px';
+      tip.style.top = (anchor.bottom + 6 + tip.offsetHeight <= top + height
+        ? anchor.bottom + 6 : Math.max(top, anchor.top - tip.offsetHeight - 6)) + 'px';
+    };
+    place();
+    highlight(tip.querySelector('.footnote-tooltip-body'));
+    window.addEventListener('resize', place);
+    viewport?.addEventListener('resize', place);
+    return () => {
+      window.removeEventListener('resize', place);
+      viewport?.removeEventListener('resize', place);
+    };
+  }, [activeTooltip]);
 
   useEffect(() => {
     if (!activeTooltip) return;
@@ -381,15 +453,14 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   const handleFootnoteClick = useCallback((e: React.MouseEvent, footnoteIndex: number, footnoteText: string) => {
     e.preventDefault();
     if (footnoteMode === 'tooltip') {
-      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      highlightSource(e.currentTarget.parentElement!);
       setActiveTooltip({
         index: footnoteIndex,
         text: footnoteText,
-        x: rect.left,
-        y: rect.bottom + 6,
+        anchor: e.currentTarget as HTMLElement,
       });
     } else {
-      document.getElementById(`footnote-${footnoteIndex}`)?.scrollIntoView({ behavior: 'smooth' });
+      jumpToNote(document.getElementById(`footnote-${footnoteIndex}`));
     }
   }, [footnoteMode]);
 
@@ -500,7 +571,9 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
                 const anchor = event.currentTarget;
                 const rail = root.current!.querySelector<HTMLElement>('.margin-rail')!;
                 if (rail.offsetWidth) {
-                  (rail.children[note.index - 1] as HTMLElement).focus();
+                  const target = rail.children[note.index - 1] as HTMLElement;
+                  target.focus();
+                  highlight(target);
                 } else if (open?.anchor === anchor) {
                   closeNote.current();
                 } else if (!open) {
@@ -526,6 +599,16 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
               </sup>
             );
           }
+        }
+        // A bare marker has no explicit range. Mark the preceding short phrase,
+        // preserving whole ruby runs and leaving URLs and dash runs intact.
+        if (parts[index + 1]?.startsWith('[') && !part.includes('https://')) {
+          const term = part.match(/[^\s、。！？「」『』｜《》—―]{1,12}[。！？]?$/u);
+          if (term) return <Fragment key={index}>
+            {part.slice(0, term.index).split('\n').map((line, i) =>
+              <Fragment key={i}>{i > 0 && <br />}{renderTextWithLinks(line)}</Fragment>)}
+            <span className="note-term">{term[0]}</span>
+          </Fragment>;
         }
         if (!part.includes('\n')) {
           return <Fragment key={index}>{renderTextWithLinks(part)}</Fragment>;
@@ -611,20 +694,22 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
       {open && <MarginLayer current={open} dismiss={dismiss} close={closeNote} />}
 
       {/* ツールチップ表示 */}
-      {activeTooltip && footnoteMode === 'tooltip' && (
+      {activeTooltip && footnoteMode === 'tooltip' && createPortal(
         <div
           ref={tooltipRef}
           className="footnote-tooltip"
-          style={{ left: activeTooltip.x, top: activeTooltip.y }}
         >
           <div className="footnote-tooltip-header">
             <span>脚注 {activeTooltip.index}</span>
-            <button onClick={() => setActiveTooltip(null)} aria-label="閉じる">×</button>
+            <button type="button" onClick={() => {
+              highlightSource(activeTooltip.anchor.parentElement!);
+              setActiveTooltip(null);
+            }} aria-label="閉じる">×</button>
           </div>
           <div className="footnote-tooltip-body">
             {renderTextWithLinks(activeTooltip.text)}
           </div>
-        </div>
+        </div>, document.body
       )}
       
       {footnotes.length > 0 && (
@@ -639,7 +724,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
                   className="footnote-back-link"
                   onClick={(e) => {
                     e.preventDefault();
-                    document.getElementById(`footnote-ref-${note.index}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    jumpToNote(document.getElementById(`footnote-ref-${note.index}`), true);
                   }}
                 >
                   ↩
