@@ -123,7 +123,8 @@
   position: fixed;
   z-index: 1000;
   max-width: min(20rem, calc(100vw - 2rem));
-  min-width: 11.25rem;
+  box-sizing: border-box;
+  overflow-y: auto;
   background: var(--table-bg, #fcfcfc);
   border: 1px solid var(--footnote-border, #999);
   border-radius: 4px;
@@ -278,10 +279,17 @@ main:has(.overflow-y-auto .has-margins) {
   margin: .75rem 0;
   border-bottom: 1px solid var(--footnote-border, #999);
 }
-.ryuseigai-shell .has-margins {
+.margin-dark, .ryuseigai-shell .has-margins {
   --footnote-heading: #e6a3a7;
   --footnote-text: #ded6c9;
   --table-bg: #191618;
+}
+.note-highlight {
+  animation: note-highlight 1s ease-out;
+}
+@keyframes note-highlight {
+  0%, 65% { background-color: rgba(245, 185, 36, .48); }
+  100% { background-color: transparent; }
 }
 @container annotated (min-width: 60rem) {
   .margin-rail {
