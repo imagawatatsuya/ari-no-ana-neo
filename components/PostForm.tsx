@@ -328,9 +328,9 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
         <div className="post-form-note">
           ※ タイトルと本文は必須です。投稿はプレビュー画面から行います。
           <br />
-          ※ HTMLタグは使えません。改行はそのまま保持されます。本文の <code>[^1]</code> と <code>[^1]: 脚注テキスト</code> で脚注を使えます。
-          <br />※ ルビは <code>｜森鷗外《もりおうがい》</code> のように書きます。
-          <br />※ 傍注は本文に <code>[~1]</code>、原稿末尾の行頭に <code>[~1]: 説明</code> と書きます。
+          ※ HTMLタグは使えません。改行はそのまま保持されます。ルビは <code>｜竜巻《たつまき》</code> と書きます。
+          <br />※ 傍注は <code>｜湯げ[@]</code>、脚注は <code>｜水蒸気[^]</code>。末尾に <code>[@湯げ]: 説明</code>、<code>[^水蒸気]: 説明</code> と書きます。
+          <br />※ 全角の <code>｜湯げ［＠］</code>、<code>｜水蒸気［＾］</code> や、任意のIDを付けた <code>｜長い語句[@補足]</code> も使えます。
           <br />
           ※ 入力内容はこのブラウザに下書きとして自動保存されます。「クリア」または投稿完了で消去されます。
         </div>
@@ -369,6 +369,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
             <tr>
               <td className="article-body">
                 <FootnoteRenderer
+                  preview
                   content={body}
                   indentMode="author"
                   authorIndentMode={authorIndentMode}

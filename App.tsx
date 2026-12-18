@@ -8,7 +8,7 @@ import { supabase } from './services/supabaseClient';
 import { deleteNovelAndComments, editNovelInList, toggleHiddenNovelId } from './adminOps';
 import { loadReaderIndentMode, saveReaderIndentMode } from './services/readerPreferences';
 import { insertNovelWithAuthorIndentFallback } from './services/supabaseCompatibility';
-import { FootnoteMode } from './components/FootnoteRenderer';
+import { annotationSummary, FootnoteMode } from './components/FootnoteRenderer';
 import { BASE_PATH, getLegacyHashPath, navigate, parseRoute as parseAppRoute } from './router';
 import { finishHomePreview, useNovelList } from './features/novels/useNovelList';
 import { novelsToSummaries } from './features/novels/novelSummaries';
@@ -830,11 +830,7 @@ const App: React.FC = () => {
       const authorDisplay = readingNovel.author || '名無し';
       title = `${readingNovel.title}｜${authorDisplay} - ${SITE_NAME}`;
       // 本文冒頭120文字を description に（脚注記法・URL除去）
-      const plainBody = readingNovel.body
-        .replace(/｜([^｜《》\r\n]+)《[^｜《》\r\n]+》/gu, '$1')
-        .replace(/^\[~[^\s\]|:]+\]:[\s\S]*/m, '')
-        .replace(/\[~[^\s\]|:]+(?:\|([^\]\n]+))?\]/g, '$1')
-        .replace(/\[\^.+?\]/g, '')
+      const plainBody = annotationSummary(readingNovel.body)
         .replace(/https?:\/\/[^\s]+/g, '')
         .replace(/[\n\r\u3000\t]/g, ' ')
         .trim();
@@ -1189,9 +1185,9 @@ const App: React.FC = () => {
                 </section>
                 <p><b>■ 閲覧</b></p>
                 <p>一覧からタイトルをクリックすると作品を読めます。作品内の <span className="footnote-ref-link">[1]</span> 等の番号は脚注へのリンクです。</p>
-                <p>傍注の「※1」などを押すと、対応する説明を読めます。本文に <code>[~1]</code>、末尾に <code>[~1]: 説明</code> と書きます。</p>
+                <p>傍注の「※1」などを押すと、対応する説明を読めます。本文に <code>｜湯げ[@]</code>、末尾に <code>[@湯げ]: 説明</code> と書きます。</p>
                 <p><b>■ 投稿</b></p>
-                <p>「新規投稿」から作品を投稿できます。入力内容はこのブラウザに下書きとして自動保存され、「クリア」または投稿完了で消去されます。タイトル・本文を入力し、プレビュー確認後に送信してください。本文内の <code>[^1]</code> と <code>[^1]: 脚注テキスト</code> で脚注を使えます。</p>
+                <p>「新規投稿」から作品を投稿できます。入力内容はこのブラウザに下書きとして自動保存され、「クリア」または投稿完了で消去されます。タイトル・本文を入力し、プレビュー確認後に送信してください。本文内の <code>｜水蒸気[^]</code> と <code>[^水蒸気]: 説明</code> で脚注を使えます。</p>
                 <p><b>■ 感想・評価</b></p>
                 <p>作品ページ下部から感想を投稿できます。名前は表示されます。評価は任意で、採点した場合のみポイントに算入されます（とても良い / 良い / 普通 / 良くない / 最悪）。</p>
                 <p><b>■ その他</b></p>
