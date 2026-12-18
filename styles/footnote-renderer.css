@@ -220,6 +220,8 @@ main:has(.overflow-y-auto .has-margins) {
   align-items: start;
 }
 .has-margins > .footnote-section { grid-column: 1; }
+.margin-slot { position: relative; height: 0; }
+.article-paragraphs:has(.margin-layer) { overflow-anchor: none; }
 .margin-rail, .margin-slot:empty { display: none; }
 .margin-anchor {
   color: var(--footnote-heading, #800000);
@@ -251,15 +253,16 @@ main:has(.overflow-y-auto .has-margins) {
 .margin-rail b, .margin-layer b { color: var(--footnote-heading, #800000); }
 .margin-rail .body-link, .margin-layer .body-link { color: inherit; text-decoration: underline; }
 .margin-layer {
-  position: fixed;
-  z-index: 200;
+  position: absolute;
+  inset-inline: 0;
+  border-bottom: 1px solid var(--footnote-border, #999);
   box-sizing: border-box;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: var(--table-bg, #fffdf8);
   border-top: 1px solid var(--footnote-border, #999);
   font-size: 1rem;
-  padding: 1rem max(1rem, env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  padding: .5rem .75rem;
   scroll-padding-top: env(safe-area-inset-top, 0px);
   outline-offset: -3px;
 }
@@ -268,18 +271,13 @@ main:has(.overflow-y-auto .has-margins) {
   color: inherit;
   background: transparent;
   font: inherit;
-  margin: 1rem 0 0 auto;
+  margin: .25rem 0 0 auto;
   border: 1px solid currentColor;
   padding: .3rem 1rem;
   min-height: 44px;
   cursor: pointer;
 }
-.margin-layer.margin-inline {
-  position: static;
-  margin: .75rem 0;
-  border-bottom: 1px solid var(--footnote-border, #999);
-}
-.margin-dark, .ryuseigai-shell .has-margins {
+.ryuseigai-shell .has-margins {
   --footnote-heading: #e6a3a7;
   --footnote-text: #ded6c9;
   --table-bg: #191618;
