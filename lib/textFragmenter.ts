@@ -23,7 +23,8 @@ type Candidate = {
 const DEFAULT_TARGET_MIN = 60;
 const DEFAULT_TARGET_MAX = 160;
 const DEFAULT_HARD_MAX = 220;
-const PROTECTED_TOKEN_PATTERN = /(https:\/\/[^\s<>"']+|(?:[｜|][^｜|《》\[\]［］\r\n]+(?:《[^｜|《》\r\n]+》)?)?[\[［][@＠^＾][^\[\]［］\r\n]*[\]］]|[\[［]~[^\s\]|:］]+(?:\|[^\]\n］]+)?[\]］]|｜[^｜《》\r\n]+《[^｜《》\r\n]+》)/gu;
+// Grouped ranges and the marker that follows them must stay in one fragment.
+const PROTECTED_TOKEN_PATTERN = /(https:\/\/[^\s<>"']+|(?:[｜|][^｜|《》\[\]［］\r\n]+(?:《[^｜|《》\r\n]+》)?|[\[［](?![@＠^＾~])[^\[\]［］\r\n]*[\]］])?[\[［][@＠^＾][^\[\]［］\r\n]*[\]］]|[\[［]~[^\s\]|:］]+(?:\|[^\]\n］]+)?[\]］]|｜[^｜《》\r\n]+《[^｜《》\r\n]+》)/gu;
 const LEADING_PUNCTUATION_PATTERN = /^[、。，．・：；？！!?）」』】〕〉》]/u;
 
 const splitGraphemes = (text: string): string[] =>
