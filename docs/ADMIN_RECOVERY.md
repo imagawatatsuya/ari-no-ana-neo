@@ -1,0 +1,83 @@
+# 管理者IDの確認とパスワードの手動復旧
+
+## 本番の認証方針
+
+2026-12-18 に Supabase Dashboard の Authentication → Sign In / Providers で確認した設定。アプリのデプロイや DB の `security_health()` では検査されないため、プロジェクト移行時にも照合する。
+
+| 設定 | 状態 |
+|---|---|
+| Allow new users to sign up | オフに変更 |
+| Email → Enable magic links and email OTP | オフに変更 |
+| Email → Enable email provider、Confirm email、Secure email change | オン |
+| Allow anonymous sign-ins、Allow manual linking、電話・外部プロバイダー | オフ |
+| Passkeys、OAuth Server | オフ |
+| パスワード復旧メール | 残す。Send Email フックによる一括停止はしない |
+
+管理者はメールアドレスとパスワードでログインし、`public.admin_users` で権限を確認する。一般投稿は Supabase Auth の匿名ユーザーを作らずに行う。設定を戻す必要があれば、上記の変更した項目だけを個別に戻して再読込する。パスワード紛失時に登録を再開する必要はない。
+
+**復旧メールの要求経路は残っている。** メール OTP 停止で復旧まで無効になったとは扱わない。標準メールサービスには[宛先制限](https://supabase.com/docs/guides/auth/auth-smtp)がある。確認時の Site URL は `http://localhost:3000` で、公開サイトに再設定フォームはない。復旧リンクを開いたり、リンクを転送したりしない。ローカルで別のアプリが受信するおそれがある。
+
+## 1. 管理者を特定する
+
+Supabase の管理アカウントとサイト管理者は別。信頼できる端末から Dashboard にログインし、本番の Project Ref をデプロイ先の Supabase URL と照合する。Dashboard 自体に入れない場合は先にそのアカウントを復旧する。平時に多要素認証と予備の認証手段を用意しておく。
+
+SQL Editor で次の読み取りだけを実行する。結果は共有・保存しない。
+
+```sql
+select a.user_id, u.email, u.email_confirmed_at
+from public.admin_users a
+left join auth.users u on u.id = a.user_id;
+```
+
+1件だけで、本人の確認済みメールであることを Authentication → Users と突き合わせる。0件、複数、不一致、未確認なら中止する。IDだけを忘れた場合はここで終了。ユーザーの削除・再作成、権限追加、`auth.users` の直接更新は行わない。
+
+## 2. 紛失時だけ既存ユーザーのパスワードを更新する
+
+運営者本人が実施する。新しい固有の長いパスワードをパスワードマネージャーで生成・保管する。Project Settings → API Keys で復旧専用の一時的な [Secret key](https://supabase.com/docs/guides/api/api-keys) を作成する。これはプロジェクト全体の強い権限を持つ。既存キーと区別できる名前を付け、終了時に必ずこのキーだけを削除する。
+
+録画・ログ取得・クリップボード同期のない信頼できる端末で `pwsh -NoProfile` を起動する。以下を値の書き換えなしで実行し、プロンプトで入力する。秘密を SQL、コマンド行、ファイル、VITE 変数、チャットには書かない。Dashboard で確認した英数字の Project Ref と管理者 UUID を使う。
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $ref = Read-Host 'Project Ref'
+    if ($ref -cnotmatch '^[a-z0-9]{20}$') { throw 'Invalid project ref' }
+    $uid = [guid](Read-Host 'Verified admin UUID')
+    $base = "https://$ref.supabase.co"
+    if ((Read-Host "Confirm $base and $uid by typing YES") -cne 'YES') { return }
+    $key = (Read-Host 'Temporary secret key' -MaskInput).Trim()
+    if ($key -cnotmatch '^sb_secret_[A-Za-z0-9_-]+$') { throw 'Use Copy API key on the temporary key row' }
+    $request = @{
+        Headers = @{ apikey = $key }
+        UserAgent = "AriAdminRecovery/1.0 PowerShell/$($PSVersionTable.PSVersion)"
+        MaximumRedirection = 0
+        TimeoutSec = 20
+    }
+    $admins = Invoke-RestMethod @request -Uri "$base/rest/v1/admin_users?select=user_id"
+    if (@($admins).Count -ne 1 -or $admins[0].user_id -ne $uid.ToString()) {
+        throw 'Admin mismatch'
+    }
+    $password = Read-Host 'New password' -MaskInput
+    if ($password.Length -lt 16 -or $password -cne (Read-Host 'Repeat password' -MaskInput)) {
+        throw 'Check password length or confirmation'
+    }
+    $json = @{ password = $password } | ConvertTo-Json -Compress
+    $result = Invoke-RestMethod @request -Method Put -Uri "$base/auth/v1/admin/users/$uid" -ContentType 'application/json; charset=utf-8' -Body $json
+    if ($result.id -ne $uid.ToString()) { throw 'Verify result in Dashboard' }
+    Write-Output 'Updated existing user'
+}
+```
+
+上記は PowerShell 7.2 以降で [Auth Admin のパスワード更新](https://supabase.com/docs/reference/javascript/auth-admin-updateuserbyid)を呼ぶ。16文字はこの手順での下限。通信失敗やタイムアウト時は更新済みの可能性があるので、再実行する前に下記の確認を行う。権限エラー時も RLS やテーブル権限を緩めない。
+
+管理者照合時の HTTP 401 はパスワード更新前の失敗。対象行の「Copy API key」で値をコピーしたか確認する。Supabase はブラウザと判定したリクエストで Secret key を拒否するため、上の手順は PowerShell の既定値（環境によっては Mozilla で始まる）を使わず、実際の管理用クライアント名を明示している。ブラウザ内で実行しない。
+
+## 3. 後始末と確認
+
+1. **成功・中止・失敗のいずれでも**、Dashboard で作成した一時キーを削除し、一覧から消えたことを確認する。クリップボードを消去し、専用の PowerShell を終了する。入力のマスクはプロセス内の平文を保護しない。
+2. 新しいプライベートウィンドウで [管理画面](https://ari.denmei.org/admin) にメールと新パスワードで入り、管理機能が表示されることを確認する。ログアウト後に管理機能が使えないことも確認する。
+3. 漏洩の疑いがある場合は既存セッションも失効させ、Auth ログと管理操作を調べる。発行済みアクセストークンは期限まで使える可能性がある。記録には作業日時・成否・キー削除確認だけを残す。
+
+## 復旧実績
+
+2026-12-19 03:31（日本時間）に本番の既存管理者のパスワードを更新した。新しいパスワードでの管理画面へのログインと、再取得した API Keys 一覧から復旧用の一時キーが消えたことを確認した。
