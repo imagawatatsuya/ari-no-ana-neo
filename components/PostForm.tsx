@@ -329,6 +329,8 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
           ※ タイトルと本文は必須です。投稿はプレビュー画面から行います。
           <br />
           ※ HTMLタグは使えません。改行はそのまま保持されます。本文の <code>[^1]</code> と <code>[^1]: 脚注テキスト</code> で脚注を使えます。
+          <br />※ ルビは <code>｜森鷗外《もりおうがい》</code> のように書きます。
+          <br />※ 傍注は本文に <code>[~1]</code>、原稿末尾の行頭に <code>[~1]: 説明</code> と書きます。
           <br />
           ※ 入力内容はこのブラウザに下書きとして自動保存されます。「クリア」または投稿完了で消去されます。
         </div>

@@ -1,0 +1,140 @@
+import { test, expect, type Page } from 'playwright/test';
+
+async function preview(page: Page, body: string) {
+  await page.goto('/post');
+  await page.locator('.form-table input[type="text"]').first().fill('傍注のある作品');
+  await page.locator('textarea[maxlength="100000"]').fill(body);
+  await page.getByRole('tab', { name: 'プレビュー' }).click();
+  await expect(page.locator('.margin-anchor').first()).toBeVisible();
+}
+
+test('wide preview separates adjacent notes and retains footnotes and links', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 840 });
+  await preview(page, '漱石[~a]の小説[~b]。出典[^a]。[~未定義]\n\n[^a]: 脚注です。\n[~a]: 長い説明。'.concat('本文。'.repeat(50), '\n\n次の段落。\n[~b]: https://www.aozora.gr.jp/'));
+  await expect(page.locator('.footnote-list')).toContainText('脚注です。');
+  await expect(page.locator('.article-paragraphs')).toContainText('[~未定義]');
+  const notes = page.locator('.margin-rail aside');
+  await expect(notes).toHaveCount(2);
+  await expect(notes.first()).toBeVisible();
+  await expect(notes.first()).toContainText('次の段落。');
+  await expect(notes.last().getByRole('link')).toHaveAttribute('href', 'https://www.aozora.gr.jp/');
+  const first = (await notes.first().boundingBox())!;
+  const second = (await notes.last().boundingBox())!;
+  expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
+  await page.locator('.margin-anchor').last().click();
+  await expect(notes.last()).toBeFocused();
+});
+
+test('narrow preview opens above the footer, restores position and focus', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await preview(page, '前の段落。\n\n'.repeat(22) + '最後の行[~1]。\n\n[~1]: ' + '長い説明。'.repeat(250));
+  const anchor = page.locator('.margin-anchor');
+  await anchor.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  const before = await page.evaluate(() => scrollY);
+  // Record both animations before the closing panel leaves the DOM.
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const animation = animate.call(this, frames, options);
+      if (this.classList.contains('margin-layer') && Array.isArray(frames)) {
+        const path = frames.map(frame => frame.transform).join(' → ');
+        document.body.dataset.marginSlides = (document.body.dataset.marginSlides || '') + path + ';';
+      }
+      return animation;
+    };
+  });
+  await anchor.click();
+  const panel = page.locator('.margin-layer');
+  await expect(panel).toBeVisible();
+  await expect(anchor).toHaveAttribute('aria-expanded', 'true');
+  const box = (await panel.boundingBox())!;
+  expect(box.y).toBeLessThan(65);
+  expect(box.y).toBeGreaterThanOrEqual((await anchor.boundingBox())!.y + (await anchor.boundingBox())!.height - 1);
+  expect(box.y + box.height).toBeLessThanOrEqual((await page.locator('.post-form-actions').boundingBox())!.y + 1);
+  await panel.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('body')).toHaveAttribute('data-margin-slides',
+    'translateX(-100%) → translateX(0);translateX(0) → translateX(-100%);');
+  await expect(anchor).toBeFocused();
+  expect(Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThanOrEqual(1);
+});
+
+test('oversized source uses in-flow note and closes from its end', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 480 });
+  await preview(page, '[~x|' + '長く折り返す注記元。'.repeat(42) + ']\n\n[~x]: 末尾まで読める説明。');
+  await page.locator('.margin-anchor').click();
+  await expect(page.locator('.margin-inline')).toContainText('末尾まで読める説明。');
+  await page.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(page.locator('.margin-layer')).toHaveCount(0);
+  await expect(page.locator('.margin-anchor')).toBeFocused();
+});
+
+test('reading and fragment mode keep the source attached through resize and reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await preview(page, '冒頭。\n\n[~人物|' + '旅人の見た景色。'.repeat(24) + ']\n\n続き。\n\n[~人物]: 旅について。');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: '投稿する' }).click();
+  await page.locator('.entry-title-link').filter({ hasText: '傍注のある作品' }).click();
+  await page.getByRole('button', { name: '断片読み', exact: true }).click();
+  const anchor = page.getByRole('button', { name: '傍注 1' });
+  await anchor.press('Enter');
+  await expect(page.locator('.margin-layer:not(.margin-inline)')).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 280 });
+  await expect(page.locator('.margin-inline')).toBeVisible();
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect(page.locator('.margin-inline')).toHaveCount(1);
+  await anchor.click();
+  await expect(page.locator('.margin-layer')).toHaveCount(0);
+  await expect(anchor).toBeFocused();
+  await anchor.press('Space');
+  await expect(page.locator('.margin-layer:not(.margin-inline)')).toBeVisible();
+  await page.locator('.margin-layer').click({ position: { x: 20, y: 20 } });
+  await expect(page.locator('.margin-layer')).toHaveCount(0);
+});
+
+
+test('CRLF notes in Ryuseigai release scroll lock when navigating away', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto('/');
+  await expect(page.locator('.entry-title-link').first()).toBeVisible();
+  await page.evaluate(() => {
+    const key = 'bunsho_novels_v2';
+    const novels = JSON.parse(localStorage.getItem(key)!);
+    novels.push({
+      ...novels[0], id: 'margin-crlf', isRyuseigai: true,
+      body: '注記元[~1]。\r\n\r\n[~1]: 一段落目。\r\n\r\n二段落目。\r\n[^a]: 脚注。',
+    });
+    localStorage.setItem(key, JSON.stringify(novels));
+  });
+  await page.goto('/ryuseigai/read/margin-crlf');
+  const original = await page.evaluate(() => document.documentElement.style.overflowY);
+  await page.getByRole('button', { name: '傍注 1' }).click();
+  await expect(page.locator('.margin-layer')).toContainText('二段落目。');
+  await expect(page.locator('.margin-layer')).not.toContainText('脚注。');
+  await page.getByRole('link', { name: '← 流星垓へ戻る' }).first().press('Enter');
+  await expect(page.locator('.ryuseigai-entry').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.style.overflowY)).toBe(original);
+});
+
+test('ruby, footnotes and margin notes coexist in preview and fragmented reading', async ({ page }) => {
+  const body = Array.from({ length: 5 }, (_, i) =>
+    '山道を歩く。'.repeat(25) + '｜夏目漱石《なつめそうせき》[~' + i + ']の作品[^' + i + ']。'
+  ).join('\n\n') + '\n\n' + Array.from({ length: 5 }, (_, i) =>
+    '[~' + i + ']: 傍注の内容\n[^' + i + ']: 脚注の内容'
+  ).join('\n');
+  await preview(page, body);
+  const verify = async () => {
+    await expect(page.locator('.article-paragraphs ruby rt')).toHaveText(Array(5).fill('なつめそうせき'));
+    await expect(page.locator('.margin-anchor')).toHaveCount(5);
+    await expect(page.locator('.footnote-list li')).toHaveCount(5);
+  };
+  await verify();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: '投稿する' }).click();
+  await page.locator('.entry-title-link').filter({ hasText: '傍注のある作品' }).click();
+  await verify();
+  await page.getByRole('button', { name: '断片読み', exact: true }).click();
+  await verify();
+});

@@ -198,3 +198,109 @@
     overflow-wrap: break-word;
   }
 }
+
+/* Reserve a right margin only when the reading pane can fit the full text column. */
+/* Keep long manuscripts inside the preview editor's scrollable pane. */
+main:has(.overflow-y-auto .has-margins) {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.article-table:has(.has-margins) {
+  width: min(100%, 64rem);
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
+.has-margins {
+  container: annotated / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+.has-margins > .footnote-section { grid-column: 1; }
+.margin-rail, .margin-slot:empty { display: none; }
+.margin-anchor {
+  color: var(--footnote-heading, #800000);
+  background: none;
+  border: 0;
+  font-family: inherit;
+  font-size: .92em;
+  line-height: 1.4;
+  font-weight: bold;
+  padding: 0 .2em;
+  min-width: 2em;
+  min-height: 24px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+  vertical-align: baseline;
+}
+.margin-anchor:focus-visible, .margin-rail aside:focus {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.margin-rail aside, .margin-layer {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+  line-height: 1.8;
+  color: var(--footnote-text, #444);
+}
+.margin-rail b, .margin-layer b { color: var(--footnote-heading, #800000); }
+.margin-rail .body-link, .margin-layer .body-link { color: inherit; text-decoration: underline; }
+.margin-layer {
+  position: fixed;
+  z-index: 200;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--table-bg, #fffdf8);
+  border-top: 1px solid var(--footnote-border, #999);
+  font-size: 1rem;
+  padding: 1rem max(1rem, env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  scroll-padding-top: env(safe-area-inset-top, 0px);
+  outline-offset: -3px;
+}
+.margin-layer button {
+  display: block;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  margin: 1rem 0 0 auto;
+  border: 1px solid currentColor;
+  padding: .3rem 1rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+.margin-layer.margin-inline {
+  position: static;
+  margin: .75rem 0;
+  border-bottom: 1px solid var(--footnote-border, #999);
+}
+.ryuseigai-shell .has-margins {
+  --footnote-heading: #e6a3a7;
+  --footnote-text: #ded6c9;
+  --table-bg: #191618;
+}
+@container annotated (min-width: 60rem) {
+  .margin-rail {
+    display: block;
+    position: relative;
+    width: 15rem;
+    margin-left: 1.5rem;
+    font-size: .9375rem;
+  }
+  .margin-rail aside {
+    position: absolute;
+    inset-inline: 0;
+    border-left: 1px solid var(--footnote-border, #999);
+    padding-left: .8rem;
+  }
+}
+@container annotated (max-width: 59.999rem) {
+  .article-paragraphs, .footnote-section {
+    width: min(100%, 44.5rem);
+    margin-inline: auto;
+  }
+}
