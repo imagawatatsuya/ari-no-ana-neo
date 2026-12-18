@@ -48,10 +48,15 @@ test('narrow preview opens above the footer, restores position and focus', async
   await expect(panel).toBeVisible();
   await expect(anchor).toHaveAttribute('aria-expanded', 'true');
   const box = (await panel.boundingBox())!;
-  expect(box.y).toBeLessThan(65);
+  expect(box.y).toBeGreaterThan(65);
   expect(box.y).toBeGreaterThanOrEqual((await anchor.boundingBox())!.y + (await anchor.boundingBox())!.height - 1);
   expect(box.y + box.height).toBeLessThanOrEqual((await page.locator('.post-form-actions').boundingBox())!.y + 1);
   await panel.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+  expect(await panel.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  const readingPosition = await page.evaluate(() => scrollY);
+  await panel.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect(panel.getByRole('button')).toBeInViewport();
+  expect(await page.evaluate(() => scrollY)).toBe(readingPosition);
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   await expect(page.locator('body')).toHaveAttribute('data-margin-slides',
@@ -64,7 +69,7 @@ test('oversized source uses in-flow note and closes from its end', async ({ page
   await page.setViewportSize({ width: 390, height: 480 });
   await preview(page, '[~x|' + '長く折り返す注記元。'.repeat(42) + ']\n\n[~x]: 末尾まで読める説明。');
   await page.locator('.margin-anchor').click();
-  await expect(page.locator('.margin-inline')).toContainText('末尾まで読める説明。');
+  await expect(page.locator('.margin-layer')).toContainText('末尾まで読める説明。');
   await page.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(page.locator('.margin-layer')).toHaveCount(0);
   await expect(page.locator('.margin-anchor')).toBeFocused();
@@ -80,22 +85,22 @@ test('reading and fragment mode keep the source attached through resize and redu
   await page.getByRole('button', { name: '断片読み', exact: true }).click();
   const anchor = page.getByRole('button', { name: '傍注 1' });
   await anchor.press('Enter');
-  await expect(page.locator('.margin-layer:not(.margin-inline)')).toBeVisible();
+  await expect(page.locator('.margin-layer')).toBeVisible();
   await page.setViewportSize({ width: 375, height: 280 });
-  await expect(page.locator('.margin-inline')).toBeVisible();
+  await expect(page.locator('.margin-layer')).toBeVisible();
   await page.setViewportSize({ width: 768, height: 900 });
-  await expect(page.locator('.margin-inline')).toHaveCount(1);
+  await expect(page.locator('.margin-layer')).toHaveCount(1);
   await anchor.click();
   await expect(page.locator('.margin-layer')).toHaveCount(0);
   await expect(anchor).toBeFocused();
   await anchor.press('Space');
-  await expect(page.locator('.margin-layer:not(.margin-inline)')).toBeVisible();
+  await expect(page.locator('.margin-layer')).toBeVisible();
   await page.locator('.margin-layer').click({ position: { x: 20, y: 20 } });
   await expect(page.locator('.margin-layer')).toHaveCount(0);
 });
 
 
-test('CRLF notes in Ryuseigai release scroll lock when navigating away', async ({ page }) => {
+test('CRLF notes in Ryuseigai keep the reader scrollable and clean up on navigation', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto('/');
   await expect(page.locator('.entry-title-link').first()).toBeVisible();
@@ -113,6 +118,7 @@ test('CRLF notes in Ryuseigai release scroll lock when navigating away', async (
   await page.getByRole('button', { name: '傍注 1' }).click();
   await expect(page.locator('.margin-layer')).toContainText('二段落目。');
   await expect(page.locator('.margin-layer')).not.toContainText('脚注。');
+  expect(await page.evaluate(() => document.documentElement.style.overflowY)).toBe(original);
   await page.getByRole('link', { name: '← 流星垓へ戻る' }).first().press('Enter');
   await expect(page.locator('.ryuseigai-entry').first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.style.overflowY)).toBe(original);
@@ -141,7 +147,46 @@ test('ruby, footnotes and margin notes coexist in preview and fragmented reading
 
 test.describe('mobile annotations', () => {
   test.use({ isMobile: true, hasTouch: true, deviceScaleFactor: 2, viewport: { width: 375, height: 667 } });
-  test('fixed notes escape a containing block and navigation highlights last one second', async ({ page }) => {
+  test('notes open between wrapped lines and scroll only to reveal trailing context', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await preview(page, '前の段落。\n\n'.repeat(22) + '前の行。\n水仙[~1]を見た。' +
+      'そこに続く文章。'.repeat(40) + '\n\n[~1]: 造り花の説明。');
+    const anchor = page.locator('.margin-anchor');
+    const panel = page.locator('.margin-layer');
+    const positions = () => anchor.evaluate(button => {
+      const tail = button.parentElement!.nextSibling!;
+      const range = document.createRange();
+      range.selectNodeContents(tail);
+      const lines = Array.from(range.getClientRects()).filter(r => r.width > 0);
+      return { scroll: scrollY, marker: button.getBoundingClientRect().top,
+        same: lines[0].top, next: lines[1].top, nextEnd: lines[2].bottom };
+    });
+    const bottom = (await page.locator('.post-form-actions').boundingBox())!.y;
+    for (const y of [64, 260, bottom - 45]) {
+      await anchor.evaluate((el, y) => scrollBy(0, el.getBoundingClientRect().top - y), y);
+      const before = await positions();
+      await anchor.tap();
+      await expect(panel).toBeVisible();
+      const box = (await panel.boundingBox())!;
+      const after = await positions();
+      expect(Math.abs((after.same - after.marker) - (before.same - before.marker))).toBeLessThan(1);
+      expect(after.next).toBeGreaterThanOrEqual(box.y + box.height);
+      expect(after.nextEnd).toBeLessThanOrEqual(bottom + 1);
+      expect(after.marker).toBeGreaterThan(45);
+      if (y < 300) expect(Math.abs(after.scroll - before.scroll)).toBeLessThanOrEqual(1);
+      else {
+        expect(after.scroll).toBeGreaterThan(before.scroll);
+        expect(bottom - after.nextEnd).toBeLessThan(18);
+      }
+      await panel.getByRole('button').tap();
+      await expect(panel).toHaveCount(0);
+      const closed = await positions();
+      expect(Math.abs(closed.scroll - before.scroll)).toBeLessThanOrEqual(1);
+      expect(Math.abs(closed.next - before.next)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test('inline notes stay within a containing block and navigation highlights last one second', async ({ page }) => {
     const body = Array.from({ length: 5 }, (_, i) =>
       '駅の夜。'.repeat(50) + '\n｜樋口一葉《ひぐちいちよう》の水仙[~' + i + ']。出典[^' + i + ']。'
     ).join('\n\n') + '\n\n' + Array.from({ length: 5 }, (_, i) =>

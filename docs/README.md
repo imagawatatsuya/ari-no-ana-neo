@@ -34,7 +34,7 @@
   `ari-preview-editor` と共有するレンダラー・CSS・字下げポリシーの同期仕様。
 
 - [MARGIN_NOTE_PLAN.md](MARGIN_NOTE_PLAN.md)  
-  将来実装する傍注機能のPC組版、スマホ2レイヤーUI、脚注との役割分担、preview-editor連携、受入基準。
+  傍注機能のPC組版、スマホの行間表示、脚注との役割分担、preview-editor連携、受入基準。
 
 ## ルートにある補足資料
 

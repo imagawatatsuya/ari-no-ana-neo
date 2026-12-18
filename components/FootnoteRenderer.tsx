@@ -240,37 +240,25 @@ function MarginLayer({ current, dismiss, close }: {
   close: React.MutableRefObject<() => void>;
 }) {
   const panel = useRef<HTMLElement>(null);
-  // Older WebKit can make an inline-size container the containing block of
-  // fixed descendants. Only the in-flow fallback belongs inside the article.
-  const [host] = useState(() => document.createElement('div'));
   const { anchor, note, slot } = current;
   React.useLayoutEffect(() => {
     const element = panel.current!;
-    document.body.append(host);
-    host.classList.toggle('margin-dark', !!anchor.closest('.ryuseigai-shell'));
     element.style.removeProperty('display');
-    element.classList.remove('margin-inline');
     const area = readingArea(anchor);
     const page = area === document.scrollingElement;
     const viewport = window.visualViewport;
     const original = area.scrollTop;
     const source = anchor.parentElement!;
-    const relativeTop = source.getBoundingClientRect().top
-      - (page ? 0 : area.getBoundingClientRect().top);
-    const overflow = area.style.overflowY;
-    const spacer = document.createElement('div');
-    spacer.style.gridColumn = '1 / -1';
-    spacer.setAttribute('aria-hidden', 'true');
+    const relativeTop = anchor.getBoundingClientRect().top - (page ? 0 : area.getBoundingClientRect().top);
     const container = anchor.closest('.footnote-container')!;
-    container.append(spacer);
-    let inline = false;
     let resized = false;
+    let initial = true;
     let closing = false;
     let animation: Animation | undefined;
     let disposed = false;
     const slide = (out: boolean) => {
       animation = undefined;
-      if (inline || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       // Clip the moving edge to the reading pane, including in the split editor.
       const frames = [
         {
@@ -283,7 +271,7 @@ function MarginLayer({ current, dismiss, close }: {
     };
 
     const place = () => {
-      if (disposed || closing || inline) return;
+      if (disposed || closing) return;
       if (!anchor.getClientRects().length || container.querySelector<HTMLElement>('.margin-rail')?.offsetWidth) {
         dismiss();
         return;
@@ -298,39 +286,35 @@ function MarginLayer({ current, dismiss, close }: {
       if (actions && getComputedStyle(actions).position === 'fixed') {
         bottom = Math.min(bottom, actions.getBoundingClientRect().top);
       }
-      const left = Math.max(viewport?.offsetLeft ?? 0, page ? 0 : bounds.left);
-      const right = Math.min((viewport?.offsetLeft ?? 0) + (viewport?.width ?? innerWidth),
-        page ? innerWidth : bounds.right);
-      const lineHeight = parseFloat(getComputedStyle(source).lineHeight);
-      const rect = source.getBoundingClientRect();
-      const leading = Math.max(0, (lineHeight - source.getClientRects()[0].height) / 2);
-      const target = area.scrollTop + rect.top - leading - top;
-      const additional = target - (area.scrollHeight - area.clientHeight);
-      if (additional > 0) spacer.style.height = (spacer.offsetHeight + Math.ceil(additional) + 1) + 'px';
-      area.scrollTo({ top: target, behavior: 'instant' });
-      const edge = Math.ceil(source.getBoundingClientRect().bottom + leading);
-      const usable = bottom - edge - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - 1;
-      if (usable < 2 * parseFloat(style.lineHeight)) {
-        inline = true;
-        animation?.cancel();
-        area.style.overflowY = overflow;
-        element.classList.add('margin-inline');
-        element.removeAttribute('style');
-        slot.append(host);
-        spacer.remove();
-        return;
+      const line = parseFloat(getComputedStyle(source).lineHeight);
+      const gap = Math.ceil(line * .35);
+      const height = bottom - top;
+      // Leave room for the source and surrounding lines even for a long note.
+      element.style.maxHeight = Math.max(3 * line, Math.min(height * .5, height - 5 * line - 2 * gap)) + 'px';
+      // The baseline of an inline button stays put. Its bottom margin expands
+      // this exact line box, including when the rest of the paragraph wraps.
+      const size = element.offsetHeight;
+      anchor.style.marginBottom = (size + 2 * gap) + 'px';
+      const rect = anchor.getBoundingClientRect();
+      const edge = rect.bottom + gap;
+      element.style.top = (edge - slot.getBoundingClientRect().top) + 'px';
+
+      // Keep the next two lines when possible. Never chase the reader as
+      // they scroll the article with the note open.
+      if (initial || (rect.bottom > top && rect.top < bottom)) {
+        const context = Math.min(2 * line, Math.max(0, (height - size - 2 * gap - rect.height) / 2));
+        const overflow = edge + size + gap + context - bottom;
+        const delta = Math.min(Math.max(0, overflow), Math.max(0, rect.top - top - context));
+        if (delta > 0) area.scrollTop += Math.ceil(delta);
       }
-      Object.assign(element.style, {
-        top: edge + 'px', left: left + 'px', width: (right - left) + 'px', height: (bottom - edge) + 'px',
-      });
-      area.style.overflowY = 'hidden';
+      initial = false;
     };
 
     close.current = () => {
       if (closing || animation?.playState === 'running') return;
       closing = true;
       slide(true);
-      if (!animation || inline) dismiss();
+      if (!animation) dismiss();
       else animation.onfinish = dismiss;
     };
     const keydown = (event: KeyboardEvent) => {
@@ -344,16 +328,17 @@ function MarginLayer({ current, dismiss, close }: {
     slide(false);
     highlightSource(source);
     highlight(element.querySelector('.note-text'));
-    if (!inline) element.focus({ preventScroll: true });
+    element.focus({ preventScroll: true });
     const observer = new ResizeObserver(() => {
       if (container.querySelector<HTMLElement>('.margin-rail')?.offsetWidth || !anchor.getClientRects().length) dismiss();
       else place();
     });
     observer.observe(container);
+    observer.observe(element);
+    observer.observe(anchor);
     if (!page) observer.observe(area);
     window.addEventListener('resize', resize);
     viewport?.addEventListener('resize', resize);
-    viewport?.addEventListener('scroll', resize);
     document.fonts.addEventListener('loadingdone', resize);
     document.addEventListener('keydown', keydown);
     return () => {
@@ -362,15 +347,12 @@ function MarginLayer({ current, dismiss, close }: {
       animation?.cancel();
       window.removeEventListener('resize', resize);
       viewport?.removeEventListener('resize', resize);
-      viewport?.removeEventListener('scroll', resize);
       document.fonts.removeEventListener('loadingdone', resize);
       document.removeEventListener('keydown', keydown);
-      area.style.overflowY = overflow;
-      spacer.remove();
+      anchor.style.removeProperty('margin-bottom');
       element.style.display = 'none';
-      host.remove();
       if (anchor.isConnected && anchor.getClientRects().length) {
-        const delta = source.getBoundingClientRect().top - (page ? 0 : area.getBoundingClientRect().top) - relativeTop;
+        const delta = anchor.getBoundingClientRect().top - (page ? 0 : area.getBoundingClientRect().top) - relativeTop;
         area.scrollTo({ top: resized ? area.scrollTop + delta : original, behavior: 'instant' });
         // Restore focus after React removes the portal and finishes its own focus handling.
         if (closing) queueMicrotask(() => {
@@ -379,7 +361,7 @@ function MarginLayer({ current, dismiss, close }: {
         });
       }
     };
-  }, [anchor, dismiss, close, host, slot]);
+  }, [anchor, dismiss, close, slot]);
 
   const start = useRef<{ x: number; y: number; scroll: number } | null>(null);
   return createPortal(
@@ -396,7 +378,7 @@ function MarginLayer({ current, dismiss, close }: {
       }}>
       <b>※{note.index}</b> <span className="note-text">{renderTextWithLinks(note.text)}</span>
       <button type="button" onClick={() => close.current()}>閉じる</button>
-    </aside>, host);
+    </aside>, slot);
 }
 
 
