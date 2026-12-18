@@ -809,6 +809,43 @@ a:hover {
   font-size: 12px;
 }
 
+.annotation-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.annotation-tools button, .annotation-guide button, .annotation-warnings button {
+  min-height: 36px;
+  padding: 4px 9px;
+  font-size: 14px;
+}
+.annotation-hint, .annotation-guide {
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 5px 0;
+  overflow-wrap: anywhere;
+}
+.annotation-guide summary {
+  cursor: pointer;
+  color: var(--footnote-ref);
+  padding: 6px 0;
+}
+.annotation-guide p, .annotation-guide pre { margin: 8px 0; }
+.annotation-guide pre {
+  white-space: pre-wrap;
+  font: inherit;
+  padding: 6px 9px;
+  background: var(--table-bg);
+  border-left: 2px solid var(--footnote-ref);
+  user-select: text;
+}
+.annotation-warnings ul { padding-inline-start: 1.2em; margin: 0; }
+.annotation-warnings li { margin-top: .5em; }
+.annotation-warnings button { margin: 4px 4px 0 0; }
+@media (max-width: 640px) {
+  .annotation-tools button, .annotation-guide button, .annotation-warnings button { min-height: 44px; }
+}
+
 .post-form-author {
   padding: 4px 8px;
   font-size: 16px;
