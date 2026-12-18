@@ -78,6 +78,8 @@ test('記入例をコピーでき、空欄・未指定・重複・本文なし�
   await expect(page.locator('.annotation-guide')).toContainText('［＠雲］：');
   await page.getByText('記入例をコピー').click();
   expect(await page.locator('body').getAttribute('data-sample')).toContain('水蒸気[^]とは異なる。\n\n[@湯げ]:');
+  await page.getByText('複数ルビの例をコピー').click();
+  expect(await page.locator('body').getAttribute('data-sample')).toContain('［｜夏目《なつめ》｜漱石《そうせき》］[@]\n\n[@夏目漱石]:');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await page.locator('textarea[maxlength="100000"]').fill('水[@]と｜山[^]\n\n[@]: 説明\n[^山]: 一\n[^山]: 二\n[@川]: 余り');
   await page.getByRole('tab', { name: 'プレビュー' }).click();
@@ -96,7 +98,7 @@ test('未選択・既存記法の内側・上限超過では原稿を変更し�
   await expect(hint).toContainText('選択してください');
   await select(area, 1, 2);
   await button.tap();
-  await expect(hint).toContainText('すでに記号');
+  await expect(hint).toContainText('ルビの途中');
   await expect(area).toHaveValue('｜朝《あさ》の雨');
   const full = 'あいうえお。'.repeat(16666) + '最後です';
   await area.fill(full);
@@ -104,4 +106,46 @@ test('未選択・既存記法の内側・上限超過では原稿を変更し�
   await button.tap();
   await expect(hint).toContainText('10万文字');
   expect((await area.inputValue()) === full).toBe(true);
+});
+
+test('複数のルビをまとめて傍注と脚注にし、範囲外の文字を強調しない', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const area = page.locator('textarea[maxlength="100000"]');
+  const name = '｜夏目《なつめ》｜漱石《そうせき》';
+  await area.fill('前' + name + 'と' + name + '後');
+  for (const [tool, kind] of [['傍注', '@'], ['脚注', '^']]) {
+    const start = tool === '傍注' ? 1 : (await area.inputValue()).lastIndexOf(name);
+    await select(area, start, start + name.length);
+    await page.getByRole('button', { name: tool, exact: true }).tap();
+    expect((await area.inputValue()).endsWith('[' + kind + '夏目漱石]: ')).toBe(true);
+    await page.keyboard.insertText(tool + 'の説明');
+  }
+  await expect(area).toHaveValue('前［' + name + '］[@]と［' + name + '］[^]後\n\n[@夏目漱石]: 傍注の説明\n\n[^夏目漱石]: 脚注の説明');
+  await page.getByRole('tab', { name: 'プレビュー' }).click();
+  await expect(page.locator('.annotation-warnings')).toHaveCount(0);
+  await expect(page.locator('.article-paragraphs .note-term ruby rt')).toHaveText(['なつめ', 'そうせき', 'なつめ', 'そうせき']);
+  const active = page.locator('.article-paragraphs .note-term.note-highlight');
+  await page.locator('.margin-anchor').tap();
+  await expect(active).toHaveText('夏目（なつめ）漱石（そうせき）');
+  await expect(page.locator('.margin-layer')).toContainText('傍注の説明');
+  await page.locator('.margin-layer button').tap();
+  await page.locator('.footnote-ref-link').tap();
+  await page.locator('.footnote-back-link').tap();
+  await expect(page.locator('.note-term').last()).toHaveClass(/note-highlight/);
+  await expect(page.locator('.note-term').last()).toHaveText('夏目（なつめ）漱石（そうせき）');
+});
+
+test('ルビの途中は原稿を保ち、手入力の全角記法と最後の語を区別する', async ({ page }) => {
+  const area = page.locator('textarea[maxlength="100000"]');
+  const name = '｜夏目《なつめ》｜漱石《そうせき》';
+  await area.fill(name);
+  await select(area, 1, name.length);
+  await page.getByRole('button', { name: '脚注', exact: true }).tap();
+  await expect(page.locator('.annotation-hint')).toContainText('「｜」から「》」');
+  await expect(area).toHaveValue(name);
+  await area.fill('［' + name + '］［＠］と' + name + '[@]。[｜吾輩《わがはい》は猫である][^冒頭]。［｜霧《きり］[@]\n\n［＠夏目漱石］：全体\n[@漱石]: 一語\n[^冒頭]: 出典');
+  await page.getByRole('tab', { name: 'プレビュー' }).click();
+  await expect(page.locator('.article-paragraphs .note-term')).toHaveText(['夏目（なつめ）漱石（そうせき）', '漱石（そうせき）', '吾輩（わがはい）は猫である']);
+  await expect(page.locator('.annotation-warnings li')).toHaveCount(1);
+  await expect(page.locator('.annotation-warnings')).toContainText('最後まで');
 });

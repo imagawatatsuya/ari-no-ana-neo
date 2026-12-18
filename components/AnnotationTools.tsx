@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { noteFields, type NoteEdit } from './FootnoteRenderer';
+import { noteFields, overlapsNote, rubyBase, rubyToken, type NoteEdit } from './FootnoteRenderer';
 
 const prose = '茶わんから｜湯げ[@]が立っている。\nこれは｜水蒸気[^]とは異なる。';
 const notes = '[@湯げ]: 水蒸気が冷えてできた細かな水滴。\n[^水蒸気]: 気体の状態にある水。目には見えない。';
@@ -22,23 +22,36 @@ export function editNote(text: string, { start, end, addKey }: NoteEdit): Revisi
 export function annotate(text: string, start: number, end: number, tool: Tool): Revision | string {
   const term = text.slice(start, end);
   if (!term.trim()) return '本文で' + tool + 'を付けたい言葉を選択してください。';
-  if (term.trim() !== term || /[\r\n｜|《》［］\[\]]/u.test(term)) {
-    return '改行や記号、前後の空白を除いて、言葉だけを選択してください。';
-  }
+  if (/[\r\n]/u.test(term)) return '一度に指定できるのは同じ行の中だけです。改行を除いて選択してください。';
+  if (term.trim() !== term) return '前後の空白を除いて選択してください。';
   if (end > (noteFields(text)[0]?.start ?? text.length)) return '説明欄より前の本文から言葉を選んでください。';
-  // Do not nest new markup inside an existing range, reading or note marker.
-  for (const m of text.matchAll(/(?:[｜|][^｜|《》［］\[\]\r\n]+(?:《[^《》\r\n]*》)?(?=[［\[][@＠^＾])|[｜|][^｜|《》\r\n]+《[^《》\r\n]*》|[［\[][@＠^＾~][^\]］\r\n]*[\]］])/gu)) {
-    if (m.index! >= end) break;
-    if (m.index! + m[0].length > start) return 'すでに記号が付いています。ルビと注釈を併用する場合は「書き方」の応用例をご覧ください。';
+  if (overlapsNote(text, start, end)) return 'すでに注釈が付いています。注釈の内側に別の注釈は付けられません。';
+  if (/[\[\]［］]/u.test(term)) return '角括弧の内側だけを選択してください。範囲を囲む［ ］は自動で付きます。';
+
+  let rubyCount = 0;
+  for (const match of text.matchAll(rubyToken)) {
+    const left = match.index!, right = left + match[0].length;
+    if (left >= end) break;
+    if (right <= start) continue;
+    if (tool === 'ルビ') return 'すでに記号が付いています。読みがなは《 》の中で修正してください。';
+    if (left < start || right > end) {
+      return 'ルビの途中が選ばれています。「｜」から「》」までを含めて選択してください。例 ' + match[0];
+    }
+    rubyCount++;
   }
-  const before = text.slice(0, start) + '｜' + term;
+  const plain = rubyBase(term);
+  if (!plain.trim() || /[｜|《》]/u.test(plain)) return 'ルビの書き方を確認してください。例 ｜夏目《なつめ》';
+  const before = text.slice(0, start);
   const after = text.slice(end);
   if (tool === 'ルビ') {
-    const caret = before.length + 1;
-    return { text: before + '《》' + after, start: caret, end: caret, hint: '《 》の中に読みがなを入力してください。' };
+    const caret = before.length + term.length + 2;
+    return { text: before + '｜' + term + '《》' + after, start: caret, end: caret, hint: '《 》の中に読みがなを入力してください。' };
   }
   const kind = tool === '傍注' ? '@' : '^';
-  return editNote(before + '[' + kind + ']' + after, { start, end, addKey: kind + term });
+  const singleRuby = rubyCount === 1 && term.match(rubyToken)?.[0] === term;
+  if (rubyCount && !singleRuby && /^[@＠^＾~]/u.test(term)) return '注釈の記号と区別するため、先頭の記号を除いてください。';
+  const range = !rubyCount ? '｜' + term : singleRuby ? term : '［' + term + '］';
+  return editNote(before + range + '[' + kind + ']' + after, { start, end, addKey: kind + plain.trim() });
 }
 
 // Measure wrapped lines using the textarea's actual content width, including on mobile.
@@ -67,6 +80,25 @@ export function revealRange(area: HTMLTextAreaElement, start: number, end: numbe
   area.scrollIntoView({ block: 'nearest' });
 }
 
+const groupSample = '［｜夏目《なつめ》｜漱石《そうせき》］[@]\n\n[@夏目漱石]: 明治・大正期の小説家。';
+
+function CopyExample({ sample, label }: { sample: string; label: string }) {
+  const [copied, setCopied] = useState('');
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(sample);
+      setCopied('本文と説明文の記入例をコピーしました。');
+    } catch {
+      setCopied('コピーできませんでした。下の例を選択してコピーしてください。');
+    }
+  };
+  return <>
+    <button type="button" className="classic-button" onClick={copy}>{label}</button>
+    <span role="status">{copied}</span>
+    {copied.startsWith('コピーでき') && <pre>{sample}</pre>}
+  </>;
+}
+
 export function AnnotationTools({ area, apply, hint, setHint, children }: {
   children: React.ReactNode;
   area: React.RefObject<HTMLTextAreaElement>;
@@ -75,20 +107,11 @@ export function AnnotationTools({ area, apply, hint, setHint, children }: {
   setHint: (hint: string) => void;
 }) {
   const guide = useRef<HTMLDetailsElement>(null);
-  const [copied, setCopied] = useState('');
   const insert = (tool: Tool) => {
     const box = area.current!;
     const result = annotate(box.value, box.selectionStart, box.selectionEnd, tool);
     if (typeof result === 'string') setHint(result);
     else apply(result);
-  };
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(sample);
-      setCopied('本文と説明文の記入例をコピーしました。');
-    } catch {
-      setCopied('コピーできませんでした。下の例を選択してコピーしてください。');
-    }
   };
   return <>
     <div className="annotation-tools" role="group" aria-label="選択した言葉に付ける">
@@ -115,15 +138,19 @@ export function AnnotationTools({ area, apply, hint, setHint, children }: {
       <b>② 作品の最後で改行し、行の先頭から説明を一つずつ書きます。</b>
       <pre>{notes}</pre>
       <p>本文と説明欄は同じ言葉で結び付きます。番号は自動で付きます。説明欄の後に本文は書かないでください。</p>
-      <button type="button" className="classic-button" onClick={copy}>記入例をコピー</button>
-      <span role="status">{copied}</span>
-      {copied.startsWith('コピーでき') && <pre>{sample}</pre>}
+      <CopyExample sample={sample} label="記入例をコピー" />
+      <p><b>ルビをまとめて選ぶとき</b>　最初の「｜」から最後の「》」まで選んで、傍注か脚注を押します。読みがなは説明欄の名前に含めません。</p>
+      <pre>{groupSample}</pre>
+      <p>手入力では全体を［ ］で囲み、すぐ後ろに [@] か [^] を付けます。囲まないと最後の「漱石」だけが対象です。</p>
+      <CopyExample sample={groupSample} label="複数ルビの例をコピー" />
       <details>
         <summary>応用的な書き方</summary>
         <p>全角記号も使えます。</p>
         <pre>{'｜雲［＠］と｜霧［＾］\n\n［＠雲］：雲の説明\n［＾霧］：霧の説明'}</pre>
         <p>ルビを付けたときは、説明欄には読みがなを入れません。</p>
         <pre>{'｜竜巻《たつまき》[@]\n\n[@竜巻]: 竜巻の説明'}</pre>
+        <p>ルビと普通の文も一緒に囲めます。半角の [ ] も使えます。改行や別の注釈は中に入れません。</p>
+        <pre>{'[｜吾輩《わがはい》は猫である][^冒頭]\n\n[^冒頭]: 小説の書き出し。'}</pre>
         <p>長い言葉や、同じ言葉に別の説明を付けるときは、短い名前を指定できます。</p>
         <pre>{'｜冷えて重くなり[@冷却]\n\n[@冷却]: 空気が冷えたときの変化'}</pre>
       </details>

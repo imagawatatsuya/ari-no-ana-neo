@@ -154,12 +154,32 @@ type OpenNote = { note: MarginNote; anchor: HTMLButtonElement; slot: HTMLElement
 
 // Parse only the delimiters of annotations. Full-width punctuation elsewhere
 // (including in URLs and prose) must survive unchanged.
-const reference = /(?:([｜|])([^｜|《》\[\]［］\r\n]+)(《[^｜|《》\r\n]+》)?)?[\[［]([@＠^＾])([^\[\]［］\r\n]*)[\]］]|[\[［]~([^\s\]|:］]+)(?:\|([^\]\n］]+))?[\]］]/gu;
+// Reserve marker prefixes so that [^1][^2] remains two references.
+const reference = /(?:[｜|]([^｜|《》\[\]［］\r\n]+)(《[^｜|《》\r\n]+》)?|[\[［](?![@＠^＾~])([^\[\]［］\r\n]*)[\]］])?[\[［]([@＠^＾])([^\[\]［］\r\n]*)[\]］]|[\[［]~([^\s\]|:］]+)(?:\|([^\]\n］]+))?[\]］]/gu;
+export const rubyToken = /[｜|]([^｜|《》\[\]［］\r\n]+)《([^｜|《》\[\]［］\r\n]+)》/gu;
+export function rubyBase(text: string) {
+  return text.replace(rubyToken, '$1');
+}
+
+export function overlapsNote(text: string, start: number, end: number) {
+  for (const match of text.matchAll(reference)) {
+    if (match.index! >= end) break;
+    if (match.index! + match[0].length > start) return true;
+  }
+  return false;
+}
 const definition = /^[\[［]([@＠^＾~])([^\[\]［］\r\n]*)[\]］][:：][ \t]*/gmu;
 const noteKey = (kind: string, id: string) => (/[\^＾]/.test(kind) ? '^' : '@') + id.trim();
 
 function sourceOf(match: RegExpMatchArray) {
-  const [, , base, ruby, kind, id, legacyId, legacyTerm] = match;
+  const [, base, ruby, group, kind, id, legacyId, legacyTerm] = match;
+  if (group !== undefined) {
+    const plain = rubyBase(group);
+    if (!plain.trim() || /[｜|《》]/u.test(plain)) {
+      return { key: noteKey(kind, ''), term: match[0], invalidGroup: true };
+    }
+    return { key: noteKey(kind, id.trim() || plain), term: group.replace(/\|/g, '｜') };
+  }
   const term = legacyTerm ?? (ruby ? '｜' + base + ruby : base);
   const key = noteKey(kind ?? '~', legacyId ?? (id.trim() || base || ''));
   return { key, term };
@@ -203,11 +223,16 @@ function parseNotes(content: string, preview = false) {
   const feet = new Map<string, MarginNote>();
   const used = new Set<string>();
   for (const match of body.matchAll(reference)) {
-    const { key } = sourceOf(match);
+    const { key, invalidGroup } = sourceOf(match);
     const text = definitions.get(key);
     const start = match.index!;
-    if (key.length === 1) {
-      warn(start, start + match[0].length, label(key) + 'の範囲が分かりません。説明したい言葉の前に「｜」を付けてください。例 ｜湯げ[' + key + ']');
+    if (invalidGroup) {
+      warn(start, start + match[0].length, label(key) + 'の［ ］内に言葉を入れ、ルビは「｜夏目《なつめ》」のように最後まで書いてください。');
+    } else if (key.length === 1) {
+      const nested = /[\]］]/u.test(body[start - 1] ?? '');
+      warn(start, start + match[0].length, nested
+        ? label(key) + 'の［ ］が対応していません。注釈を重ねず、同じ行で範囲を囲んでください。'
+        : label(key) + 'の範囲が分かりません。説明したい言葉の前に「｜」を付けてください。ルビが複数ある場合は全体を［ ］で囲みます。例 ［｜夏目《なつめ》｜漱石《そうせき》］[' + key + ']');
     } else if (!fields.has(key)) {
       warn(start, start + match[0].length, name(key) + 'の説明欄がありません。作品の最後に改行して「[' + key + ']: 説明文」を追加してください。', key);
     } else if (text) {
