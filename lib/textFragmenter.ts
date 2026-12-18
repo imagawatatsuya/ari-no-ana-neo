@@ -23,7 +23,7 @@ type Candidate = {
 const DEFAULT_TARGET_MIN = 60;
 const DEFAULT_TARGET_MAX = 160;
 const DEFAULT_HARD_MAX = 220;
-const PROTECTED_TOKEN_PATTERN = /(\[\^[^\]\r\n]+\]|https:\/\/[^\s<>"']+)/gu;
+const PROTECTED_TOKEN_PATTERN = /(\[[~^][^\]\r\n]+\]|｜[^｜《》\r\n]+《[^｜《》\r\n]+》|https:\/\/[^\s<>"']+)/gu;
 const LEADING_PUNCTUATION_PATTERN = /^[、。，．・：；？！!?）」』】〕〉》]/u;
 
 const splitGraphemes = (text: string): string[] =>
