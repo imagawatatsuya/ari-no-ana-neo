@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { AnnotationTools, editNote, revealRange, type Revision } from './AnnotationTools';
+import { AnnotationTools, editNote, type Revision } from './AnnotationTools';
+import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { AuthorIndentMode, Novel, SubmitResult } from '../types';
 import { formatManuscriptPages, formatDate, countBodyCharacters, resolveAuthorName, getCooldownRemainSec, markCooldown, cooldownErrorText, LAST_POST_KEY } from '../utils';
 import { FootnoteRenderer, FootnoteMode } from './FootnoteRenderer';
@@ -39,8 +40,10 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
   const [formMessage, setFormMessage] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
   const [isDraftLoaded, setIsDraftLoaded] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  const editor = useRef<EditorHandle>(null);
   const [hint, setHint] = useState('');
   const applyRevision = (change: Revision) => {
+    const scroll = area.current?.scrollTop ?? 0;
     const tooLong = change.text.length > MAX_BODY && change.text !== body;
     flushSync(() => {
       setMode('input');
@@ -48,7 +51,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
       if (!tooLong) setBody(change.text);
     });
     if (tooLong) area.current?.scrollIntoView({ block: 'center' });
-    else if (area.current) revealRange(area.current, change.start, change.end);
+    else editor.current?.reveal(change, scroll);
   };
 
   useEffect(() => {
@@ -315,6 +318,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
                 <td className="form-label">本文（必須）</td>
                 <td>
                   <AnnotationTools area={area} apply={applyRevision} hint={hint} setHint={setHint}>
+                  <ManuscriptEditor ref={editor} area={area} value={body} apply={applyRevision} setHint={setHint}>
                   <textarea
                     ref={area}
                     aria-label="本文"
@@ -330,6 +334,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
                     aria-describedby={fieldErrors.body ? 'post-error-body' : 'annotation-hint post-count-body'}
                     aria-required="true"
                   />
+                  </ManuscriptEditor>
                   {fieldErrors.body && (
                     <div id="post-error-body" className="form-field-error">{fieldErrors.body}</div>
                   )}

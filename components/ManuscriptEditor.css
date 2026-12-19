@@ -1,0 +1,50 @@
+.manuscript-editor {
+  position: relative;
+}
+.manuscript-editor textarea {
+  display: block;
+  resize: vertical;
+  scroll-margin-block: 12px 80px;
+}
+.manuscript-overlay {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.manuscript-overlay > div {
+  position: relative;
+}
+.manuscript-boundary {
+  position: absolute;
+  inset-inline: 8px;
+  height: 1px;
+  background: var(--input-text);
+  opacity: .25;
+}
+.manuscript-glow span {
+  position: absolute;
+  background: rgba(238, 177, 24, .32);
+  border-radius: 2px;
+}
+.note-navigation {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 14px;
+  margin-top: 5px;
+}
+.note-navigation button.classic-button {
+  padding: 4px 8px;
+  font-size: inherit;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.note-navigation button:last-child {
+  margin-inline-start: auto;
+}
+@media (max-width: 640px) {
+  .note-navigation button.classic-button { min-width: 44px; min-height: 44px; }
+}

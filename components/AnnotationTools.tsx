@@ -5,18 +5,18 @@ const prose = '茶わんから｜湯げ[@]が立っている。\nこれは｜水
 const notes = '[@湯げ]: 水蒸気が冷えてできた細かな水滴。\n[^水蒸気]: 気体の状態にある水。目には見えない。';
 const sample = prose + '\n\n' + notes;
 
-export type Revision = { text: string; start: number; end: number; hint?: string };
+export type Revision = { text: string; start: number; end: number; hint?: string; origin?: number };
 type Tool = 'ルビ' | '傍注' | '脚注';
 
 export function editNote(text: string, { start, end, addKey }: NoteEdit): Revision {
   if (!addKey) return { text, start, end };
   const existing = noteFields(text).find(field => field.key === addKey);
   if (existing) {
-    return { text, start: existing.end, end: existing.end, hint: '同じ言葉の説明欄を使います。' };
+    return { text, origin: start, start: existing.end, end: existing.end, hint: '同じ言葉の説明欄を使います。' };
   }
   const separator = text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n';
   const next = text + separator + '[' + addKey + ']: ';
-  return { text: next, start: next.length, end: next.length, hint: 'ここに説明を書いてください。' };
+  return { text: next, origin: start, start: next.length, end: next.length, hint: 'ここに説明を書いてください。' };
 }
 
 export function annotate(text: string, start: number, end: number, tool: Tool): Revision | string {
@@ -52,32 +52,6 @@ export function annotate(text: string, start: number, end: number, tool: Tool): 
   if (rubyCount && !singleRuby && /^[@＠^＾~]/u.test(term)) return '注釈の記号と区別するため、先頭の記号を除いてください。';
   const range = !rubyCount ? '｜' + term : singleRuby ? term : '［' + term + '］';
   return editNote(before + range + '[' + kind + ']' + after, { start, end, addKey: kind + plain.trim() });
-}
-
-// Measure wrapped lines using the textarea's actual content width, including on mobile.
-export function revealRange(area: HTMLTextAreaElement, start: number, end: number) {
-  area.focus({ preventScroll: true });
-  area.setSelectionRange(start, end);
-  const mirror = document.createElement('div');
-  const style = getComputedStyle(area);
-  Object.assign(mirror.style, {
-    position: 'fixed', visibility: 'hidden', top: '0', left: '0', boxSizing: 'border-box',
-    width: area.clientWidth + 'px', padding: style.padding, font: style.font,
-    fontSize: style.fontSize, fontFamily: style.fontFamily, lineHeight: style.lineHeight,
-    letterSpacing: style.letterSpacing, whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
-    wordBreak: style.wordBreak, tabSize: style.tabSize,
-  });
-  mirror.textContent = area.value.slice(0, start);
-  const marker = document.createElement('span');
-  marker.textContent = '\u200b';
-  mirror.append(marker);
-  document.body.append(mirror);
-  const y = marker.offsetTop;
-  mirror.remove();
-  if (y < area.scrollTop || y + 28 > area.scrollTop + area.clientHeight) {
-    area.scrollTop = y - area.clientHeight / 2;
-  }
-  area.scrollIntoView({ block: 'nearest' });
 }
 
 const groupSample = '［｜夏目《なつめ》｜漱石《そうせき》］[@]\n\n[@夏目漱石]: 明治・大正期の小説家。';
@@ -133,6 +107,7 @@ export function AnnotationTools({ area, apply, hint, setHint, children }: {
       <p><b>傍注 [@]</b>　本文の「※」を押すと、その場で説明が開きます。<br />
         <b>脚注 [^]</b>　作品の最後に説明をまとめて載せます。</p>
       <p>ボタンで注釈を付けると、説明欄まで移動します。手入力の場合は次のように書きます。</p>
+      <p>薄い横線の下が説明欄です。本文の注釈か説明欄にカーソルを置くと、入力欄の下に移動ボタンが出ます。同じ注釈が複数あるときは「前」「次」で本文の各箇所に移れます。</p>
       <b>① 本文で、説明したい言葉の前に「｜」、後ろに「[@]」か「[^]」を付けます。</b>
       <pre>{prose}</pre>
       <b>② 作品の最後で改行し、行の先頭から説明を一つずつ書きます。</b>
