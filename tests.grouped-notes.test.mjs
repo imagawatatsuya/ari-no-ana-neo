@@ -1,10 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { annotationSummary } from './components/FootnoteRenderer.tsx';
+import { annotationSummary, noteReferences } from './components/FootnoteRenderer.tsx';
 import { annotate } from './components/AnnotationTools.tsx';
 import { fragmentText } from './lib/textFragmenter.ts';
 
 const name = '｜夏目《なつめ》｜漱石《そうせき》';
+
+test('ruby after a note preserves its original range, key, marker and field', () => {
+  for (const marker of ['[@]', '[^]', '［＠人名］', '［＾出典］']) {
+    const tail = marker + '後。\r\n\r\n' + marker.replace(/([@^])\]/, '$1夏目漱石]') + ': 説明';
+    const original = '前|夏目漱石' + tail;
+    for (const [start, end, expected] of [
+      [2, 6, '｜夏目漱石《》'], [2, 4, '［｜夏目《》漱石］'],
+      [3, 5, '［夏｜目漱《》石］'], [4, 6, '［夏目｜漱石《》］'],
+    ]) {
+      const result = annotate(original, start, end, 'ルビ');
+      assert.equal(result.text, '前' + expected + tail);
+      assert.equal(result.start, result.text.indexOf('》'));
+      assert.equal(result.end, result.start);
+      const filled = result.text.replace('《》', '《よみ》');
+      const ref = noteReferences(filled)[0];
+      assert.equal(ref.key, noteReferences(original)[0].key);
+      assert.equal(ref.label, '夏目漱石');
+      assert.equal(annotationSummary(filled), annotationSummary(original));
+    }
+  }
+  assert.equal(annotate('[｜夏目《なつめ》漱石][@]', 9, 11, 'ルビ').text, '[｜夏目《なつめ》｜漱石《》][@]');
+});
+
+test('ruby cannot overwrite readings, note markers, fields or adjacent references', () => {
+  for (const [text, selection] of [
+    ['｜夏目《なつめ》[@]', '夏目'], ['｜夏目《》[^]', '夏目'], ['［｜夏目《なつめ》漱石］[@]', 'なつめ'],
+    ['｜夏目[@人名]', '人名'], ['｜夏目[@]｜漱石[^]', '目[@]｜漱'], ['[~昔|夏目]', '夏目'],
+    ['｜夏目[@]\n\n[@夏目]: 作家', '作家'], ['｜夏目[^]', '｜夏目'],
+  ]) {
+    const start = text.indexOf(selection);
+    assert.equal(typeof annotate(text, start, start + selection.length, 'ルビ'), 'string');
+  }
+});
 
 test('annotation summaries preserve plain brackets and remove only note syntax and readings', () => {
   for (const term of ['［' + name + '］[@]', '[|夏目《なつめ》|漱石《そうせき》]［＠］', '［夏目漱石］[@]']) {

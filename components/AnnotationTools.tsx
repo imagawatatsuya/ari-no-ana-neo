@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { noteFields, overlapsNote, rubyBase, rubyToken, type NoteEdit } from './FootnoteRenderer';
+import { noteFields, overlappingNote, rubyBase, rubyToken, type NoteEdit } from './FootnoteRenderer';
 
 const prose = '茶わんから｜湯げ[@]が立っている。\nこれは｜水蒸気[^]とは異なる。';
 const notes = '[@湯げ]: 水蒸気が冷えてできた細かな水滴。\n[^水蒸気]: 気体の状態にある水。目には見えない。';
@@ -37,10 +37,22 @@ export function annotate(text: string, start: number, end: number, tool: Tool): 
   if (/[\r\n]/u.test(term)) return '一度に指定できるのは同じ行の中だけです。改行を除いて選択してください。';
   if (term.trim() !== term) return '前後の空白を除いて選択してください。';
   if (end > (noteFields(text)[0]?.start ?? text.length)) return '説明欄より前の本文から言葉を選んでください。';
-  if (overlapsNote(text, start, end)) return 'すでに注釈が付いています。注釈の内側に別の注釈は付けられません。';
+  const note = overlappingNote(text, start, end);
+  if (note) {
+    if (tool !== 'ルビ') return 'すでに注釈が付いています。注釈の内側に別の注釈は付けられません。';
+    const target = note.base ?? note.group;
+    if (!target || start < note.start || end > note.start + target.length) {
+      return '注釈の記号を含めず、読みがなを付けたい本文の言葉だけを選択してください。';
+    }
+  }
   if (/[\[\]［］]/u.test(term)) return '角括弧の内側だけを選択してください。範囲を囲む［ ］は自動で付きます。';
 
   let rubyCount = 0;
+  // The reader only recognizes completed readings. Protect empty placeholders too.
+  for (const match of text.matchAll(/[｜|][^｜|《》\[\]［］\r\n]+《》/gu)) {
+    if (match.index! >= end) break;
+    if (match.index! + match[0].length > start) return '先に《 》の中に読みがなを入力してください。';
+  }
   for (const match of text.matchAll(rubyToken)) {
     const left = match.index!, right = left + match[0].length;
     if (left >= end) break;
@@ -53,9 +65,21 @@ export function annotate(text: string, start: number, end: number, tool: Tool): 
   }
   const plain = rubyBase(term);
   if (!plain.trim() || /[｜|《》]/u.test(plain)) return 'ルビの書き方を確認してください。例 ｜夏目《なつめ》';
-  const before = text.slice(0, start);
-  const after = text.slice(end);
+  let before = text.slice(0, start);
+  let after = text.slice(end);
   if (tool === 'ルビ') {
+    if (note?.base) {
+      // Replace the note's leading bar. A partial reading needs a group
+      // around the original term so the note still refers to the whole word.
+      before = text.slice(0, note.start - 1);
+      if (term !== note.base) {
+        const prefix = text.slice(note.start, start);
+        if (/^[@＠^＾~]/u.test(prefix)) return '注釈の記号と区別するため、先頭の記号も含めて選択してください。';
+        const limit = note.start + note.base.length;
+        before += '［' + prefix;
+        after = text.slice(end, limit) + '］' + text.slice(limit);
+      }
+    }
     const caret = before.length + term.length + 2;
     return { text: before + '｜' + term + '《》' + after, start: caret, end: caret, hint: '《 》の中に読みがなを入力してください。' };
   }
@@ -116,6 +140,7 @@ export function AnnotationTools({ area, apply, hint, setHint, children }: {
     <details className="annotation-guide" ref={guide}>
       <summary>ルビ・傍注・脚注の書き方</summary>
       <p><b>ルビ</b>　読みがなを付けます。<br /><code>大きな｜竜巻《たつまき》が発生した。</code></p>
+      <p>傍注・脚注を付けた後でも、本文の言葉だけを選んで「ルビ」を押せます。「夏目漱石」の「夏目」だけに振っても、注釈は「夏目漱石」全体に残ります。</p>
       <p><b>傍注 [@]</b>　本文の「※」を押すと、その場で説明が開きます。<br />
         <b>脚注 [^]</b>　作品の最後に説明をまとめて載せます。</p>
       <p>ボタンで注釈を付けると、説明欄まで移動します。手入力の場合は次のように書きます。</p>

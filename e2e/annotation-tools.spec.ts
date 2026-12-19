@@ -43,6 +43,35 @@ test('選択した言葉にルビ・傍注・脚注を挿入し、説明を再�
   await expect(page.locator('.annotation-warnings')).toHaveCount(0);
 });
 
+test('注釈の後から一部ずつ、または全体にルビを振れる', async ({ page }) => {
+  const area = page.locator('textarea[maxlength="100000"]');
+  const button = page.getByRole('button', { name: 'ルビ', exact: true });
+  const fields = '\n\n[@夏目漱石]: 小説家。\n［＾出典］：作品名。';
+  await area.fill('｜夏目漱石[@]の｜吾輩は猫である［＾出典］' + fields);
+  for (const [word, reading] of [['夏目', 'なつめ'], ['漱石', 'そうせき'], ['吾輩は猫である', 'わがはいはねこである']]) {
+    const index = (await area.inputValue()).indexOf(word);
+    await select(area, index, index + word.length);
+    await button.tap();
+    await expect(area).toBeFocused();
+    const caret = (await area.inputValue()).indexOf('《》') + 1;
+    expect(caret).toBeGreaterThan(0);
+    expect(await cursor(area)).toEqual([caret, caret]);
+    await page.keyboard.insertText(reading);
+  }
+  const expected = '［｜夏目《なつめ》｜漱石《そうせき》］[@]の｜吾輩は猫である《わがはいはねこである》［＾出典］' + fields;
+  await expect(area).toHaveValue(expected);
+  await select(area, 2, 4);
+  await button.tap();
+  await expect(page.locator('.annotation-hint')).toContainText('読みがな');
+  await expect(area).toHaveValue(expected);
+  await page.getByRole('tab', { name: 'プレビュー' }).tap();
+  await expect(page.locator('.note-term rt')).toHaveText(['なつめ', 'そうせき', 'わがはいはねこである']);
+  await expect(page.locator('.margin-anchor')).toHaveCount(1);
+  await expect(page.locator('.footnote-list')).toContainText('作品名。');
+  await expect(page.locator('.annotation-warnings')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
 test('行番号から長文内に戻り、未記入の説明と欠落した欄を修正する', async ({ page }) => {
   const area = page.locator('textarea[maxlength="100000"]');
   const preview = page.getByRole('tab', { name: 'プレビュー' });
