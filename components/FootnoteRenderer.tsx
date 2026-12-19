@@ -161,12 +161,14 @@ export function rubyBase(text: string) {
   return text.replace(rubyToken, '$1');
 }
 
-export function overlapsNote(text: string, start: number, end: number) {
+export function overlappingNote(text: string, start: number, end: number) {
   for (const match of text.matchAll(reference)) {
     if (match.index! >= end) break;
-    if (match.index! + match[0].length > start) return true;
+    if (match.index! + match[0].length > start) {
+      const [, base, , group] = match;
+      return { start: match.index! + 1, base, group };
+    }
   }
-  return false;
 }
 const definition = /^[\[［]([@＠^＾~])([^\[\]［］\r\n]*)[\]］][:：][ \t]*/gmu;
 const noteKey = (kind: string, id: string) => (/[\^＾]/.test(kind) ? '^' : '@') + id.trim();
