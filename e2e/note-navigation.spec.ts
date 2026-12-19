@@ -34,8 +34,8 @@ test('一括入力と下書きで境界線が一つだけ付き、原稿には�
   await expect(rule).toHaveCount(1);
   await page.getByRole('button', { name: '原稿末尾へ' }).tap();
   expect(await caret(area)).toEqual(original.length);
-  const gap = () => area.evaluate(a => a.getBoundingClientRect().bottom
-    - document.querySelector('.manuscript-boundary')!.getBoundingClientRect().top);
+  const gap = () => area.evaluate(a => a.clientHeight + a.scrollTop
+    - parseFloat(getComputedStyle(a).getPropertyValue('--divider-y')));
   await expect.poll(gap).toBeGreaterThan(80);
   expect(await gap()).toBeLessThan(240);
   await area.evaluate(a => { a.scrollTop -= 40; });
@@ -55,6 +55,60 @@ test('一括入力と下書きで境界線が一つだけ付き、原稿には�
   await page.getByRole('tab', { name: '入力', exact: true }).click();
   await area.fill('本文のみ');
   await expect(rule).toHaveCount(0);
+});
+
+test('復帰と回転後も短文・長文の横線は文字に重ならず、空行がなくても見える', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  const area = page.locator('textarea[maxlength="100000"]');
+  const position = () => area.evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue('--divider-y')));
+  async function checkPixels() {
+    // Inspect the rendered control, not just the CSS position. A rule spans
+    // almost the entire row; ink must not touch either side of that row.
+    const png = await area.screenshot({ scale: 'css', caret: 'hide' });
+    const result = await page.evaluate(async data => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + data;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      const w = image.width - 40;
+      const pixels = ctx.getImageData(16, 2, w, image.height - 4).data;
+      const rows = Array.from({ length: image.height - 4 }, (_, y) => {
+        let count = 0;
+        for (let x = 0; x < w; x++) if (pixels[(y * w + x) * 4] < 239) count++;
+        return count;
+      });
+      const line = rows.findIndex(count => count > .95 * w);
+      return { line, clear: line >= 2 && rows.slice(line - 2, line + 3).every((n, i) => i === 2 || n === 0) };
+    }, png.toString('base64'));
+    expect(result.line).toBeGreaterThanOrEqual(2);
+    expect(result.clear).toBe(true);
+  }
+  for (const prefix of ['｜雲[@]\n', '｜雲[@]\n\n', '夏の雲。'.repeat(300) + '｜雲[@]\n']) {
+    const value = prefix + '[@雲]: 白い雲。\n説明の続き。';
+    await area.fill(value);
+    await area.blur();
+    await area.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(area).toHaveCSS('background-attachment', 'local');
+    const y = await position();
+    await area.evaluate(el => {
+      el.style.setProperty('--divider-y', '1px');
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('pageshow'));
+    });
+    await expect.poll(position).toBe(y);
+    await checkPixels();
+    await expect(area).toHaveValue(value);
+  }
+  await page.setViewportSize({ width: 667, height: 375 });
+  await page.getByRole('button', { name: '原稿末尾へ' }).tap();
+  await area.blur();
+  await checkPixels();
+  await area.fill('[@雲]: 白い雲。');
+  await expect.poll(position).toBe(4);
 });
 
 test('同じ名前の脚注・傍注、複数出現、旧記法と改行後の説明を区別する', async ({ page }) => {
