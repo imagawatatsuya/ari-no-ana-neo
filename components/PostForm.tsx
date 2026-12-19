@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { AnnotationTools, editNote, type Revision } from './AnnotationTools';
+import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { AuthorIndentMode, Novel, SubmitResult } from '../types';
 import { formatManuscriptPages, formatDate, countBodyCharacters, resolveAuthorName, getCooldownRemainSec, markCooldown, cooldownErrorText, LAST_POST_KEY } from '../utils';
@@ -393,7 +393,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
               <td className="article-body">
                 <FootnoteRenderer
                   preview
-                  onEditNote={target => applyRevision(editNote(area.current?.value ?? body, target))}
+                  onEditNote={target => applyRevision(editPreviewNote(area.current?.value ?? body, target))}
                   content={body}
                   indentMode="author"
                   authorIndentMode={authorIndentMode}

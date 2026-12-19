@@ -8,13 +8,25 @@ const sample = prose + '\n\n' + notes;
 export type Revision = { text: string; start: number; end: number; hint?: string; origin?: number };
 type Tool = 'ルビ' | '傍注' | '脚注';
 
+// Preview diagnostics refer to the reader's LF-normalized manuscript.
+export function editPreviewNote(text: string, target: NoteEdit) {
+  if (!text.includes('\r\n')) return editNote(text, target);
+  const offset = (position: number) => {
+    let raw = position;
+    for (let i = text.indexOf('\r\n'); i >= 0 && i < raw; i = text.indexOf('\r\n', i + 2)) raw++;
+    return raw;
+  };
+  return editNote(text, { ...target, start: offset(target.start), end: offset(target.end) });
+}
+
 export function editNote(text: string, { start, end, addKey }: NoteEdit): Revision {
   if (!addKey) return { text, start, end };
   const existing = noteFields(text).find(field => field.key === addKey);
   if (existing) {
     return { text, origin: start, start: existing.end, end: existing.end, hint: '同じ言葉の説明欄を使います。' };
   }
-  const separator = text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n';
+  const newline = text.includes('\r\n') ? '\r\n' : '\n';
+  const separator = text.endsWith(newline + newline) ? '' : text.endsWith(newline) ? newline : newline + newline;
   const next = text + separator + '[' + addKey + ']: ';
   return { text: next, origin: start, start: next.length, end: next.length, hint: 'ここに説明を書いてください。' };
 }

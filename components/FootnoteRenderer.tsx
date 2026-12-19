@@ -194,7 +194,7 @@ export function noteFields(source: string) {
   }));
 }
 
-// Offsets use the textarea's LF-normalized value, before reader formatting.
+// Offsets refer to the exact textarea value, before reader formatting.
 export function noteReferences(body: string) {
   const result = [];
   for (const match of body.matchAll(reference)) {

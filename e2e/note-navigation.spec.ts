@@ -152,3 +152,26 @@ test('移動した説明を離れて別の欄から直接戻ると先頭を選�
   await nav.getByText('本文の「水」へ').tap();
   expect(await caret(area)).toBe(draft.indexOf('と'));
 });
+
+test('Windows改行の一括入力で隣接した旧脚注とプレビューからの移動がずれない', async ({ page }) => {
+  const area = page.locator('textarea[maxlength="100000"]');
+  const nav = page.locator('.note-navigation');
+  const original = '夏の空[^a][^b][^a]。\r\n\r\n[^a]: 青空\r\n続き\r\n[^b]: 夏\r\n[@雲]: ';
+  await area.fill(original);
+  const raw = await area.inputValue();
+  await cursor(area, raw.indexOf('b'));
+  await nav.getByText('「b」の説明へ').tap();
+  expect(await caret(area)).toBe(raw.lastIndexOf('夏'));
+  await page.keyboard.insertText('初');
+  expect(await area.inputValue()).toBe(raw.replace(']: 夏', ']: 初夏'));
+  await nav.getByText('本文の「b」へ').tap();
+  expect(await caret(area)).toBe(raw.indexOf('[^a]。'));
+  await cursor(area, raw.indexOf('続き'));
+  await nav.getByText('本文の「a」へ').tap();
+  expect(await caret(area)).toBe(raw.indexOf('[^b]'));
+  await nav.getByText('次', { exact: true }).tap();
+  expect(await caret(area)).toBe(raw.indexOf('。'));
+  await page.getByRole('tab', {name:'プレビュー'}).click();
+  await page.locator('.annotation-warnings').getByText('説明文の入力箇所へ').click();
+  expect(await caret(area)).toBe((await area.inputValue()).length);
+});

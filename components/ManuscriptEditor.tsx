@@ -75,7 +75,10 @@ function measure(area: HTMLTextAreaElement, start: number, end: number) {
 export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function ManuscriptEditor(
   { area, value, apply, setHint, children }, handle,
 ) {
-  const text = useMemo(() => value.replace(/\r\n?/g, '\n'), [value]);
+  // WebKit can retain CRLF on paste; Chromium typically normalizes to LF.
+  // Index exactly the string that selectionStart/setSelectionRange address.
+  const [text, setText] = useState(value);
+  useLayoutEffect(() => { setText(area.current!.value); }, [area, value]);
   const { fields, descriptions, refs, boundary } = useMemo(() => indexManuscript(text), [text]);
   const [caret, setCaret] = useState(0);
   const [origin, setOrigin] = useState<Origin | null>(null);
@@ -129,7 +132,7 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
       });
       if (line.current && firstField !== undefined) {
         const { y, height } = measure(box, firstField, firstField + 1);
-        const offset = prefix.endsWith('\n\n') ? height / 2 : 0;
+        const offset = /(?:\r?\n){2}$/.test(prefix) ? height / 2 : 0;
         line.current.style.top = Math.round(y - offset) + 'px';
       }
       const paint = glow.current!;
