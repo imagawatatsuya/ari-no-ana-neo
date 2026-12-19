@@ -194,6 +194,18 @@ export function noteFields(source: string) {
   }));
 }
 
+// Offsets refer to the exact textarea value, before reader formatting.
+export function noteReferences(body: string) {
+  const result = [];
+  for (const match of body.matchAll(reference)) {
+    const { key, term } = sourceOf(match);
+    if (key.length < 2) continue;
+    result.push({ key, label: term ? rubyBase(term) : key.slice(1),
+      start: match.index!, end: match.index! + match[0].length });
+  }
+  return result;
+}
+
 function parseNotes(content: string, preview = false) {
   const source = content.replace(/\r\n?/g, '\n');
   const definitions = new Map<string, string>();
