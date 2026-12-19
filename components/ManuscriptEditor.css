@@ -5,6 +5,22 @@
   display: block;
   resize: vertical;
   scroll-margin-block: 12px 80px;
+  /* Reserve leading even when the author omits the blank line. */
+  line-height: 1.8;
+  padding-block: 8px;
+}
+.manuscript-editor textarea.manuscript-boundary {
+  /* Scroll in the same native coordinate system as the text, including
+     during momentum scrolling and restoration without a scroll event. */
+  background-image: linear-gradient(var(--divider-color), var(--divider-color));
+  background-attachment: local;
+  background-position: center var(--divider-y);
+  background-size: calc(100% - 16px) 1px;
+  background-repeat: no-repeat;
+  --divider-color: rgba(100, 100, 100, .45);
+}
+@media (prefers-color-scheme: dark) {
+  .manuscript-editor textarea.manuscript-boundary { --divider-color: rgba(224, 224, 214, .4); }
 }
 .manuscript-overlay {
   position: absolute;
@@ -15,13 +31,6 @@
 }
 .manuscript-overlay > div {
   position: relative;
-}
-.manuscript-boundary {
-  position: absolute;
-  inset-inline: 8px;
-  height: 1px;
-  background: var(--input-text);
-  opacity: .25;
 }
 .manuscript-glow span {
   position: absolute;

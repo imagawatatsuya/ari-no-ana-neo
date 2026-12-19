@@ -40,6 +40,48 @@ function shiftOrigin(origin: Origin, previous: string, next: string) {
   return { ...origin, start: origin.start + shift, end: origin.end + shift };
 }
 
+// Use the native control's wrapping, including its per-line rounding. A div
+// can drift by a whole row on long manuscripts. Never edit the live value.
+function dividerPosition(box: HTMLTextAreaElement, prefix: string) {
+  const probe = box.cloneNode(false) as HTMLTextAreaElement;
+  probe.removeAttribute('id');
+  probe.removeAttribute('name');
+  probe.removeAttribute('maxlength');
+  probe.classList.remove('manuscript-boundary');
+  probe.tabIndex = -1;
+  probe.setAttribute('aria-hidden', 'true');
+  Object.assign(probe.style, {
+    position: 'absolute', visibility: 'hidden', pointerEvents: 'none',
+    top: '0', left: '0', height: '0', minHeight: '0', overflow: 'hidden',
+    resize: 'none', paddingBlock: '0', border: 'none', width: getComputedStyle(box).width,
+  });
+  box.parentElement!.append(probe);
+  try {
+    // Retain fractional widths while accounting for borders and any scrollbar.
+    probe.style.width = parseFloat(getComputedStyle(probe).width) + box.clientWidth - probe.clientWidth + 'px';
+    const style = getComputedStyle(box);
+    const padding = parseFloat(style.paddingTop);
+    if (!prefix) return Math.round(padding / 2);
+    probe.value = '字';
+    const row = probe.scrollHeight;
+    probe.value = prefix + '[';
+    const headerTop = padding + probe.scrollHeight - row;
+    // Measure the other side independently. Leave two pixels on each
+    // side of the rule beyond the adjacent em boxes, even without a blank.
+    probe.value = prefix.replace(/(?:\r?\n){1,2}$/, '');
+    const previousBottom = padding + probe.scrollHeight;
+    const leading = (row - parseFloat(style.fontSize)) / 2;
+    const min = Math.ceil(previousBottom - leading + 2);
+    const max = Math.floor(headerTop + leading - 3);
+    const ideal = Math.round(headerTop - (/(?:\r?\n){2}$/.test(prefix) ? row / 2 : 0) - .5);
+    // If dropping a trailing break changed wrapping, trust the measured
+    // header and use its reserved top leading instead of the preceding row.
+    return min > max ? Math.round(headerTop) : Math.max(min, Math.min(max, ideal));
+  } finally {
+    probe.remove();
+  }
+}
+
 // Native textarea line wrapping depends on its actual scrollbar, zoom and font.
 // Measure a temporary, non-interactive copy. Only paint rectangles over the editor.
 function measure(area: HTMLTextAreaElement, start: number, end: number) {
@@ -86,7 +128,6 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
   const [flash, setFlash] = useState<Location | null>(null);
   const layer = useRef<HTMLDivElement>(null);
   const ink = useRef<HTMLDivElement>(null);
-  const line = useRef<HTMLDivElement>(null);
   const glow = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -130,11 +171,13 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
         left: box.clientLeft + 'px', top: box.clientTop + 'px',
         width: box.clientWidth + 'px', height: box.clientHeight + 'px',
       });
-      if (line.current && firstField !== undefined) {
-        const { y, height } = measure(box, firstField, firstField + 1);
-        const offset = /(?:\r?\n){2}$/.test(prefix) ? height / 2 : 0;
-        line.current.style.top = Math.round(y - offset) + 'px';
+      ink.current!.style.transform = 'translate(' + -box.scrollLeft + 'px,' + -box.scrollTop + 'px)';
+      if (firstField !== undefined) {
+        box.style.setProperty('--divider-y', dividerPosition(box, prefix) + 'px');
+      } else {
+        box.style.removeProperty('--divider-y');
       }
+      box.classList.toggle('manuscript-boundary', firstField !== undefined);
       const paint = glow.current!;
       paint.replaceChildren();
       if (flash && flash.end <= box.value.length) {
@@ -148,13 +191,27 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
         }
       }
     };
+    let frame = 0;
+    const refresh = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        draw();
+        frame = requestAnimationFrame(draw);
+      });
+    };
     const observer = new ResizeObserver(draw);
     observer.observe(box);
-    document.fonts?.addEventListener('loadingdone', draw);
+    const events: [EventTarget | null, string][] = [
+      [document, 'visibilitychange'], [window, 'pageshow'], [window, 'focus'],
+      [window, 'resize'], [window, 'orientationchange'], [window.visualViewport, 'resize'],
+      [box, 'focus'], [box, 'blur'], [document.fonts, 'loadingdone'],
+    ];
+    for (const [target, event] of events) target?.addEventListener(event, refresh);
     draw();
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
-      document.fonts?.removeEventListener('loadingdone', draw);
+      for (const [target, event] of events) target?.removeEventListener(event, refresh);
     };
   }, [area, firstField, prefix, flash]);
 
@@ -221,7 +278,6 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
       {children}
       <div ref={layer} className="manuscript-overlay" aria-hidden="true">
         <div ref={ink}>
-          {firstField !== undefined && <div className="manuscript-boundary" ref={line} />}
           <div className="manuscript-glow" ref={glow} />
         </div>
       </div>
