@@ -297,6 +297,9 @@ main:has(.overflow-y-auto .has-margins) {
 .note-highlight {
   animation: note-highlight 1s ease-out;
 }
+.margin-source.margin-related, .margin-rail aside.margin-related {
+  background-color: rgba(245, 185, 36, .48);
+}
 @keyframes note-highlight {
   0%, 65% { background-color: rgba(245, 185, 36, .48); }
   100% { background-color: transparent; }

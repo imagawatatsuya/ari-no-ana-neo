@@ -25,6 +25,75 @@ test('wide preview separates adjacent notes and retains footnotes and links', as
   await expect(notes.last()).toBeFocused();
 });
 
+test('連続して傍注を切り替えても現在の読書位置を保つ', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await preview(page, Array.from({ length: 5 }, (_, i) =>
+    '本文の続き。'.repeat(50) + '｜言葉' + i + '[@]'
+  ).join('\n\n') + '\n\n' + Array.from({ length: 5 }, (_, i) =>
+    '[@言葉' + i + ']: 説明' + i
+  ).join('\n'));
+  const anchors = page.locator('.margin-anchor');
+  const panel = page.locator('.margin-layer');
+  await expect(anchors).toHaveCount(5);
+  for (const i of [0, 1, 2, 3, 4, 3, 1, 0]) {
+    const anchor = anchors.nth(i);
+    await anchor.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const before = (await anchor.boundingBox())!.y;
+    await anchor.click();
+    await expect(panel).toHaveAttribute('aria-label', '傍注 ' + (i + 1));
+    await expect(panel.locator('.note-text')).toHaveText('説明' + i);
+    expect(Math.abs((await anchor.boundingBox())!.y - before)).toBeLessThan(100);
+    await expect(page.locator('.margin-anchor[aria-expanded="true"]')).toHaveCount(1);
+  }
+  await anchors.first().click();
+  await expect(panel).toHaveCount(0);
+});
+
+test('マウスとキーボードで本文と対応する傍注を強調する', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 840 });
+  await preview(page, '｜雲[@]と｜雨[@]。\n\n[@雲]: 雲の説明\n[@雨]: 雨の説明');
+  const sources = page.locator('.margin-source');
+  const notes = page.locator('.margin-rail aside');
+  await sources.nth(0).locator('.note-term').hover();
+  await expect(sources.nth(0)).toHaveClass(/margin-related/);
+  await expect(notes.nth(0)).toHaveClass(/margin-related/);
+  await expect(notes.nth(1)).not.toHaveClass(/margin-related/);
+  await notes.nth(1).hover();
+  await expect(sources.nth(1)).toHaveClass(/margin-related/);
+  await expect(notes.nth(0)).not.toHaveClass(/margin-related/);
+  await page.locator('.article-paragraphs p').first().hover({ position: { x: 150, y: 5 } });
+  await expect(page.locator('.margin-related')).toHaveCount(0);
+  await page.locator('.margin-anchor').first().focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(notes.nth(0)).toHaveClass(/margin-related/);
+});
+
+test('タッチで対象語と番号から開き、アニメーション中も切り替えられる', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({
+    baseURL, viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true,
+  });
+  try {
+    const page = await context.newPage();
+    await preview(page, '｜雲[@]と｜雨[@]と｜風[@]。\n\n[@雲]: 雲の説明\n[@雨]: 雨の説明\n[@風]: 風の説明');
+    const terms = page.locator('.margin-source .note-term');
+    const anchors = page.locator('.margin-anchor');
+    const panel = page.locator('.margin-layer');
+    await terms.nth(0).tap();
+    await expect(panel).toHaveAttribute('aria-label', '傍注 1');
+    await anchors.nth(1).tap();
+    await expect(panel).toHaveAttribute('aria-label', '傍注 2');
+    await terms.nth(2).tap();
+    await expect(panel).toHaveAttribute('aria-label', '傍注 3');
+    await expect(page.locator('.margin-related')).toHaveCount(0);
+    await panel.getByRole('button', { name: '閉じる' }).tap();
+    await expect(panel).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test('narrow preview opens above the footer, restores position and focus', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await preview(page, '前の段落。\n\n'.repeat(22) + '最後の行[~1]。\n\n[~1]: ' + '長い説明。'.repeat(250));
