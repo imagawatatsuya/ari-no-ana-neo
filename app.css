@@ -1,6 +1,7 @@
 /* 文章アリの穴NEO - 2005年オリジナル "Anthology V1.7" デザイン完全再現 */
 
 @import './styles/footnote-renderer.css';
+@import './styles/admin-workspace.css';
 
 :root {
   color-scheme: light dark;

@@ -220,7 +220,7 @@ export function AdminDrafts({ userId, onPublished }: Props) {
     }
     if (valid()) { setReauth(false); setLoginEmail(''); setMessage('本人確認が完了しました。操作をもう一度実行してください。'); }
   });
-  if (!unlocked) return <section><h2>自分の原稿</h2><p>専用の解除用パスフレーズを入力してください。初回は十分に長い値をパスワード管理アプリで生成し、安全に保管してください。同じ値で別端末でも開けます。紛失すると復元できません。</p>
+  if (!unlocked) return <section className="admin-drafts"><h2>自分の原稿</h2><p>専用の解除用パスフレーズを入力してください。初回は十分に長い値をパスワード管理アプリで生成し、安全に保管してください。同じ値で別端末でも開けます。紛失すると復元できません。</p>
     {reauth && <form onSubmit={e => { e.preventDefault(); renewLogin(); }}>
       <p>初回登録には管理者の再ログインが必要です。</p>
       <input type="email" autoComplete="username" required value={loginEmail} onChange={e => setLoginEmail(e.target.value)} aria-label="管理者メール" />
@@ -240,9 +240,10 @@ export function AdminDrafts({ userId, onPublished }: Props) {
       if (dirty && !window.confirm('未保存の変更を破棄しますか？')) return;
       setCurrent(null); setFields(emptyDraft()); setDirty(false); setPreview(false); setConfirm(false); setHistory(null);
     }}>新しい下書き</button>
-    <ul>{entries.map(e => <li key={e.id}>{e.title || '無題'}　{e.trashedAt ? 'ごみ箱' : e.publishedId ? '公開済み' : '下書き'}　{new Date(e.updatedAt).toLocaleString()}
+    <div className="draft-workspace"><div className="draft-list"><h3>原稿一覧</h3>
+    <ul>{entries.map(e => <li key={e.id}><strong>{e.title || '無題'}</strong><div className="admin-meta">{e.trashedAt ? 'ごみ箱' : e.publishedId ? '公開済み' : '下書き'}　{new Date(e.updatedAt).toLocaleString()}</div>
       {e.trashedAt ? <><button disabled={busy || uncertain} onClick={() => action(e, 'restore')}>元に戻す</button><button disabled={busy || uncertain} onClick={() => action(e, 'delete')}>完全削除</button></>
-      : <><button disabled={busy || uncertain} onClick={() => open(e.id)}>編集</button><button disabled={busy || uncertain} onClick={() => action(e, 'trash')}>ごみ箱へ</button></>}</li>)}</ul>
+      : <><button disabled={busy || uncertain} onClick={() => open(e.id)}>編集</button><button disabled={busy || uncertain} onClick={() => action(e, 'trash')}>ごみ箱へ</button></>}</li>)}</ul></div>
     <fieldset disabled={busy || uncertain}><legend>非公開の編集欄</legend>
       {(['title','description','author','authorMessage'] as const).map((key, i) => <label key={key}>{['タイトル','副題','作者名','作者メッセージ'][i]}
         <input value={fields[key]} maxLength={key === 'title' ? 200 : key === 'author' ? 100 : 500} onChange={e => change({ [key]: e.target.value })} /></label>)}
@@ -267,6 +268,6 @@ export function AdminDrafts({ userId, onPublished }: Props) {
       {uncertain && <p>公開結果を確認してください。確認が終わるまで編集を停止しています。</p>}
       <button disabled={busy} onClick={publish}>{uncertain ? '公開結果を確認・再試行' : current?.publishedId ? '公開中の記事を更新する' : '一般公開する'}</button>
       {!uncertain && <button disabled={busy} onClick={() => setConfirm(false)}>戻る</button>}
-    </div>}
+    </div>}</div>
   </section>;
 }

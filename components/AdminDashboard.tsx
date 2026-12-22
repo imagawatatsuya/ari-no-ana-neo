@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Comment, Novel } from '../types';
 import { formatDate } from '../utils';
 import { FootnoteMode } from './FootnoteRenderer';
@@ -30,7 +30,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onToggleHideNovel,
   onBulkToggleHide,
   onToggleRyuseigai,
-  onResetSeedData,
   footnoteMode,
   onChangeFootnoteMode,
 }) => {
@@ -43,19 +42,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [query, setQuery] = useState('');
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const editHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (editingId) editHeading.current?.focus();
+  }, [editingId]);
+  useEffect(() => {
+    if (!menuId) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as Element).closest('.admin-actions')) setMenuId(null);
+    };
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuId(null); };
+    document.addEventListener('click', close);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', escape); };
+  }, [menuId]);
 
   const hiddenSet = useMemo(() => new Set(hiddenNovelIds), [hiddenNovelIds]);
 
   const filteredNovels = useMemo(() => {
+    const matching = novels.filter(n => (n.title + ' ' + n.author).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
     switch (filterTab) {
       case 'published':
-        return novels.filter((n) => !hiddenSet.has(n.id));
+        return matching.filter((n) => !hiddenSet.has(n.id));
       case 'hidden':
-        return novels.filter((n) => hiddenSet.has(n.id));
+        return matching.filter((n) => hiddenSet.has(n.id));
       default:
-        return novels;
+        return matching;
     }
-  }, [novels, hiddenSet, filterTab]);
+  }, [novels, hiddenSet, filterTab, query]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -139,14 +155,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   return (
-    <div>
-      <div className="section-title">管理ダッシュボード</div>
-      <div style={{ fontSize: 13, marginBottom: 6 }}>投稿の編集・削除・非表示設定を行います。</div>
-      <div style={{ marginBottom: 8 }}>
-        <button type="button" className="classic-button" onClick={onResetSeedData}>テスト用ダミーデータを再投入</button>
-      </div>
-
-      <div style={{ marginBottom: 12, padding: '8px 12px', background: 'var(--admin-bulk-bg)', border: '1px solid var(--admin-bulk-border)', fontSize: 13 }}>
+    <section className="admin-dashboard">
+      <h1>作品管理</h1>
+      <label className="admin-search">作品名・投稿者を検索
+        <input type="search" value={query} placeholder="作品名・投稿者を検索" onChange={e => { setQuery(e.target.value); setSelectedIds(new Set()); }} />
+      </label>
+      <details className="admin-settings"><summary>表示設定</summary>
+      <div>
         <b>脚注クリック動作:</b>{' '}
         <label style={{ marginRight: 12 }}>
           <input type="radio" name="footnoteMode" checked={footnoteMode === 'scroll'} onChange={() => onChangeFootnoteMode('scroll')} /> スクロール
@@ -154,7 +169,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <label>
           <input type="radio" name="footnoteMode" checked={footnoteMode === 'tooltip'} onChange={() => onChangeFootnoteMode('tooltip')} /> ツールチップ
         </label>
-      </div>
+      </div></details>
 
       {/* フィルタタブ */}
       <div className="admin-filter-tabs">
@@ -179,18 +194,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
       )}
 
-      <table className="classic-table">
+      <div className="admin-table-wrap"><table className="admin-table">
         <thead>
           <tr>
             <th style={{ width: 32 }}>
               <input type="checkbox" checked={filteredNovels.length > 0 && selectedIds.size === filteredNovels.length} onChange={toggleSelectAll} title="全選択" />
             </th>
-            <th style={{ width: 48 }}>No.</th>
             <th>タイトル</th>
-            <th style={{ width: 120 }}>投稿者</th>
-            <th style={{ width: 120 }}>投稿日</th>
-            <th style={{ width: 80 }}>状態</th>
-            <th style={{ width: 200 }}>操作</th>
+            <th>投稿日</th>
+            <th>状態</th>
+            <th>操作</th>
           </tr>
         </thead>
         <tbody>
@@ -202,37 +215,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <td style={{ textAlign: 'center' }}>
                   <input type="checkbox" checked={selectedIds.has(novel.id)} onChange={() => toggleSelect(novel.id)} />
                 </td>
-                <td style={{ textAlign: 'center' }}>{novels.length - novels.indexOf(novel)}</td>
                 <td>
                   <b>{novel.title}</b>
-                  {hidden && <span className="admin-hidden-badge">[非表示]</span>}
-                  <div style={{ fontSize: 12, color: 'var(--point-gray)' }}>コメント: {commentCount} / 閲覧: {novel.viewCount}</div>
+                  <div className="admin-meta">{novel.author} · 閲覧 {novel.viewCount} · 感想 {commentCount}</div>
                 </td>
-                <td>{novel.author}</td>
-                <td style={{ whiteSpace: 'nowrap', textAlign: 'center' }}>{formatDate(novel.date)}</td>
+                <td className="admin-date">{formatDate(novel.date)}</td>
                 <td style={{ textAlign: 'center' }}>
                   <span className={hidden ? 'score-neg' : novel.isRyuseigai ? 'ryuseigai-badge' : 'score-pos'}>{hidden ? '非表示' : novel.isRyuseigai ? '流星垓' : '公開'}</span>
                 </td>
-                <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                  <button type="button" className="classic-button" onClick={() => startEdit(novel)}>編集</button>{' '}
-                  <button type="button" className="classic-button" onClick={() => handleDelete(novel.id)}>削除</button>{' '}
-                  <button type="button" className="classic-button" onClick={() => handleToggleHide(novel.id, !hidden)}>{hidden ? '表示する' : '非表示'}</button>{' '}
-                  <button type="button" className="classic-button" onClick={() => onToggleRyuseigai(novel.id, !novel.isRyuseigai)}>{novel.isRyuseigai ? '流星垓から戻す' : '流星垓へ'}</button>
+                <td className="admin-actions">
+                  <button type="button" onClick={() => { setMenuId(null); startEdit(novel); }}>編集</button>
+                  <button type="button" aria-label={novel.title + ' の操作'} aria-expanded={menuId === novel.id} onClick={() => setMenuId(menuId === novel.id ? null : novel.id)}>⋯</button>
+                  {menuId === novel.id && <div className="admin-menu">
+                    <strong className="admin-menu-title">{novel.title}</strong>
+                    <button className="admin-mobile-edit" onClick={() => { setMenuId(null); startEdit(novel); }}>編集</button>
+                    <button onClick={() => { setMenuId(null); void handleToggleHide(novel.id, !hidden); }}>{hidden ? '表示する' : '非表示にする'}</button>
+                    <button onClick={() => { setMenuId(null); void onToggleRyuseigai(novel.id, !novel.isRyuseigai); }}>{novel.isRyuseigai ? '流星垓から戻す' : '流星垓へ移動'}</button>
+                    <button className="admin-danger" onClick={() => { setMenuId(null); void handleDelete(novel.id); }}>削除</button>
+                    <button onClick={() => setMenuId(null)}>閉じる</button>
+                  </div>}
                 </td>
               </tr>
             );
           })}
           {filteredNovels.length === 0 && (
             <tr>
-              <td colSpan={7} style={{ textAlign: 'center', padding: 18 }}>投稿がありません。</td>
+              <td colSpan={5}>該当する作品がありません。</td>
             </tr>
           )}
         </tbody>
-      </table>
+      </table></div>
 
       {editingId && (
         <div className="admin-edit-box">
-          <div className="section-title" style={{ marginBottom: 8 }}>投稿を編集</div>
+          <h2 ref={editHeading} tabIndex={-1}>投稿を編集</h2>
           <table className="form-table">
             <tbody>
               <tr>
@@ -266,6 +282,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </table>
         </div>
       )}
-    </div>
+    </section>
   );
 };
