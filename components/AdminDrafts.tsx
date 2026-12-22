@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
 import { emptyDraft, sealDraft, unsealDraft, type DraftFields } from '../lib/adminDraftCrypto';
 import { FootnoteRenderer } from './FootnoteRenderer';
-import { AnnotationTools, type Revision } from './AnnotationTools';
+import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { AuthorIndentModeControl } from './AuthorIndentModeControl';
 import { formatReaderBody } from '../services/jisageAdapter';
@@ -21,6 +21,7 @@ export function AdminDrafts({ userId, onPublished }: Props) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
+  const [hint, setHint] = useState('');
   const [confirm, setConfirm] = useState(false);
   const [history, setHistory] = useState<{ revision: number; savedAt: string }[] | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -163,7 +164,12 @@ export function AdminDrafts({ userId, onPublished }: Props) {
     setFields(value); setCurrent({ id, revision: r.revision, publishedId: r.publishedId });
     setDirty(false); setPreview(false); setConfirm(false); setHistory(null); setMessage('');
   });
-  const apply = (r: Revision) => change({ body: r.text });
+  const apply = (r: Revision) => {
+    const scroll = area.current?.scrollTop ?? 0;
+    change({ body: r.text });
+    setHint(r.hint ?? '');
+    requestAnimationFrame(() => editor.current?.reveal(r, scroll));
+  };
   const saveClick = () => void run(async valid => { await save(valid); if (valid()) await refresh(passwordRef.current, valid); });
   useEffect(() => {
     if (!unlocked || !dirty || busy || confirm) return;
@@ -248,11 +254,12 @@ export function AdminDrafts({ userId, onPublished }: Props) {
       {(['title','description','author','authorMessage'] as const).map((key, i) => <label key={key}>{['タイトル','副題','作者名','作者メッセージ'][i]}
         <input value={fields[key]} maxLength={key === 'title' ? 200 : key === 'author' ? 100 : 500} onChange={e => change({ [key]: e.target.value })} /></label>)}
       <AuthorIndentModeControl mode={fields.authorIndentMode} onChange={v => change({ authorIndentMode: v })} name="draft-indent" note="本文は原文のまま保存します。" />
-      {!preview && <AnnotationTools area={area} apply={apply} hint="" setHint={() => {}}>
-        <ManuscriptEditor ref={editor} area={area} value={fields.body} apply={apply} setHint={() => {}}>
+      {!preview && <AnnotationTools area={area} apply={apply} hint={hint} setHint={setHint}>
+        <ManuscriptEditor ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
           <textarea ref={area} aria-label="本文" maxLength={100000} value={fields.body} onChange={e => change({ body: e.target.value })} />
         </ManuscriptEditor></AnnotationTools>}
-      {preview && <FootnoteRenderer content={fields.body} preview indentMode="author" authorIndentMode={fields.authorIndentMode} formatBody={formatReaderBody} />}
+      {preview && <FootnoteRenderer content={fields.body} preview indentMode="author" authorIndentMode={fields.authorIndentMode}
+        formatBody={formatReaderBody} onEditNote={target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />}
       <button onClick={saveClick}>保存</button><button onClick={() => { setPreview(!preview); setConfirm(false); }}>{preview ? '入力に戻る' : 'プレビュー'}</button>
       {current && <button onClick={() => void run(async valid => {
         if (!window.confirm('現在の編集内容を別の下書きとして保存しますか？')) return;

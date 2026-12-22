@@ -1,7 +1,10 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Comment, Novel } from '../types';
 import { formatDate } from '../utils';
-import { FootnoteMode } from './FootnoteRenderer';
+import { FootnoteMode, FootnoteRenderer } from './FootnoteRenderer';
+import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
+import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
+import { formatReaderBody } from '../services/jisageAdapter';
 
 type FilterTab = 'all' | 'published' | 'hidden';
 type EditFields = Pick<Novel, 'title' | 'description' | 'authorMessage' | 'author' | 'body'>;
@@ -41,6 +44,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [rowNotice, setRowNotice] = useState<{ id: string; text: string } | null>(null);
   const [selectionNotice, setSelectionNotice] = useState('');
   const [error, setError] = useState('');
+  const [preview, setPreview] = useState(false);
+  const [hint, setHint] = useState('');
+  const area = useRef<HTMLTextAreaElement>(null);
+  const editor = useRef<EditorHandle>(null);
+  const apply = (revision: Revision) => {
+    const scroll = area.current?.scrollTop ?? 0;
+    setFields(current => ({ ...current, body: revision.text }));
+    setHint(revision.hint ?? '');
+    requestAnimationFrame(() => editor.current?.reveal(revision, scroll));
+  };
   const search = useRef<HTMLInputElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const selectAll = useRef<HTMLInputElement>(null);
@@ -178,7 +191,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setMenuId(null);
   };
   const canLeaveEdit = () => !editingId || !dirty || window.confirm('未保存の変更を破棄しますか？');
-  const resetEdit = () => { setEditingId(null); setError(''); };
+  const resetEdit = () => { setEditingId(null); setError(''); setPreview(false); setHint(''); };
   const changeView = (change: () => void) => {
     if (busy || !canLeaveEdit()) return;
     resetEdit(); setMenuId(null); setSelectedIds(new Set()); setRowNotice(null); setSelectionNotice(''); setPage(1); change();
@@ -268,7 +281,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <label>副題<input type="text" maxLength={MAX_DESCRIPTION} value={fields.description || ''} onChange={e => setFields({ ...fields, description: e.target.value })} /></label>
       <label>作者からのメッセージ<textarea maxLength={MAX_AUTHOR_MESSAGE} value={fields.authorMessage || ''} onChange={e => setFields({ ...fields, authorMessage: e.target.value })} /></label>
       <label>名前<input type="text" value={fields.author} onChange={e => setFields({ ...fields, author: e.target.value })} /></label>
-      <label>本文<textarea id="admin-edit-body" value={fields.body} onChange={e => setFields({ ...fields, body: e.target.value })} /></label>
+      <button type="button" onClick={() => setPreview(!preview)}>{preview ? '入力に戻る' : 'プレビュー'}</button>
+      {preview ? <FootnoteRenderer content={fields.body} preview indentMode="author" formatBody={formatReaderBody}
+        footnoteMode={footnoteMode} onEditNote={target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />
+        : <AnnotationTools area={area} apply={apply} hint={hint} setHint={setHint}>
+          <ManuscriptEditor ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
+            <textarea id="admin-edit-body" aria-label="本文" maxLength={100000} ref={area} value={fields.body}
+              onChange={e => { setFields({ ...fields, body: e.target.value }); setHint(''); }} />
+          </ManuscriptEditor>
+        </AnnotationTools>}
       <div className="admin-edit-buttons">
         <button type="button" className="admin-primary" disabled={busy} onClick={save}>{busy ? '保存中...' : '保存'}</button>
         <button type="button" disabled={busy} onClick={cancelEdit}>キャンセル</button>
