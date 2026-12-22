@@ -153,3 +153,41 @@ test('the home exposes an early work link before React and reuses the RPC result
   await expect(page.locator('[data-home-work-href="/read/early-link"]')).toBeFocused();
   expect(reads).toBe(1);
 });
+
+test('failed admin save and state change retain the current data', async ({ page }) => {
+  let writes = 0;
+  await page.context().route('http://127.0.0.1:54329/**', async route => {
+    const url = new URL(route.request().url());
+    const method = route.request().method();
+    const id = '00000000-0000-0000-0000-000000000001';
+    if (url.pathname.endsWith('/token')) {
+      const exp = Math.floor(Date.now() / 1000) + 3600;
+      const token = [btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' })), btoa(JSON.stringify({ sub: id, exp, role: 'authenticated' })), 'test-signature'].join('.');
+      await route.fulfill({ json: { access_token: token, refresh_token: 'test-refresh', expires_in: 3600, token_type: 'bearer', user: { id, email: 'admin@example.test', aud: 'authenticated', role: 'authenticated' } } });
+    } else if (url.pathname.endsWith('/admin_users')) {
+      await route.fulfill({ json: { user_id: id } });
+    } else if (url.pathname.endsWith('/novels') && method !== 'GET') {
+      writes++;
+      await route.fulfill({ status: 500, json: { message: 'test failure', code: 'TEST' } });
+    } else if (url.pathname.endsWith('/novels')) {
+      await route.fulfill({ json: [{ id: 'n1', title: '対象作品', author: '作者', body: '本文', date: '2026-01-01T00:00:00Z', view_count: 0, is_hidden: false, is_ryuseigai: false }] });
+    } else await route.fulfill({ json: [] });
+  });
+  await page.goto('/admin');
+  await page.locator('input[type=email]').fill('admin@example.test');
+  await page.locator('input[type=password]').fill('test-password');
+  await page.getByRole('button', { name: 'ログイン', exact: true }).click();
+  await page.getByRole('button', { name: '対象作品 を編集' }).click();
+  await page.getByRole('textbox', { name: 'タイトル', exact: true }).fill('保持する変更');
+  await page.getByRole('button', { name: '保存' }).click();
+  await expect(page.getByRole('alert')).toContainText('更新に失敗');
+  await expect(page.getByRole('alert')).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'タイトル', exact: true })).toHaveValue('保持する変更');
+  await page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'キャンセル' }).click();
+  await page.getByRole('button', { name: '対象作品 の操作' }).click();
+  await page.getByRole('button', { name: '非表示にする' }).click();
+  await expect(page.getByRole('alert')).toContainText('表示状態の同期に失敗');
+  await expect(page.locator('.admin-table tbody')).toContainText('対象作品');
+  expect(writes).toBe(2);
+});

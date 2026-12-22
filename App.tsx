@@ -505,8 +505,7 @@ const App: React.FC = () => {
 
   const handleEditNovel = async (id: string, patch: Pick<Novel, 'title' | 'description' | 'authorMessage' | 'author' | 'body'>) => {
     if (!isAdminAuthenticated) {
-      alert('管理者認証が必要です。');
-      return;
+      throw new Error('管理者認証が必要です。');
     }
 
     if (isSupabaseMode && supabase) {
@@ -521,8 +520,7 @@ const App: React.FC = () => {
         })
         .eq('id', id);
       if (error) {
-        alert(`投稿の更新に失敗しました: ${error.message}`);
-        return;
+        throw new Error('投稿の更新に失敗しました。入力内容を保持しています。');
       }
     }
 
@@ -533,26 +531,22 @@ const App: React.FC = () => {
     }
     evictNovelReadCache(id);
     clearNovelListCache();
-    alert('投稿を更新しました。');
   };
 
   const handleDeleteNovel = async (id: string) => {
     if (!isAdminAuthenticated) {
-      alert('管理者認証が必要です。');
-      return;
+      throw new Error('管理者認証が必要です。');
     }
 
     if (isSupabaseMode && supabase) {
       const { error: commentDeleteError } = await supabase.from('comments').delete().eq('novel_id', id);
       if (commentDeleteError) {
-        alert(`コメント削除に失敗しました: ${commentDeleteError.message}`);
-        return;
+        throw new Error('コメント削除に失敗しました。状態を確認してください。');
       }
 
       const { error: novelDeleteError } = await supabase.from('novels').delete().eq('id', id);
       if (novelDeleteError) {
-        alert(`投稿削除に失敗しました: ${novelDeleteError.message}`);
-        return;
+        throw new Error('投稿削除に失敗しました。関連コメントの状態を確認してください。');
       }
     }
 
@@ -575,15 +569,13 @@ const App: React.FC = () => {
 
   const handleToggleHideNovel = async (id: string, nextHidden: boolean) => {
     if (!isAdminAuthenticated) {
-      alert('管理者認証が必要です。');
-      return;
+      throw new Error('管理者認証が必要です。');
     }
 
     if (isSupabaseMode && supabase) {
       const { error } = await supabase.from('novels').update({ is_hidden: nextHidden }).eq('id', id);
       if (error) {
-        setErrorMsg('非表示状態の同期に失敗しました。');
-        return;
+        throw new Error('表示状態の同期に失敗しました。');
       }
     }
     setHiddenNovelIds((prev) => toggleHiddenNovelId(prev, id, nextHidden));
@@ -599,15 +591,13 @@ const App: React.FC = () => {
 
   const handleBulkToggleHide = async (ids: string[], nextHidden: boolean) => {
     if (!isAdminAuthenticated) {
-      alert('管理者認証が必要です。');
-      return;
+      throw new Error('管理者認証が必要です。');
     }
 
     if (isSupabaseMode && supabase) {
       const { error } = await supabase.from('novels').update({ is_hidden: nextHidden }).in('id', ids);
       if (error) {
-        setErrorMsg('一括非表示の同期に失敗しました。');
-        return;
+        throw new Error('一括操作の同期に失敗しました。');
       }
     }
     setHiddenNovelIds((prev) => {
@@ -644,15 +634,13 @@ const App: React.FC = () => {
   // --- 流星垓送りトグル ---
   const handleToggleRyuseigai = async (id: string, nextRyuseigai: boolean) => {
     if (!isAdminAuthenticated) {
-      alert('管理者認証が必要です。');
-      return;
+      throw new Error('管理者認証が必要です。');
     }
 
     if (isSupabaseMode && supabase) {
       const { error } = await supabase.from('novels').update({ is_ryuseigai: nextRyuseigai }).eq('id', id);
       if (error) {
-        setErrorMsg('流星垓状態の同期に失敗しました。');
-        return;
+        throw new Error('流星垓状態の同期に失敗しました。');
       }
     }
     if (isSupabaseMode) {
