@@ -956,7 +956,7 @@ const App: React.FC = () => {
       <a href="#main-content" className="skip-link">本文へスキップ</a>
       <div className="site-panel">
         {/* 作品ページ（read/post）と流星垓には通常ヘッダを表示しない */}
-        {view === 'admin' && <header className="admin-topbar"><strong>アリの穴NEO <span>管理</span></strong><a href={BASE_PATH + '/'} onClick={e => { e.preventDefault(); navigate('/'); }}>サイトを見る</a>{isAdminAuthenticated && <button onClick={handleAdminLogout}>ログアウト</button>}</header>}
+        {view === 'admin' && <header className="admin-topbar"><strong><a href={BASE_PATH + '/'} onClick={e => { e.preventDefault(); navigate('/'); }}>アリの穴NEO</a> <span>管理</span></strong><a href={BASE_PATH + '/'} onClick={e => { e.preventDefault(); navigate('/'); }}>サイトを見る</a>{isAdminAuthenticated && <button onClick={handleAdminLogout}>ログアウト</button>}</header>}
         {view !== 'admin' && view !== 'read' && view !== 'post' && view !== 'ryuseigai' && view !== 'ryuseigai-read' && (<>
         {/* 上部ナビ (右寄せ: オリジナルCGI準拠) */}
         <div className="top-nav">
