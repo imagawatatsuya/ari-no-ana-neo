@@ -38,12 +38,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [page, setPage] = useState(1);
   const [menuId, setMenuId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [rowNotice, setRowNotice] = useState<{ id: string; text: string } | null>(null);
+  const [selectionNotice, setSelectionNotice] = useState('');
   const [error, setError] = useState('');
   const search = useRef<HTMLInputElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
   const selectAll = useRef<HTMLInputElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<string | null>(null);
+  const focusRow = useRef<string | null>(null);
+  const selectedRow = useRef<string | null>(null);
   const running = useRef(false);
   const hiddenSet = useMemo(() => new Set(hiddenNovelIds), [hiddenNovelIds]);
   const commentCounts = useMemo(() => {
@@ -64,6 +68,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const dirty = JSON.stringify(fields) !== JSON.stringify(original);
   useLayoutEffect(() => {
     if (selectAll.current) selectAll.current.indeterminate = someSelected && !allSelected;
+    if (selectedRow.current) {
+      const row = document.getElementById(rowControl(selectedRow.current, 'menu'))?.closest('tr');
+      const bounds = row?.getBoundingClientRect();
+      const bar = selectAll.current?.closest('.admin-selection')?.getBoundingClientRect();
+      if (bounds && bar && bar.top <= 1 && bounds.top < bar.bottom) {
+        row?.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }
+      selectedRow.current = null;
+    }
     if (pendingFocus.current) {
       let target = document.getElementById(pendingFocus.current);
       if (target && !target.getClientRects().length && target.id.startsWith('admin-edit-')) {
@@ -71,11 +84,46 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
       target ??= search.current;
       pendingFocus.current = null;
-      target?.focus();
+      if (focusRow.current) {
+        const row = document.getElementById(rowControl(focusRow.current, 'menu'))?.closest('tr');
+        const bounds = row?.getBoundingClientRect();
+        target?.focus({ preventScroll: true });
+        const bar = selectAll.current?.closest('.admin-selection')?.getBoundingClientRect();
+        const topInset = bar && bar.top <= 1 ? bar.bottom + 12 : 12;
+        if (bounds && (bounds.top < topInset || bounds.bottom > window.innerHeight - 12)) {
+          row?.scrollIntoView({ block: 'center', behavior: 'instant' });
+        }
+        focusRow.current = null;
+      } else target?.focus();
     }
   });
+  useEffect(() => {
+    if (!rowNotice) return;
+    const timer = window.setTimeout(() => setRowNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [rowNotice]);
+  useEffect(() => {
+    if (!selectionNotice) return;
+    const timer = window.setTimeout(() => setSelectionNotice(''), 4000);
+    return () => window.clearTimeout(timer);
+  }, [selectionNotice]);
+  const showRowNotice = (id: string, text: string) => {
+    setRowNotice({ id, text });
+    focusRow.current = id;
+    pendingFocus.current = editControl(id);
+  };
   useLayoutEffect(() => {
-    if (editingId) titleInput.current?.focus();
+    if (!editingId || !titleInput.current) return;
+    const input = titleInput.current;
+    const row = document.getElementById(rowControl(editingId, 'menu'))?.closest('tr');
+    const rowBounds = row?.getBoundingClientRect();
+    const inputBounds = input.getBoundingClientRect();
+    const bar = selectAll.current?.closest('.admin-selection')?.getBoundingClientRect();
+    const topInset = bar && bar.top <= 1 ? bar.bottom + 12 : 12;
+    input.focus({ preventScroll: true });
+    if (rowBounds && (rowBounds.top < topInset || inputBounds.bottom > window.innerHeight - 12)) {
+      row?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
   }, [editingId]);
   useLayoutEffect(() => {
     if (menuId) {
@@ -133,18 +181,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const resetEdit = () => { setEditingId(null); setError(''); };
   const changeView = (change: () => void) => {
     if (busy || !canLeaveEdit()) return;
-    resetEdit(); setMenuId(null); setSelectedIds(new Set()); setPage(1); change();
+    resetEdit(); setMenuId(null); setSelectedIds(new Set()); setRowNotice(null); setSelectionNotice(''); setPage(1); change();
   };
   const startEdit = (n: Novel) => {
     if (busy || (editingId !== n.id && !canLeaveEdit())) { closeMenu(); return; }
     if (editingId === n.id) { setMenuId(null); titleInput.current?.focus(); return; }
     const value = { title: n.title, description: n.description || '', authorMessage: n.authorMessage || '', author: n.author, body: n.body };
-    setMenuId(null); setFields(value); setOriginal(value); setError(''); setNotice('');
+    setMenuId(null); setFields(value); setOriginal(value); setError(''); setNotice(''); setRowNotice(null);
     setEditingId(n.id);
   };
   const cancelEdit = () => {
     if (!canLeaveEdit()) return;
-    if (editingId) pendingFocus.current = editControl(editingId);
+    if (editingId) showRowNotice(editingId, '編集をキャンセルしました');
     resetEdit();
   };
   const run = async (action: () => Promise<void>, success: () => void, focusId?: string) => {
@@ -170,16 +218,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const id = editingId;
     void run(() => onEditNovel(id, { ...fields, title: fields.title.trim(), author: fields.author.trim() || '名無し',
       description: fields.description?.trim() || undefined, authorMessage: fields.authorMessage?.trim() || undefined }),
-      () => { resetEdit(); setNotice('投稿を更新しました。'); }, editControl(id));
+      () => { resetEdit(); showRowNotice(id, '保存しました'); });
   };
-  const toggleSelect = (id: string) => setSelectedIds(prev => {
-    const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next;
-  });
-  const toggleAll = () => setSelectedIds(prev => {
+  const toggleSelect = (id: string) => {
+    selectedRow.current = id;
+    setSelectionNotice(selectedIds.size === 1 && selectedIds.has(id) ? '選択を解除しました' : '');
+    setSelectedIds(prev => {
+      const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next;
+    });
+  };
+  const clearSelection = () => {
+    setSelectedIds(new Set()); setSelectionNotice('選択を解除しました'); selectAll.current?.focus();
+  };
+  const toggleAll = () => { setSelectionNotice(allSelected ? '選択を解除しました' : ''); setSelectedIds(prev => {
     const next = new Set(prev);
     for (const n of visible) { if (allSelected) next.delete(n.id); else next.add(n.id); }
     return next;
-  });
+  }); };
   const bulk = (hide: boolean) => {
     const removesEditor = !!editingId && selectedIds.has(editingId)
       && (filterTab === 'hidden' && !hide || filterTab === 'published' && hide);
@@ -243,14 +298,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     </div>
     <p className="admin-feedback" role="status">{notice}</p>
     {error && <p id="admin-operation-error" className="admin-error" role="alert" tabIndex={-1}>{error}</p>}
-    <div className="admin-selection">
+    <div className={'admin-selection' + (selectedIds.size ? ' has-selection' : '')}>
       <label><input ref={selectAll} type="checkbox" checked={allSelected} disabled={!visible.length || busy} onChange={toggleAll} /> このページを全選択</label>
       {selectedIds.size > 0 && <>
-        <span>{selectedIds.size} 件選択中</span>
+        <span className="admin-selection-count" role="status">{selectedIds.size} 件選択中</span>
         <button type="button" disabled={busy} onClick={() => bulk(true)}>非表示にする</button>
         <button type="button" disabled={busy} onClick={() => bulk(false)}>公開にする</button>
-        <button type="button" disabled={busy} onClick={() => { setSelectedIds(new Set()); selectAll.current?.focus(); }}>選択解除</button>
+        <button type="button" disabled={busy} onClick={clearSelection}>選択解除</button>
       </>}
+      {selectedIds.size === 0 && selectionNotice && <span className="admin-selection-count" role="status">{selectionNotice}</span>}
     </div>
     <p className="admin-result-count">{filtered.length ? ((currentPage - 1) * PAGE_SIZE + 1) + '〜' + Math.min(currentPage * PAGE_SIZE, filtered.length) + ' / ' + filtered.length + ' 件' : '0 件'}</p>
     <div className="admin-table-wrap"><table className="admin-table">
@@ -258,9 +314,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <tbody>{visible.map(n => {
         const hidden = hiddenSet.has(n.id);
         return <React.Fragment key={n.id}>
-          <tr className={hidden ? 'admin-row-hidden' : undefined}>
+          <tr className={[
+            hidden && 'admin-row-hidden',
+            selectedIds.has(n.id) && 'admin-row-selected',
+            editingId === n.id && 'admin-row-editing',
+            rowNotice?.id === n.id && 'admin-row-result',
+          ].filter(Boolean).join(' ')}>
             <td><input type="checkbox" aria-label={n.title + ' を選択'} checked={selectedIds.has(n.id)} onChange={() => toggleSelect(n.id)} /></td>
-            <td><b>{n.title}</b><div className="admin-meta">{n.author} · 閲覧 {n.viewCount} · 感想 {commentCounts.get(n.id) || 0}</div></td>
+            <td><b>{n.title}</b><div className="admin-meta">{n.author} · 閲覧 {n.viewCount} · 感想 {commentCounts.get(n.id) || 0}</div>
+              {editingId === n.id && <span className="admin-row-badge">編集中</span>}
+              {rowNotice?.id === n.id && <span className="admin-row-badge admin-result-badge" role="status">{rowNotice.text}</span>}
+            </td>
             <td className="admin-date">{formatDate(n.date)}</td>
             <td><span className={hidden ? 'score-neg' : n.isRyuseigai ? 'ryuseigai-badge' : 'score-pos'}>{hidden ? '非表示' : n.isRyuseigai ? '流星垓' : '公開'}</span></td>
             <td className="admin-actions">

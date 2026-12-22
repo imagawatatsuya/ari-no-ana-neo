@@ -60,7 +60,8 @@ test('editing preserves changes until discard or save', async ({ page }) => {
   await page.getByRole('button', { name: 'キャンセル' }).click();
   await expect(page.getByRole('textbox', { name: 'タイトル', exact: true })).toHaveValue('変更した作品');
   await page.getByRole('button', { name: '保存' }).click();
-  await expect(page.getByRole('status')).toContainText('投稿を更新しました');
+  await expect(page.getByRole('status')).toContainText('保存しました');
+  await expect(page.locator('.admin-row-result')).toContainText('変更した作品');
   await expect(page.getByRole('button', { name: '変更した作品 を編集' })).toBeFocused();
   await page.reload();
   await expect(page.getByRole('button', { name: '変更した作品 を編集' })).toBeVisible();
@@ -93,3 +94,33 @@ test('changing filter and page protects unsaved edits', async ({ page }) => {
   await expect(page.getByText('26〜50 / 202 件')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'タイトル', exact: true })).toHaveCount(0);
 });
+
+for (const width of [1280, 390]) {
+  test('visual feedback stays with the work at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await openAdmin(page);
+    const row = page.locator('.admin-table tbody tr').first();
+    await row.getByRole('checkbox').check();
+    await expect(row).toHaveClass(/admin-row-selected/);
+    await expect(page.locator('.admin-selection')).toHaveClass(/has-selection/);
+    await page.getByRole('button', { name: '選択解除' }).click();
+    await expect(page.getByText('選択を解除しました')).toBeVisible();
+    await expect(row).not.toHaveClass(/admin-row-selected/);
+    const trigger = width <= 760 ? row.getByRole('button', { name: '作品 1 の操作' }) : row.getByRole('button', { name: '作品 1 を編集' });
+    await trigger.click();
+    if (width <= 760) await page.getByRole('button', { name: '編集', exact: true }).click();
+    await expect(row).toHaveClass(/admin-row-editing/);
+    await expect(row.getByText('編集中')).toBeVisible();
+    await page.getByRole('button', { name: 'キャンセル' }).click();
+    await expect(row).toHaveClass(/admin-row-result/);
+    await expect(row.getByText('編集をキャンセルしました')).toBeVisible();
+    await expect(trigger).toBeFocused();
+    const bounds = await row.boundingBox();
+    const bar = await page.locator('.admin-selection').boundingBox();
+    expect(bounds).not.toBeNull();
+    expect(bounds!.y + bounds!.height).toBeGreaterThan(0);
+    expect(bounds!.y).toBeLessThan(844);
+    if (bar && bar.y <= 1) expect(bounds!.y + bounds!.height).toBeGreaterThan(bar.y + bar.height);
+    await page.screenshot({ path: 'test-results/admin-feedback-' + width + '.png' });
+  });
+}
