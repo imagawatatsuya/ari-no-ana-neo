@@ -47,8 +47,20 @@
 .admin-menu-title { display: none; }
 .admin-menu-backdrop { display: none; }
 .admin-selection, .admin-pagination, .admin-edit-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.admin-selection { position: sticky; top: 0; z-index: 6; padding: 6px 10px; border: 1px solid transparent; border-radius: 12px; background: var(--a-bg); }
+.admin-selection.has-selection { background: var(--a-soft); border-color: var(--a-blue); box-shadow: 0 2px 8px #0002; }
+.admin-selection-count { font-weight: 700; color: var(--a-text); }
 .admin-selection label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
 .admin-selection input, .admin-table input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--a-blue); }
+.admin-table .admin-row-selected td { background: var(--a-soft); }
+.admin-table .admin-row-selected td:first-child { box-shadow: inset 4px 0 var(--a-blue); }
+.admin-table .admin-row-editing td { background: var(--a-soft); }
+.admin-table .admin-row-editing td:first-child, .admin-table .admin-row-result td:first-child { box-shadow: inset 4px 0 var(--a-blue); }
+.admin-table .admin-row-result td { background: var(--a-soft); }
+.admin-row-badge { display: inline-block; margin-top: 4px; padding: 2px 8px; border: 1px solid var(--a-blue); border-radius: 20px; color: var(--a-blue); font-size: 13px; font-weight: 600; }
+.admin-result-badge::before { content: "✓ "; }
+.admin-workspace .admin-edit-box { border: 2px solid var(--a-blue); margin: 0; }
+.admin-table tr { scroll-margin-top: 90px; }
 .admin-result-count, .admin-feedback { color: var(--a-muted); font-size: 14px; }
 .admin-feedback:empty { display: none; }
 .admin-error { color: var(--a-red); }
@@ -84,6 +96,9 @@
   .admin-layout { display: block; }
   .admin-sidebar { flex-direction: row; flex-wrap: wrap; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--a-line); }
   .admin-content { padding: 12px; }
+  .admin-selection { padding: 4px 6px; }
+  .admin-table .admin-row-selected, .admin-table .admin-row-editing, .admin-table .admin-row-result { background: var(--a-soft); border-left: 4px solid var(--a-blue); }
+  .admin-table .admin-row-selected td:first-child, .admin-table .admin-row-editing td:first-child, .admin-table .admin-row-result td:first-child { box-shadow: none; }
   .admin-table, .admin-table tbody { display: block; }
   .admin-table thead { display: none; }
   .admin-table tr { display: grid; grid-template-columns: 28px minmax(0,1fr) auto; align-items: center; gap: 4px; padding: 10px 8px; border-bottom: 1px solid var(--a-line); }
