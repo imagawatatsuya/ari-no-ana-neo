@@ -720,7 +720,13 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
       let gap = 0;
       let paragraph = 0;
       return parts.map((part, idx) => {
-        if (/^\n{2,}$/.test(part)) { gap = part.length - 1; return null; }
+        if (/^\n{2,}$/.test(part)) {
+          if (idx === parts.length - 2 && parts[idx + 1] === '') {
+            return <div key={idx} aria-hidden="true" style={{ height: `calc(${part.length - 1} * 1lh)` }} />;
+          }
+          gap = paragraph === 0 ? part.length : part.length - 1;
+          return null;
+        }
         if (!part) return null;
         const index = paragraph++;
         const blankLines = gap;
