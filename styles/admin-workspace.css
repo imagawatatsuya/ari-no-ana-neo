@@ -67,7 +67,14 @@
 .admin-pagination { justify-content: center; margin: 16px 0; }
 .admin-edit-box h2 { margin: 0 0 12px; font-size: 22px; }
 .admin-edit-fields { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.admin-edit-fields > .admin-edit-buttons { position: sticky; top: 0; z-index: 5; background: var(--a-surface); padding: 8px 0; border-bottom: 1px solid var(--a-line); }
+.admin-edit-actions { min-height: 61px; }
+.admin-edit-buttons { background: var(--a-surface); padding: 8px 0; border-bottom: 1px solid var(--a-line); }
+.admin-edit-actions.is-floating .admin-edit-buttons {
+  position: fixed; z-index: 8; bottom: max(12px, env(safe-area-inset-bottom)); left: 50%;
+  transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px);
+  padding: 8px 12px; border: 1px solid var(--a-line); border-radius: 14px;
+  box-shadow: 0 4px 20px #0003;
+}
 .admin-edit-fields label { display: grid; gap: 4px; }
 .admin-edit-fields input, .admin-edit-fields textarea { width: 100%; }
 .admin-edit-fields textarea { min-height: 90px; }
@@ -76,6 +83,7 @@
 .admin-workspace #admin-list-heading:focus { outline: 2px solid var(--a-blue); outline-offset: 3px; }
 .admin-workspace .admin-danger { color: var(--a-red); }
 .admin-workspace .admin-edit-box, .admin-workspace .admin-drafts { background: var(--a-surface); color: var(--a-text); border-radius: 14px; padding: 16px; margin-top: 16px; }
+.admin-workspace .admin-edit-box { padding-bottom: 76px; }
 .admin-drafts fieldset { min-width: 0; border: 1px solid var(--a-line); border-radius: 12px; }
 .admin-drafts label { display: block; margin: 8px 0; }
 .admin-drafts label input, .admin-drafts textarea { width: 100%; }
