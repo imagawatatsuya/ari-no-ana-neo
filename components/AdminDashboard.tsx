@@ -1,17 +1,20 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Comment, Novel } from '../types';
 import { formatDate } from '../utils';
 import { FootnoteMode } from './FootnoteRenderer';
 
 type FilterTab = 'all' | 'published' | 'hidden';
+type EditFields = Pick<Novel, 'title' | 'description' | 'authorMessage' | 'author' | 'body'>;
+const PAGE_SIZE = 25;
 const MAX_DESCRIPTION = 500;
 const MAX_AUTHOR_MESSAGE = 500;
+const rowControl = (id: string, control: string) => 'admin-' + control + '-' + encodeURIComponent(id);
 
 interface AdminDashboardProps {
   novels: Novel[];
   comments: Comment[];
   hiddenNovelIds: string[];
-  onEditNovel: (id: string, patch: Pick<Novel, 'title' | 'description' | 'authorMessage' | 'author' | 'body'>) => Promise<void>;
+  onEditNovel: (id: string, patch: EditFields) => Promise<void>;
   onDeleteNovel: (id: string) => Promise<void>;
   onToggleHideNovel: (id: string, nextHidden: boolean) => Promise<void>;
   onBulkToggleHide: (ids: string[], nextHidden: boolean) => Promise<void>;
@@ -22,266 +25,273 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
-  novels,
-  comments,
-  hiddenNovelIds,
-  onEditNovel,
-  onDeleteNovel,
-  onToggleHideNovel,
-  onBulkToggleHide,
-  onToggleRyuseigai,
-  footnoteMode,
-  onChangeFootnoteMode,
+  novels, comments, hiddenNovelIds, onEditNovel, onDeleteNovel, onToggleHideNovel,
+  onBulkToggleHide, onToggleRyuseigai, footnoteMode, onChangeFootnoteMode,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [authorMessage, setAuthorMessage] = useState('');
-  const [author, setAuthor] = useState('');
-  const [body, setBody] = useState('');
-  const [isSaving, setIsSaving] = useState(false);
+  const [fields, setFields] = useState<EditFields>({ title: '', author: '', body: '' });
+  const [original, setOriginal] = useState<EditFields>(fields);
+  const [busy, setBusy] = useState(false);
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
   const [menuId, setMenuId] = useState<string | null>(null);
-  const editHeading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (editingId) editHeading.current?.focus();
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const search = useRef<HTMLInputElement>(null);
+  const titleInput = useRef<HTMLInputElement>(null);
+  const selectAll = useRef<HTMLInputElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const pendingFocus = useRef<string | null>(null);
+  const running = useRef(false);
+  const hiddenSet = useMemo(() => new Set(hiddenNovelIds), [hiddenNovelIds]);
+  const commentCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const comment of comments) counts.set(comment.novelId, (counts.get(comment.novelId) || 0) + 1);
+    return counts;
+  }, [comments]);
+  const filtered = useMemo(() => {
+    const term = query.trim().toLocaleLowerCase();
+    return novels.filter(n => (n.title + ' ' + n.author).toLocaleLowerCase().includes(term)
+      && (filterTab === 'all' || (filterTab === 'hidden') === hiddenSet.has(n.id)));
+  }, [novels, query, filterTab, hiddenSet]);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const visible = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const allSelected = visible.length > 0 && visible.every(n => selectedIds.has(n.id));
+  const someSelected = visible.some(n => selectedIds.has(n.id));
+  const dirty = JSON.stringify(fields) !== JSON.stringify(original);
+  useLayoutEffect(() => {
+    if (selectAll.current) selectAll.current.indeterminate = someSelected && !allSelected;
+    if (pendingFocus.current) {
+      let target = document.getElementById(pendingFocus.current);
+      if (target && !target.getClientRects().length && target.id.startsWith('admin-edit-')) {
+        target = document.getElementById(target.id.replace('admin-edit-', 'admin-menu-'));
+      }
+      target ??= search.current;
+      pendingFocus.current = null;
+      target?.focus();
+    }
+  });
+  useLayoutEffect(() => {
+    if (editingId) titleInput.current?.focus();
   }, [editingId]);
+  useLayoutEffect(() => {
+    if (menuId) {
+      const first = [...(menu.current?.querySelectorAll('button') || [])].find(button => button.getClientRects().length > 0);
+      first?.focus();
+    }
+  }, [menuId]);
+  useEffect(() => {
+    if (!busy && (!editingId || !dirty)) return;
+    const leave = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('.admin-sidebar button:not([aria-current="page"]), .admin-topbar a, .admin-topbar button')) return;
+      if (busy) { event.preventDefault(); event.stopPropagation(); return; }
+      if (!window.confirm('未保存の変更を破棄しますか？')) { event.preventDefault(); event.stopPropagation(); }
+    };
+    const unload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    document.addEventListener('click', leave, true);
+    window.addEventListener('beforeunload', unload);
+    return () => { document.removeEventListener('click', leave, true); window.removeEventListener('beforeunload', unload); };
+  }, [editingId, dirty, busy]);
+  const editControl = (id: string) => {
+    const button = document.getElementById(rowControl(id, 'edit'));
+    return button?.getClientRects().length ? rowControl(id, 'edit') : rowControl(id, 'menu');
+  };
   useEffect(() => {
     if (!menuId) return;
     const close = (e: MouseEvent) => {
-      if (!(e.target as Element).closest('.admin-actions')) setMenuId(null);
+      if (!(e.target instanceof Element) || !e.target.closest('.admin-actions')) {
+        if (menu.current?.contains(document.activeElement)) {
+          document.getElementById(rowControl(menuId, 'menu'))?.focus();
+        }
+        setMenuId(null);
+      }
     };
-    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuId(null); };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        pendingFocus.current = rowControl(menuId, 'menu');
+        setMenuId(null);
+      } else if (e.key === 'Tab' && menu.current && window.matchMedia('(max-width: 760px)').matches) {
+        const buttons = [...menu.current.querySelectorAll('button')];
+        const last = buttons[buttons.length - 1];
+        if (e.shiftKey && document.activeElement === buttons[0]) { e.preventDefault(); last?.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); buttons[0]?.focus(); }
+      }
+    };
     document.addEventListener('click', close);
-    document.addEventListener('keydown', escape);
-    return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', escape); };
+    document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', key); };
   }, [menuId]);
-
-  const hiddenSet = useMemo(() => new Set(hiddenNovelIds), [hiddenNovelIds]);
-
-  const filteredNovels = useMemo(() => {
-    const matching = novels.filter(n => (n.title + ' ' + n.author).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-    switch (filterTab) {
-      case 'published':
-        return matching.filter((n) => !hiddenSet.has(n.id));
-      case 'hidden':
-        return matching.filter((n) => hiddenSet.has(n.id));
-      default:
-        return matching;
-    }
-  }, [novels, hiddenSet, filterTab, query]);
-
-  const toggleSelect = (id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const closeMenu = () => {
+    if (menuId) pendingFocus.current = rowControl(menuId, 'menu');
+    setMenuId(null);
   };
-
-  const toggleSelectAll = () => {
-    if (selectedIds.size === filteredNovels.length) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(filteredNovels.map((n) => n.id)));
-    }
+  const canLeaveEdit = () => !editingId || !dirty || window.confirm('未保存の変更を破棄しますか？');
+  const resetEdit = () => { setEditingId(null); setError(''); };
+  const changeView = (change: () => void) => {
+    if (busy || !canLeaveEdit()) return;
+    resetEdit(); setMenuId(null); setSelectedIds(new Set()); setPage(1); change();
   };
-
-  const handleBulkHide = async () => {
-    if (selectedIds.size === 0) return;
-    if (!window.confirm(`選択した ${selectedIds.size} 件を非表示にします。よろしいですか？`)) return;
-    await onBulkToggleHide([...selectedIds], true);
-    setSelectedIds(new Set());
+  const startEdit = (n: Novel) => {
+    if (busy || (editingId !== n.id && !canLeaveEdit())) { closeMenu(); return; }
+    if (editingId === n.id) { setMenuId(null); titleInput.current?.focus(); return; }
+    const value = { title: n.title, description: n.description || '', authorMessage: n.authorMessage || '', author: n.author, body: n.body };
+    setMenuId(null); setFields(value); setOriginal(value); setError(''); setNotice('');
+    setEditingId(n.id);
   };
-
-  const handleBulkShow = async () => {
-    if (selectedIds.size === 0) return;
-    if (!window.confirm(`選択した ${selectedIds.size} 件を公開にします。よろしいですか？`)) return;
-    await onBulkToggleHide([...selectedIds], false);
-    setSelectedIds(new Set());
-  };
-
-  const startEdit = (novel: Novel) => {
-    setEditingId(novel.id);
-    setTitle(novel.title);
-    setDescription(novel.description || '');
-    setAuthorMessage(novel.authorMessage || '');
-    setAuthor(novel.author);
-    setBody(novel.body);
-  };
-
   const cancelEdit = () => {
-    setEditingId(null);
-    setTitle('');
-    setDescription('');
-    setAuthorMessage('');
-    setAuthor('');
-    setBody('');
+    if (!canLeaveEdit()) return;
+    if (editingId) pendingFocus.current = editControl(editingId);
+    resetEdit();
   };
-
-  const handleSave = async () => {
+  const run = async (action: () => Promise<void>, success: () => void, focusId?: string) => {
+    if (running.current) return;
+    running.current = true; setBusy(true); setError(''); setNotice('');
+    try { await action(); success(); if (focusId) pendingFocus.current = focusId; }
+    catch (e) {
+      pendingFocus.current = 'admin-operation-error';
+      setError(e instanceof Error ? e.message : '処理に失敗しました。もう一度お試しください。');
+    }
+    finally {
+      running.current = false; setBusy(false);
+    }
+  };
+  const save = () => {
     if (!editingId) return;
-    if (!title.trim() || !body.trim()) {
-      alert('タイトルと本文は必須です。');
+    if (!fields.title.trim() || !fields.body.trim()) {
+      setError('タイトルと本文は必須です。');
+      if (!fields.title.trim()) titleInput.current?.focus();
+      else document.getElementById('admin-edit-body')?.focus();
       return;
     }
-
-    setIsSaving(true);
-    try {
-      await onEditNovel(editingId, {
-        title: title.trim(),
-        description: description.trim() || undefined,
-        authorMessage: authorMessage.trim() || undefined,
-        author: author.trim() || '名無し',
-        body,
-      });
-      cancelEdit();
-    } finally {
-      setIsSaving(false);
-    }
+    const id = editingId;
+    void run(() => onEditNovel(id, { ...fields, title: fields.title.trim(), author: fields.author.trim() || '名無し',
+      description: fields.description?.trim() || undefined, authorMessage: fields.authorMessage?.trim() || undefined }),
+      () => { resetEdit(); setNotice('投稿を更新しました。'); }, editControl(id));
   };
-
-  const handleDelete = async (id: string) => {
-    if (!window.confirm('この投稿を削除します。関連コメントも削除されます。よろしいですか？')) return;
-    await onDeleteNovel(id);
-    if (editingId === id) cancelEdit();
+  const toggleSelect = (id: string) => setSelectedIds(prev => {
+    const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next;
+  });
+  const toggleAll = () => setSelectedIds(prev => {
+    const next = new Set(prev);
+    for (const n of visible) { if (allSelected) next.delete(n.id); else next.add(n.id); }
+    return next;
+  });
+  const bulk = (hide: boolean) => {
+    const removesEditor = !!editingId && selectedIds.has(editingId)
+      && (filterTab === 'hidden' && !hide || filterTab === 'published' && hide);
+    if (removesEditor && !canLeaveEdit()) return;
+    if (!selectedIds.size || !window.confirm('選択した ' + selectedIds.size + ' 件を' + (hide ? '非表示' : '公開') + 'にしますか？')) return;
+    void run(() => onBulkToggleHide([...selectedIds], hide), () => {
+      if (removesEditor) resetEdit();
+      setSelectedIds(new Set()); setNotice('一括操作が完了しました。');
+    }, 'admin-list-heading');
   };
-
-  const handleToggleHide = async (id: string, nextHidden: boolean) => {
-    await onToggleHideNovel(id, nextHidden);
+  const operate = (n: Novel, action: 'hide' | 'ryuseigai' | 'delete') => {
+    if (action === 'delete' && !window.confirm('この投稿を削除します。関連コメントも削除されます。よろしいですか？')) { closeMenu(); return; }
+    const removesEditor = editingId === n.id && (action === 'delete' || action === 'hide' && filterTab !== 'all');
+    if (removesEditor && !canLeaveEdit()) { closeMenu(); return; }
+    setMenuId(null);
+    const operation = action === 'delete' ? () => onDeleteNovel(n.id)
+      : action === 'hide' ? () => onToggleHideNovel(n.id, !hiddenSet.has(n.id))
+      : () => onToggleRyuseigai(n.id, !n.isRyuseigai);
+    void run(operation, () => {
+      if (removesEditor) resetEdit();
+      if (action === 'delete' || (action === 'hide' && filterTab !== 'all')) {
+        setSelectedIds(prev => { const next = new Set(prev); next.delete(n.id); return next; });
+      }
+      setNotice(action === 'delete' ? '投稿を削除しました。' : '状態を更新しました。');
+    }, action === 'delete' || (action === 'hide' && filterTab !== 'all') ? 'admin-list-heading' : rowControl(n.id, 'menu'));
   };
-
-  return (
-    <section className="admin-dashboard">
-      <h1>作品管理</h1>
-      <label className="admin-search">作品名・投稿者を検索
-        <input type="search" value={query} placeholder="作品名・投稿者を検索" onChange={e => { setQuery(e.target.value); setSelectedIds(new Set()); }} />
-      </label>
-      <details className="admin-settings"><summary>表示設定</summary>
-      <div>
-        <b>脚注クリック動作:</b>{' '}
-        <label style={{ marginRight: 12 }}>
-          <input type="radio" name="footnoteMode" checked={footnoteMode === 'scroll'} onChange={() => onChangeFootnoteMode('scroll')} /> スクロール
-        </label>
-        <label>
-          <input type="radio" name="footnoteMode" checked={footnoteMode === 'tooltip'} onChange={() => onChangeFootnoteMode('tooltip')} /> ツールチップ
-        </label>
-      </div></details>
-
-      {/* フィルタタブ */}
-      <div className="admin-filter-tabs">
-        <button type="button" className={`admin-tab${filterTab === 'all' ? ' admin-tab-active' : ''}`} onClick={() => { setFilterTab('all'); setSelectedIds(new Set()); }}>
-          全て ({novels.length})
-        </button>
-        <button type="button" className={`admin-tab${filterTab === 'published' ? ' admin-tab-active' : ''}`} onClick={() => { setFilterTab('published'); setSelectedIds(new Set()); }}>
-          公開中 ({novels.length - hiddenSet.size})
-        </button>
-        <button type="button" className={`admin-tab${filterTab === 'hidden' ? ' admin-tab-active' : ''}`} onClick={() => { setFilterTab('hidden'); setSelectedIds(new Set()); }}>
-          非表示 ({hiddenSet.size})
-        </button>
+  const editForm = editingId && <div className="admin-edit-box">
+    <h2>投稿を編集</h2>
+    <fieldset className="admin-edit-fields" disabled={busy} aria-label="投稿の編集">
+      <label>タイトル<input ref={titleInput} type="text" value={fields.title} onChange={e => setFields({ ...fields, title: e.target.value })} /></label>
+      <label>副題<input type="text" maxLength={MAX_DESCRIPTION} value={fields.description || ''} onChange={e => setFields({ ...fields, description: e.target.value })} /></label>
+      <label>作者からのメッセージ<textarea maxLength={MAX_AUTHOR_MESSAGE} value={fields.authorMessage || ''} onChange={e => setFields({ ...fields, authorMessage: e.target.value })} /></label>
+      <label>名前<input type="text" value={fields.author} onChange={e => setFields({ ...fields, author: e.target.value })} /></label>
+      <label>本文<textarea id="admin-edit-body" value={fields.body} onChange={e => setFields({ ...fields, body: e.target.value })} /></label>
+      <div className="admin-edit-buttons">
+        <button type="button" className="admin-primary" disabled={busy} onClick={save}>{busy ? '保存中...' : '保存'}</button>
+        <button type="button" disabled={busy} onClick={cancelEdit}>キャンセル</button>
       </div>
-
-      {/* 一括操作バー */}
-      {selectedIds.size > 0 && (
-        <div className="admin-bulk-bar">
-          <span>{selectedIds.size} 件選択中</span>
-          <button type="button" className="classic-button" onClick={handleBulkHide}>非表示にする</button>
-          <button type="button" className="classic-button" onClick={handleBulkShow}>公開にする</button>
-          <button type="button" className="classic-button" onClick={() => setSelectedIds(new Set())}>選択解除</button>
-        </div>
-      )}
-
-      <div className="admin-table-wrap"><table className="admin-table">
-        <thead>
-          <tr>
-            <th style={{ width: 32 }}>
-              <input type="checkbox" checked={filteredNovels.length > 0 && selectedIds.size === filteredNovels.length} onChange={toggleSelectAll} title="全選択" />
-            </th>
-            <th>タイトル</th>
-            <th>投稿日</th>
-            <th>状態</th>
-            <th>操作</th>
+    </fieldset>
+  </div>;
+  const changePage = (next: number) => {
+    if (busy || !canLeaveEdit()) return;
+    resetEdit(); setMenuId(null); setPage(next);
+    pendingFocus.current = 'admin-list-heading';
+  };
+  return <section className="admin-dashboard">
+    <h1 id="admin-list-heading" tabIndex={-1}>作品管理</h1>
+    <label className="admin-search">作品名・投稿者を検索
+      <input ref={search} type="search" value={query} placeholder="作品名・投稿者を検索"
+        onChange={e => { const value = e.target.value; changeView(() => setQuery(value)); }} />
+    </label>
+    <details className="admin-settings"><summary>表示設定</summary><div>
+      <b>脚注クリック動作</b>{' '}
+      <label><input type="radio" name="footnoteMode" checked={footnoteMode === 'scroll'} onChange={() => onChangeFootnoteMode('scroll')} /> スクロール</label>{' '}
+      <label><input type="radio" name="footnoteMode" checked={footnoteMode === 'tooltip'} onChange={() => onChangeFootnoteMode('tooltip')} /> ツールチップ</label>
+    </div></details>
+    <div className="admin-filter-tabs" aria-label="状態で絞り込み">
+      {([['all', '全て', novels.length], ['published', '公開中', novels.length - hiddenSet.size], ['hidden', '非表示', hiddenSet.size]] as const).map(([key, label, count]) =>
+        <button key={key} type="button" aria-pressed={filterTab === key} className={'admin-tab' + (filterTab === key ? ' admin-tab-active' : '')}
+          onClick={() => { if (key !== filterTab) changeView(() => setFilterTab(key)); }}>{label} ({count})</button>)}
+    </div>
+    <p className="admin-feedback" role="status">{notice}</p>
+    {error && <p id="admin-operation-error" className="admin-error" role="alert" tabIndex={-1}>{error}</p>}
+    <div className="admin-selection">
+      <label><input ref={selectAll} type="checkbox" checked={allSelected} disabled={!visible.length || busy} onChange={toggleAll} /> このページを全選択</label>
+      {selectedIds.size > 0 && <>
+        <span>{selectedIds.size} 件選択中</span>
+        <button type="button" disabled={busy} onClick={() => bulk(true)}>非表示にする</button>
+        <button type="button" disabled={busy} onClick={() => bulk(false)}>公開にする</button>
+        <button type="button" disabled={busy} onClick={() => { setSelectedIds(new Set()); selectAll.current?.focus(); }}>選択解除</button>
+      </>}
+    </div>
+    <p className="admin-result-count">{filtered.length ? ((currentPage - 1) * PAGE_SIZE + 1) + '〜' + Math.min(currentPage * PAGE_SIZE, filtered.length) + ' / ' + filtered.length + ' 件' : '0 件'}</p>
+    <div className="admin-table-wrap"><table className="admin-table">
+      <thead><tr><th>選択</th><th>タイトル</th><th>投稿日</th><th>状態</th><th>操作</th></tr></thead>
+      <tbody>{visible.map(n => {
+        const hidden = hiddenSet.has(n.id);
+        return <React.Fragment key={n.id}>
+          <tr className={hidden ? 'admin-row-hidden' : undefined}>
+            <td><input type="checkbox" aria-label={n.title + ' を選択'} checked={selectedIds.has(n.id)} onChange={() => toggleSelect(n.id)} /></td>
+            <td><b>{n.title}</b><div className="admin-meta">{n.author} · 閲覧 {n.viewCount} · 感想 {commentCounts.get(n.id) || 0}</div></td>
+            <td className="admin-date">{formatDate(n.date)}</td>
+            <td><span className={hidden ? 'score-neg' : n.isRyuseigai ? 'ryuseigai-badge' : 'score-pos'}>{hidden ? '非表示' : n.isRyuseigai ? '流星垓' : '公開'}</span></td>
+            <td className="admin-actions">
+              <button id={rowControl(n.id, 'edit')} type="button" aria-label={n.title + ' を編集'} disabled={busy} onClick={() => startEdit(n)}>編集</button>
+              <button id={rowControl(n.id, 'menu')} type="button" aria-label={n.title + ' の操作'} aria-expanded={menuId === n.id}
+                disabled={busy} onClick={() => menuId === n.id ? closeMenu() : setMenuId(n.id)}>⋯</button>
+              {menuId === n.id && <>
+                <div className="admin-menu-backdrop" onClick={closeMenu} aria-hidden="true" />
+                <div ref={menu} className="admin-menu" role="group" aria-label={n.title + ' の操作'}>
+                  <strong className="admin-menu-title">{n.title}</strong>
+                  <button type="button" className="admin-mobile-edit" onClick={() => startEdit(n)}>編集</button>
+                  <button type="button" onClick={() => operate(n, 'hide')}>{hidden ? '表示する' : '非表示にする'}</button>
+                  <button type="button" onClick={() => operate(n, 'ryuseigai')}>{n.isRyuseigai ? '流星垓から戻す' : '流星垓へ移動'}</button>
+                  <button type="button" className="admin-danger" onClick={() => operate(n, 'delete')}>削除</button>
+                  <button type="button" onClick={closeMenu}>閉じる</button>
+                </div>
+              </>}
+            </td>
           </tr>
-        </thead>
-        <tbody>
-          {filteredNovels.map((novel) => {
-            const hidden = hiddenSet.has(novel.id);
-            const commentCount = comments.filter((c) => c.novelId === novel.id).length;
-            return (
-              <tr key={novel.id} className={hidden ? 'admin-row-hidden' : undefined}>
-                <td style={{ textAlign: 'center' }}>
-                  <input type="checkbox" checked={selectedIds.has(novel.id)} onChange={() => toggleSelect(novel.id)} />
-                </td>
-                <td>
-                  <b>{novel.title}</b>
-                  <div className="admin-meta">{novel.author} · 閲覧 {novel.viewCount} · 感想 {commentCount}</div>
-                </td>
-                <td className="admin-date">{formatDate(novel.date)}</td>
-                <td style={{ textAlign: 'center' }}>
-                  <span className={hidden ? 'score-neg' : novel.isRyuseigai ? 'ryuseigai-badge' : 'score-pos'}>{hidden ? '非表示' : novel.isRyuseigai ? '流星垓' : '公開'}</span>
-                </td>
-                <td className="admin-actions">
-                  <button type="button" onClick={() => { setMenuId(null); startEdit(novel); }}>編集</button>
-                  <button type="button" aria-label={novel.title + ' の操作'} aria-expanded={menuId === novel.id} onClick={() => setMenuId(menuId === novel.id ? null : novel.id)}>⋯</button>
-                  {menuId === novel.id && <div className="admin-menu">
-                    <strong className="admin-menu-title">{novel.title}</strong>
-                    <button className="admin-mobile-edit" onClick={() => { setMenuId(null); startEdit(novel); }}>編集</button>
-                    <button onClick={() => { setMenuId(null); void handleToggleHide(novel.id, !hidden); }}>{hidden ? '表示する' : '非表示にする'}</button>
-                    <button onClick={() => { setMenuId(null); void onToggleRyuseigai(novel.id, !novel.isRyuseigai); }}>{novel.isRyuseigai ? '流星垓から戻す' : '流星垓へ移動'}</button>
-                    <button className="admin-danger" onClick={() => { setMenuId(null); void handleDelete(novel.id); }}>削除</button>
-                    <button onClick={() => setMenuId(null)}>閉じる</button>
-                  </div>}
-                </td>
-              </tr>
-            );
-          })}
-          {filteredNovels.length === 0 && (
-            <tr>
-              <td colSpan={5}>該当する作品がありません。</td>
-            </tr>
-          )}
-        </tbody>
-      </table></div>
-
-      {editingId && (
-        <div className="admin-edit-box">
-          <h2 ref={editHeading} tabIndex={-1}>投稿を編集</h2>
-          <table className="form-table">
-            <tbody>
-              <tr>
-                <td className="form-label">タイトル</td>
-                <td><input type="text" value={title} onChange={(e) => setTitle(e.target.value)} style={{ width: '100%' }} /></td>
-              </tr>
-              <tr>
-                <td className="form-label">副題</td>
-                <td><input type="text" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={MAX_DESCRIPTION} style={{ width: '100%' }} /></td>
-              </tr>
-              <tr>
-                <td className="form-label">作者からのメッセージ</td>
-                <td><textarea value={authorMessage} onChange={(e) => setAuthorMessage(e.target.value)} maxLength={MAX_AUTHOR_MESSAGE} style={{ minHeight: 90 }} /></td>
-              </tr>
-              <tr>
-                <td className="form-label">名前</td>
-                <td><input type="text" value={author} onChange={(e) => setAuthor(e.target.value)} style={{ width: 300, maxWidth: '100%' }} /></td>
-              </tr>
-              <tr>
-                <td className="form-label">本文</td>
-                <td><textarea value={body} onChange={(e) => setBody(e.target.value)} style={{ minHeight: 200 }} /></td>
-              </tr>
-              <tr>
-                <td />
-                <td>
-                  <button type="button" className="classic-button" onClick={handleSave} disabled={isSaving}>{isSaving ? '保存中...' : '保存'}</button>{' '}
-                  <button type="button" className="classic-button" onClick={cancelEdit} disabled={isSaving}>キャンセル</button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-  );
+          {editingId === n.id && <tr className="admin-editor-row"><td colSpan={5}>{editForm}</td></tr>}
+        </React.Fragment>;
+      })}
+      {!visible.length && <tr className="admin-empty"><td colSpan={5}>該当する作品がありません。{' '}
+        {query && <button type="button" onClick={() => { changeView(() => setQuery('')); search.current?.focus(); }}>検索をクリア</button>}
+        {filterTab !== 'all' && <button type="button" onClick={() => changeView(() => setFilterTab('all'))}>全ての状態を表示</button>}
+      </td></tr>}
+      </tbody></table></div>
+    {pageCount > 1 && <nav className="admin-pagination" aria-label="作品一覧のページ">
+      <button type="button" disabled={currentPage === 1 || busy} onClick={() => changePage(currentPage - 1)}>前へ</button>
+      <span aria-current="page">{currentPage} / {pageCount} ページ</span>
+      <button type="button" disabled={currentPage === pageCount || busy} onClick={() => changePage(currentPage + 1)}>次へ</button>
+    </nav>}
+  </section>;
 };
