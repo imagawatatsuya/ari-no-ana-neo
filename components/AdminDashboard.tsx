@@ -278,6 +278,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const editForm = editingId && <div className="admin-edit-box">
     <h2>投稿を編集</h2>
     <fieldset className="admin-edit-fields" disabled={busy} aria-label="投稿の編集">
+      <div className="admin-edit-buttons">
+        <button type="button" className="admin-primary" disabled={busy} onClick={save}>{busy ? '保存中...' : '保存'}</button>
+        <button type="button" disabled={busy} onClick={cancelEdit}>キャンセル</button>
+      </div>
       <label>タイトル<input ref={titleInput} type="text" value={fields.title} onChange={e => setFields({ ...fields, title: e.target.value })} /></label>
       <label>副題<input type="text" maxLength={MAX_DESCRIPTION} value={fields.description || ''} onChange={e => setFields({ ...fields, description: e.target.value })} /></label>
       <label>作者からのメッセージ<textarea maxLength={MAX_AUTHOR_MESSAGE} value={fields.authorMessage || ''} onChange={e => setFields({ ...fields, authorMessage: e.target.value })} /></label>
@@ -291,10 +295,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onChange={e => { setFields({ ...fields, body: e.target.value }); setHint(''); }} />
           </ManuscriptEditor>
         </AnnotationTools>}
-      <div className="admin-edit-buttons">
-        <button type="button" className="admin-primary" disabled={busy} onClick={save}>{busy ? '保存中...' : '保存'}</button>
-        <button type="button" disabled={busy} onClick={cancelEdit}>キャンセル</button>
-      </div>
     </fieldset>
   </div>;
   const changePage = (next: number) => {

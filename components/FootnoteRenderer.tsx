@@ -715,19 +715,29 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     };
 
     if (!segmentBody) {
-      const paragraphs = mainContent.split(/\n\n+/).filter((p) => p.trim() !== '');
-      return paragraphs.map((para, idx) => (
-        <Fragment key={idx}>
-          <p className={idx > 0 ? 'gyoukan' : undefined}>{renderInline(para)}</p>
+      // Keep the number of empty lines between paragraphs in the display.
+      const parts = mainContent.split(/(\n{2,})/);
+      let gap = 0;
+      let paragraph = 0;
+      return parts.map((part, idx) => {
+        if (/^\n{2,}$/.test(part)) { gap = part.length - 1; return null; }
+        if (!part) return null;
+        const index = paragraph++;
+        const blankLines = gap;
+        gap = 0;
+        return <Fragment key={idx}>
+          <p className={index > 0 ? 'gyoukan' : undefined}
+            style={blankLines ? { marginTop: `calc(${blankLines} * 1lh)` } : undefined}>{renderInline(part)}</p>
           {margins.length > 0 && <div className="margin-slot" />}
-        </Fragment>
-      ));
+        </Fragment>;
+      });
     }
 
     let fragmentIndex = 0;
     return segmentBody(mainContent).map((segment, index) => {
       if (segment.type === 'break') {
-        return <div key={`break-${index}`} className="reader-fragment-break" aria-hidden="true" />;
+        return <div key={`break-${index}`} className="reader-fragment-break" aria-hidden="true"
+          style={{ height: `calc(${Math.max(1, (segment.breakCount ?? 2) - 1)} * 1lh)` }} />;
       }
 
       fragmentIndex += 1;

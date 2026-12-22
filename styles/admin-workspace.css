@@ -67,6 +67,7 @@
 .admin-pagination { justify-content: center; margin: 16px 0; }
 .admin-edit-box h2 { margin: 0 0 12px; font-size: 22px; }
 .admin-edit-fields { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.admin-edit-fields > .admin-edit-buttons { position: sticky; top: 0; z-index: 5; background: var(--a-surface); padding: 8px 0; border-bottom: 1px solid var(--a-line); }
 .admin-edit-fields label { display: grid; gap: 4px; }
 .admin-edit-fields input, .admin-edit-fields textarea { width: 100%; }
 .admin-edit-fields textarea { min-height: 90px; }
