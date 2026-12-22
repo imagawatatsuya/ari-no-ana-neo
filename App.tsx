@@ -14,6 +14,7 @@ import { finishHomePreview, useNovelList } from './features/novels/useNovelList'
 import { novelsToSummaries } from './features/novels/novelSummaries';
 import { clearNovelReadCache, evictNovelReadCache, peekNovelReadCache, writeNovelReadCache } from './lib/cache/novelReadCache';
 import { clearNovelListCache } from './lib/cache/novelListCache';
+import { scopedStorageKey } from './lib/storageKey';
 import {
   loadNovelForRead,
   NOVELS_PER_PAGE,
@@ -63,8 +64,8 @@ const getJSTISOString = () => {
   return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}+09:00`;
 };
 
-const HIDDEN_IDS_STORAGE_KEY = 'bunsho_hidden_novel_ids_v1';
-const ADMIN_AUTH_STORAGE_KEY = 'bunsho_admin_auth_v1';
+const HIDDEN_IDS_STORAGE_KEY = scopedStorageKey('bunsho_hidden_novel_ids_v1');
+const ADMIN_AUTH_STORAGE_KEY = scopedStorageKey('bunsho_admin_auth_v1');
 const ADMIN_AUTH_TTL_MS = 1000 * 60 * 30;
 const localAdminPassword = import.meta.env.VITE_ADMIN_PASSWORD?.trim() || '';
 const localSeedNovels: Novel[] = import.meta.env.DEV && import.meta.env.MODE === 'ryuseigai-dev'
@@ -144,7 +145,7 @@ const App: React.FC = () => {
   readNovelRef.current = readNovel;
 
   // 脚注表示モード（管理者設定）
-  const FOOTNOTE_MODE_KEY = 'bunsho_footnote_mode';
+  const FOOTNOTE_MODE_KEY = scopedStorageKey('bunsho_footnote_mode');
   const [footnoteMode, setFootnoteMode] = useState<FootnoteMode>(
     () => (localStorage.getItem(FOOTNOTE_MODE_KEY) as FootnoteMode) || 'scroll'
   );
@@ -359,8 +360,8 @@ const App: React.FC = () => {
   }, [readerIndentMode]);
 
   const loadFromLocalStorage = () => {
-    const savedNovels = localStorage.getItem('bunsho_novels_v2');
-    const savedComments = localStorage.getItem('bunsho_comments_v2');
+    const savedNovels = localStorage.getItem(scopedStorageKey('bunsho_novels_v2'));
+    const savedComments = localStorage.getItem(scopedStorageKey('bunsho_comments_v2'));
     setNovels(savedNovels ? JSON.parse(savedNovels) : localSeedNovels);
     setComments(savedComments ? JSON.parse(savedComments) : SEED_COMMENTS);
   };
@@ -423,13 +424,13 @@ const App: React.FC = () => {
 
   useEffect(() => {
     if (!isSupabaseMode && isLocalDataLoaded) {
-      localStorage.setItem('bunsho_novels_v2', JSON.stringify(novels));
+      localStorage.setItem(scopedStorageKey('bunsho_novels_v2'), JSON.stringify(novels));
     }
   }, [novels, isLocalDataLoaded, isSupabaseMode]);
 
   useEffect(() => {
     if (!isSupabaseMode && isLocalDataLoaded) {
-      localStorage.setItem('bunsho_comments_v2', JSON.stringify(comments));
+      localStorage.setItem(scopedStorageKey('bunsho_comments_v2'), JSON.stringify(comments));
     }
   }, [comments, isLocalDataLoaded, isSupabaseMode]);
 
