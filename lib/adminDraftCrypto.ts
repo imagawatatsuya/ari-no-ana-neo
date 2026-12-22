@@ -1,0 +1,26 @@
+import * as openpgp from 'openpgp';
+import type { AuthorIndentMode } from '../types';
+
+export type DraftFields = {
+  title: string; description: string; authorMessage: string; author: string;
+  body: string; authorIndentMode: AuthorIndentMode;
+};
+export const emptyDraft = (): DraftFields => ({
+  title: '', description: '', authorMessage: '', author: '', body: '', authorIndentMode: 'none',
+});
+
+export async function sealDraft(value: unknown, password: string, context: string) {
+  if (!password || !globalThis.crypto?.subtle) throw new Error('暗号化を利用できません。');
+  return await openpgp.encrypt({
+    message: await openpgp.createMessage({ text: JSON.stringify({ context, value }) }),
+    passwords: [password], format: 'armored',
+  });
+}
+
+export async function unsealDraft<T>(ciphertext: string, password: string, context: string): Promise<T> {
+  const message = await openpgp.readMessage({ armoredMessage: ciphertext });
+  const { data } = await openpgp.decrypt({ message, passwords: [password], format: 'utf8' });
+  const result = JSON.parse(data) as { context: string; value: T };
+  if (result.context !== context) throw new Error('原稿の識別情報が一致しません。');
+  return result.value;
+}

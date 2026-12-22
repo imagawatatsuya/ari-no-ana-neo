@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+import { sealDraft, unsealDraft } from './lib/adminDraftCrypto.ts';
+
+test('draft encryption authenticates context and rejects incorrect passwords', async () => {
+  const secret = 'test-only-password-12345';
+  const cipher = await sealDraft({ body: 'PRIVATE-CANARY' }, secret, 'owner/id/body');
+  assert.ok(!cipher.includes('PRIVATE-CANARY'));
+  assert.deepEqual(await unsealDraft(cipher, secret, 'owner/id/body'), { body: 'PRIVATE-CANARY' });
+  await assert.rejects(unsealDraft(cipher, secret, 'other/id/body'));
+  await assert.rejects(unsealDraft(cipher, 'wrong-password', 'owner/id/body'));
+});
+
+test('private draft RPC isolates owners and publishes only checked revisions', async t => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`
+    create role anon; create role authenticated;
+    create schema auth;
+    create table auth.users(id uuid primary key);
+    create table auth.sessions(id uuid primary key, user_id uuid);
+    create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+    create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+    grant usage on schema auth, public to anon, authenticated;
+    grant execute on all functions in schema auth to anon, authenticated;
+  `);
+  const file = async path => readFile(new URL(path, import.meta.url), 'utf8');
+  await db.exec((await file('./supabase_schema_v2.sql')).replace('create extension if not exists pgcrypto;', ''));
+  await db.exec(await file('./supabase/migrations/20261022_public_access_hardening.sql'));
+  await db.exec(await file('./supabase/migrations/20261022_security_attestation.sql'));
+  await db.exec(await file('./supabase/migrations/20261121055457_ryuseigai_read_only.sql'));
+  await db.exec(await file('./supabase/migrations/20261222000000_admin_drafts.sql'));
+  const owner = '00000000-0000-0000-0000-000000000001';
+  const other = '00000000-0000-0000-0000-000000000002';
+  const sid = '00000000-0000-0000-0000-000000000003';
+  await db.exec(`insert into auth.users values ('${owner}'),('${other}');
+    insert into public.admin_users(user_id) values ('${owner}'),('${other}');
+    insert into auth.sessions values ('${sid}','${owner}');
+    set role authenticated;
+    select set_config('request.jwt.claim.sub','${owner}',false);
+    select set_config('request.jwt.claims',jsonb_build_object('session_id','${sid}',
+      'amr',jsonb_build_array(jsonb_build_object('method','password','timestamp',extract(epoch from now())::bigint)))::text,false);`);
+  const rpc = async sql => (await db.query('select public.admin_draft_action(' + sql + ') as value')).rows[0].value;
+  await rpc("'key_register',null,null,'012345678901234567890123'");
+  const d = await rpc("'create',null,null,'012345678901234567890123','012345678901234567890123'");
+  assert.equal((await rpc("'list'")).length, 1);
+  await assert.rejects(db.exec('select * from draft_internal.drafts'), /permission denied/);
+  await assert.rejects(rpc("'save','"+d.id+"',0,'012345678901234567890123','012345678901234567890123'"), /revision_conflict/);
+  const publication = JSON.stringify({ title: '公開テスト', body: '本文', author: '作者', authorIndentMode: 'none' });
+  const op = '00000000-0000-0000-0000-000000000005';
+  await db.exec(`select set_config('request.jwt.claims','{"session_id":"${sid}"}',false)`);
+  const publish = () => rpc(`'publish','${d.id}',1,null,null,'${op}',null,'${publication}'::jsonb`);
+  await assert.rejects(publish(), /reauth_required/);
+  await db.exec(`select set_config('request.jwt.claims',
+   jsonb_build_object('session_id','${sid}','amr',jsonb_build_array(jsonb_build_object(
+    'method','password','timestamp',extract(epoch from now())::bigint)))::text,false)`);
+  const published = await publish();
+  assert.ok(published.novelId);
+  assert.equal((await rpc(`'result',null,null,null,null,'${op}'`)).novelId, published.novelId);
+  await assert.rejects(publish(), /revision_conflict/);
+  assert.equal((await db.query('select public.security_health() as ok')).rows[0].ok, true);
+  const update = () => rpc(`'publish','${d.id}',2,null,null,'00000000-0000-0000-0000-000000000006',null,'${publication}'::jsonb`);
+  assert.equal((await update()).novelId, published.novelId);
+  await db.exec(`reset role; update public.novels set title='別の編集' where id='${published.novelId}'; set role authenticated;`);
+  await assert.rejects(rpc(`'publish','${d.id}',3,null,null,'00000000-0000-0000-0000-000000000007',null,'${publication}'::jsonb`), /publication_conflict/);
+  await db.exec('reset role; delete from auth.sessions; set role authenticated');
+  await assert.rejects(rpc("'list'"), /insufficient_privilege/);
+  await db.exec('reset role; alter table draft_internal.drafts disable row level security');
+  assert.equal((await db.query('select public.security_health() as ok')).rows[0].ok, false);
+  await db.exec(`alter table draft_internal.drafts enable row level security;
+    insert into auth.sessions values ('${sid}','${owner}'); set role authenticated;`);
+  await db.exec(`reset role; insert into auth.sessions values ('00000000-0000-0000-0000-000000000004','${other}');
+    set role authenticated; select set_config('request.jwt.claim.sub','${other}',false);
+    select set_config('request.jwt.claims','{"session_id":"00000000-0000-0000-0000-000000000004"}',false);`);
+  assert.deepEqual(await rpc("'list'"), []);
+  await assert.rejects(rpc("'get','"+d.id+"'"), /permission denied|insufficient_privilege/);
+  await db.exec('reset role; set role anon');
+  await assert.rejects(rpc("'list'"), /permission denied/);
+});
