@@ -22,6 +22,7 @@ import {
 } from './services/supabase/novelQueries';
 
 const loadAdminDashboard = () => import('./components/AdminDashboard');
+const AdminDrafts = lazy(() => import('./components/AdminDrafts').then(m => ({ default: m.AdminDrafts })));
 const loadPostForm = () => import('./components/PostForm');
 const loadNovelReader = () => import('./components/NovelReader');
 const loadRyuseigaiReader = () => import('./components/RyuseigaiReader');
@@ -80,7 +81,9 @@ const App: React.FC = () => {
   const [adminEmailInput, setAdminEmailInput] = useState('');
   const [adminPassInput, setAdminPassInput] = useState('');
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
+  const [showAdminDrafts, setShowAdminDrafts] = useState(false);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
+  useEffect(() => { setShowAdminDrafts(false); }, [authUserId, view]);
   const [readRefresh, setReadRefresh] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState('');
@@ -1092,6 +1095,10 @@ const App: React.FC = () => {
         )}
         {view === 'admin' && isAdminAuthenticated && (
           <Suspense fallback={<ViewFallback />}>
+            {isSupabaseMode && authUserId && <button type="button" className="classic-button"
+              onClick={() => setShowAdminDrafts(v => !v)}>{showAdminDrafts ? '作品の管理へ' : '自分の原稿'}</button>}
+            {showAdminDrafts && isSupabaseMode && authUserId ? <AdminDrafts key={authUserId} userId={authUserId}
+              onPublished={() => { clearNovelListCache(); clearNovelReadCache(); void fetchAllForAdmin(); }} /> : (
             <AdminDashboard
               novels={isSupabaseMode ? adminNovels : novels}
               comments={isSupabaseMode ? adminComments : comments}
@@ -1107,7 +1114,7 @@ const App: React.FC = () => {
                 setFootnoteMode(mode);
                 localStorage.setItem(FOOTNOTE_MODE_KEY, mode);
               }}
-            />
+            />)}
           </Suspense>
         )}
         {view === 'read' && activeNovel && !movedNovelId && (
