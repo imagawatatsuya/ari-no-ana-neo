@@ -1,6 +1,7 @@
 import type { ReaderIndentMode } from '../types';
+import { scopedStorageKey } from '../lib/storageKey';
 
-export const READER_PREFERENCES_STORAGE_KEY = 'bunsho_reader_preferences_v1';
+export const READER_PREFERENCES_STORAGE_KEY = scopedStorageKey('bunsho_reader_preferences_v1');
 
 const DEFAULT_READER_INDENT_MODE: ReaderIndentMode = 'author';
 

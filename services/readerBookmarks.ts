@@ -1,4 +1,6 @@
-export const READER_BOOKMARKS_STORAGE_KEY = 'bunsho_reader_bookmarks_v1';
+import { scopedStorageKey } from '../lib/storageKey';
+
+export const READER_BOOKMARKS_STORAGE_KEY = scopedStorageKey('bunsho_reader_bookmarks_v1');
 
 export interface ReaderBookmark {
   novelId: string;

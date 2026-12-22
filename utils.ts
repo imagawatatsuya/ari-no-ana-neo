@@ -1,4 +1,6 @@
 
+import { scopedStorageKey } from './lib/storageKey';
+
 // Simulating Perl's localtime formatting
 export const formatDate = (isoDate: string): string => {
   const d = new Date(isoDate);
@@ -16,8 +18,8 @@ export const formatDate = (isoDate: string): string => {
 };
 
 export const POST_COOLDOWN_MS = 60 * 1000;
-export const LAST_POST_KEY = 'bunsho_last_post_at';
-export const LAST_COMMENT_KEY = 'bunsho_last_comment_at';
+export const LAST_POST_KEY = scopedStorageKey('bunsho_last_post_at');
+export const LAST_COMMENT_KEY = scopedStorageKey('bunsho_last_comment_at');
 
 export const getCooldownRemainSec = (storageKey: string, cooldownMs = POST_COOLDOWN_MS): number => {
   const last = Number(sessionStorage.getItem(storageKey) || 0);

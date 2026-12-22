@@ -1,6 +1,7 @@
 import { AuthorIndentMode, normalizeAuthorIndentMode } from '../types';
+import { scopedStorageKey } from './storageKey';
 
-const DRAFT_KEY = 'ari_post_draft_v1';
+const DRAFT_KEY = scopedStorageKey('ari_post_draft_v1');
 
 export type PostDraft = {
   title: string;
