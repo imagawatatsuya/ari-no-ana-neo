@@ -354,16 +354,17 @@ function MarginRail({ notes, onVisibility }: {
     };
   }, [notes, onVisibility]);
   return <div className="margin-rail" ref={rail}>
-    {notes.map(note => <aside key={note.index} role="note" tabIndex={-1} aria-label={`傍注 ${note.index}`}>
+    {notes.map(note => <aside key={note.index} data-margin-index={note.index} role="note" tabIndex={-1} aria-label={`傍注 ${note.index}`}>
       <b>※{note.index}</b> {renderTextWithLinks(note.text)}
     </aside>)}
   </div>;
 }
 
-function MarginLayer({ current, dismiss, close }: {
+function MarginLayer({ current, dismiss, close, switching }: {
   current: OpenNote;
   dismiss: () => void;
   close: React.MutableRefObject<() => void>;
+  switching: React.MutableRefObject<{ anchor: HTMLElement; top: number } | null>;
 }) {
   const panel = useRef<HTMLElement>(null);
   const { anchor, note, slot } = current;
@@ -372,6 +373,11 @@ function MarginLayer({ current, dismiss, close }: {
     element.style.removeProperty('display');
     const area = readingArea(anchor);
     const page = area === document.scrollingElement;
+    const pending = switching.current;
+    if (pending?.anchor === anchor) {
+      area.scrollTop += anchor.getBoundingClientRect().top - pending.top;
+      switching.current = null;
+    }
     const viewport = window.visualViewport;
     const original = area.scrollTop;
     const source = anchor.parentElement!;
@@ -477,7 +483,7 @@ function MarginLayer({ current, dismiss, close }: {
       document.removeEventListener('keydown', keydown);
       anchor.style.removeProperty('margin-bottom');
       element.style.display = 'none';
-      if (anchor.isConnected && anchor.getClientRects().length) {
+      if (!switching.current && anchor.isConnected && anchor.getClientRects().length) {
         const delta = anchor.getBoundingClientRect().top - (page ? 0 : area.getBoundingClientRect().top) - relativeTop;
         area.scrollTo({ top: resized ? area.scrollTop + delta : original, behavior: 'instant' });
         // Restore focus after React removes the portal and finishes its own focus handling.
@@ -487,11 +493,11 @@ function MarginLayer({ current, dismiss, close }: {
         });
       }
     };
-  }, [anchor, dismiss, close, slot]);
+  }, [anchor, dismiss, close, slot, switching]);
 
   const start = useRef<{ x: number; y: number; scroll: number } | null>(null);
   return createPortal(
-    <aside role="note" tabIndex={-1} className="margin-layer" ref={panel} aria-label={`傍注 ${note.index}`}
+    <aside role="note" tabIndex={-1} className="margin-layer" data-margin-index={note.index} ref={panel} aria-label={`傍注 ${note.index}`}
       onPointerDown={event => {
         start.current = { x: event.clientX, y: event.clientY, scroll: event.currentTarget.scrollTop };
       }}
@@ -581,6 +587,56 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   const [wide, setWide] = useState(false);
   const [open, setOpen] = useState<OpenNote | null>(null);
   const closeNote = useRef<() => void>(() => {});
+  const switching = useRef<{ anchor: HTMLElement; top: number } | null>(null);
+  React.useEffect(() => {
+    const container = root.current!;
+    let hovered: string | null = null;
+    let focused: string | null = null;
+    const indexOf = (target: EventTarget | null) => {
+      if (!(target instanceof Element) || !container.contains(target)) return null;
+      return target.closest<HTMLElement>('[data-margin-index]')?.dataset.marginIndex ?? null;
+    };
+    const update = () => {
+      container.querySelectorAll('.margin-related').forEach(el => el.classList.remove('margin-related'));
+      for (const index of new Set([hovered, focused])) {
+        if (index) container.querySelectorAll(`[data-margin-index="${index}"]`).forEach(el => el.classList.add('margin-related'));
+      }
+    };
+    const over = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse') return;
+      const next = indexOf(event.target);
+      if (hovered === next) return;
+      hovered = next;
+      update();
+    };
+    const out = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse') return;
+      const next = indexOf(event.relatedTarget);
+      if (hovered === next) return;
+      hovered = next;
+      update();
+    };
+    const focusIn = (event: FocusEvent) => {
+      focused = event.target instanceof Element && event.target.matches(':focus-visible') ? indexOf(event.target) : null;
+      update();
+    };
+    const focusOut = (event: FocusEvent) => {
+      focused = event.relatedTarget instanceof Element && event.relatedTarget.matches(':focus-visible')
+        ? indexOf(event.relatedTarget) : null;
+      update();
+    };
+    container.addEventListener('pointerover', over);
+    container.addEventListener('pointerout', out);
+    container.addEventListener('focusin', focusIn);
+    container.addEventListener('focusout', focusOut);
+    return () => {
+      container.removeEventListener('pointerover', over);
+      container.removeEventListener('pointerout', out);
+      container.removeEventListener('focusin', focusIn);
+      container.removeEventListener('focusout', focusOut);
+      container.querySelectorAll('.margin-related').forEach(el => el.classList.remove('margin-related'));
+    };
+  }, []);
   const dismiss = useCallback(() => setOpen(null), []);
   React.useLayoutEffect(dismiss, [content, segmentBody, indentMode, authorIndentMode, dismiss]);
 
@@ -610,7 +666,11 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
         const note = margins[marginIndex];
         if (note && key === note.id) {
           marginIndex++;
-          nodes.push(<span className="margin-source" key={nodes.length}>
+          nodes.push(<span className="margin-source" key={nodes.length} data-margin-index={note.index}
+            onClick={event => {
+              if (!(event.target as Element).closest('.note-term') || !window.getSelection()?.isCollapsed) return;
+              event.currentTarget.querySelector('button')?.click();
+            }}>
             {label}
             <button type="button" className="margin-anchor" aria-label={'傍注 ' + note.index}
               aria-expanded={wide ? undefined : open?.note === note}
@@ -623,8 +683,9 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
                   highlight(target);
                 } else if (open?.anchor === anchor) {
                   closeNote.current();
-                } else if (!open) {
+                } else {
                   const slot = anchor.closest('p')!.nextElementSibling as HTMLElement;
+                  if (open) switching.current = { anchor, top: anchor.getBoundingClientRect().top };
                   setOpen({ note, anchor, slot });
                 }
               }}>※{note.index}</button>
@@ -731,7 +792,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
       </div>
 
       {margins.length > 0 && <MarginRail notes={margins} onVisibility={setWide} />}
-      {open && <MarginLayer current={open} dismiss={dismiss} close={closeNote} />}
+      {open && <MarginLayer key={open.note.index} current={open} dismiss={dismiss} close={closeNote} switching={switching} />}
 
       {/* ツールチップ表示 */}
       {activeTooltip && footnoteMode === 'tooltip' && createPortal(
