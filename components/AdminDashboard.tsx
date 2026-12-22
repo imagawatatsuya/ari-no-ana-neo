@@ -57,6 +57,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
   const search = useRef<HTMLInputElement>(null);
   const titleInput = useRef<HTMLInputElement>(null);
+  const editActions = useRef<HTMLDivElement>(null);
+  const [actionsFloating, setActionsFloating] = useState(false);
   const selectAll = useRef<HTMLInputElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<string | null>(null);
@@ -138,6 +140,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (rowBounds && (rowBounds.top < topInset || inputBounds.bottom > window.innerHeight - 12)) {
       row?.scrollIntoView({ block: 'start', behavior: 'instant' });
     }
+  }, [editingId]);
+  useLayoutEffect(() => {
+    if (!editingId) { setActionsFloating(false); return; }
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const anchor = editActions.current;
+      const box = anchor?.closest('.admin-edit-box');
+      if (!anchor || !box) return;
+      const bounds = box.getBoundingClientRect();
+      const anchorBounds = anchor.getBoundingClientRect();
+      const selection = selectAll.current?.closest('.admin-selection')?.getBoundingClientRect();
+      const topInset = selection && selection.top <= 0 ? selection.bottom : 0;
+      setActionsFloating(anchorBounds.top < topInset && bounds.bottom > topInset && bounds.top < window.innerHeight);
+    };
+    const schedule = () => { if (!frame) frame = window.requestAnimationFrame(measure); };
+    measure();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
   }, [editingId]);
   useLayoutEffect(() => {
     if (menuId) {
@@ -278,9 +304,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const editForm = editingId && <div className="admin-edit-box">
     <h2>投稿を編集</h2>
     <fieldset className="admin-edit-fields" disabled={busy} aria-label="投稿の編集">
-      <div className="admin-edit-buttons">
-        <button type="button" className="admin-primary" disabled={busy} onClick={save}>{busy ? '保存中...' : '保存'}</button>
-        <button type="button" disabled={busy} onClick={cancelEdit}>キャンセル</button>
+      <div ref={editActions} className={'admin-edit-actions' + (actionsFloating ? ' is-floating' : '')}>
+        <div className="admin-edit-buttons">
+          <button type="button" className="admin-primary" disabled={busy} onClick={save}>{busy ? '保存中...' : '保存'}</button>
+          <button type="button" disabled={busy} onClick={cancelEdit}>キャンセル</button>
+        </div>
       </div>
       <label>タイトル<input ref={titleInput} type="text" value={fields.title} onChange={e => setFields({ ...fields, title: e.target.value })} /></label>
       <label>副題<input type="text" maxLength={MAX_DESCRIPTION} value={fields.description || ''} onChange={e => setFields({ ...fields, description: e.target.value })} /></label>
