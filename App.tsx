@@ -952,14 +952,15 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className={`site-shell${view === 'ryuseigai' || view === 'ryuseigai-read' ? ' site-shell-ryuseigai' : ''}`}>
+    <div className={`site-shell${view === 'admin' ? ' admin-workspace' : ''}${view === 'ryuseigai' || view === 'ryuseigai-read' ? ' site-shell-ryuseigai' : ''}`}>
       <a href="#main-content" className="skip-link">本文へスキップ</a>
       <div className="site-panel">
         {/* 作品ページ（read/post）と流星垓には通常ヘッダを表示しない */}
-        {view !== 'read' && view !== 'post' && view !== 'ryuseigai' && view !== 'ryuseigai-read' && (<>
+        {view === 'admin' && <header className="admin-topbar"><strong><a href={BASE_PATH + '/'} onClick={e => { e.preventDefault(); navigate('/'); }}>アリの穴NEO</a> <span>管理</span></strong><a href={BASE_PATH + '/'} onClick={e => { e.preventDefault(); navigate('/'); }}>サイトを見る</a>{isAdminAuthenticated && <button onClick={handleAdminLogout}>ログアウト</button>}</header>}
+        {view !== 'admin' && view !== 'read' && view !== 'post' && view !== 'ryuseigai' && view !== 'ryuseigai-read' && (<>
         {/* 上部ナビ (右寄せ: オリジナルCGI準拠) */}
         <div className="top-nav">
-          <a href={BASE_PATH + '/post'} onClick={(e) => { e.preventDefault(); navigate('/post'); }}>&gt;&gt;新規投稿</a> ｜ <a href={BASE_PATH + '/admin'} onClick={(e) => { e.preventDefault(); navigate('/admin'); }}>&gt;&gt;管理者用</a> ｜ <button type="button" className="help-link-btn" onClick={() => setShowHelp(true)}>&gt;&gt;設定 / ヘルプ</button>{isAdminAuthenticated && <> ｜ <button type="button" className="help-link-btn" onClick={handleAdminLogout}>&gt;&gt;ログアウト</button></>}
+          <a href={BASE_PATH + '/post'} onClick={(e) => { e.preventDefault(); navigate('/post'); }}>&gt;&gt;新規投稿</a> ｜ <a href={BASE_PATH + '/admin'} onClick={(e) => { e.preventDefault(); navigate('/admin'); }}>&gt;&gt;管理者用</a> ｜ <button type="button" className="help-link-btn" onClick={() => setShowHelp(true)}>&gt;&gt;設定 / ヘルプ</button>{isAdminAuthenticated && <> ｜ <button type="button" className="help-link-btn" aria-label="ログアウト" onClick={handleAdminLogout}>&gt;&gt;ログアウト</button></>}
         </div>
 
         {/* タイトル領域 (中央) */}
@@ -969,22 +970,6 @@ const App: React.FC = () => {
         </h1>
         <div className="site-subtitle">匿名投稿・添削できる修行場所。煽り・罵倒は覚悟の上で</div>
 
-        {/* ステータス行（管理画面のみ。一覧は list-toolbar 内） */}
-        {view === 'admin' && (
-          <div className="stats-row">
-            <span>
-              {isSupabaseMode
-                ? `全 ${totalNovelCount} 作品`
-                : visibleNovels.length === novels.length
-                  ? `全 ${novels.length} 作品`
-                  : `全 ${novels.length} 作品中 ${visibleNovels.length} 表示`}
-              {totalPages > 1 && ` [ ${clampedPage}/${totalPages} ページ ]`}
-            </span>
-            <span>
-              モード: {isSupabaseMode ? 'オンライン' : 'オフライン'} / 管理人: アリOB
-            </span>
-          </div>
-        )}
         </>)}
 
         {errorMsg && <div className="error-box" role="alert">{errorMsg}</div>}
@@ -1095,8 +1080,11 @@ const App: React.FC = () => {
         )}
         {view === 'admin' && isAdminAuthenticated && (
           <Suspense fallback={<ViewFallback />}>
-            {isSupabaseMode && authUserId && <button type="button" className="classic-button"
-              onClick={() => setShowAdminDrafts(v => !v)}>{showAdminDrafts ? '作品の管理へ' : '自分の原稿'}</button>}
+            <div className="admin-layout"><aside className="admin-sidebar">
+            <button className="admin-primary" type="button" disabled={!isSupabaseMode || !authUserId} onClick={() => setShowAdminDrafts(true)}>＋ 自分の原稿</button>
+            <button type="button" className="classic-button"
+              onClick={() => setShowAdminDrafts(false)} aria-current={!showAdminDrafts ? 'page' : undefined}>作品管理</button>
+            </aside><div className="admin-content">
             {showAdminDrafts && isSupabaseMode && authUserId ? <AdminDrafts key={authUserId} userId={authUserId}
               onPublished={() => { clearNovelListCache(); clearNovelReadCache(); void fetchAllForAdmin(); }} /> : (
             <AdminDashboard
@@ -1115,6 +1103,7 @@ const App: React.FC = () => {
                 localStorage.setItem(FOOTNOTE_MODE_KEY, mode);
               }}
             />)}
+            </div></div>
           </Suspense>
         )}
         {view === 'read' && activeNovel && !movedNovelId && (

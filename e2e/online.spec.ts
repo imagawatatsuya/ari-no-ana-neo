@@ -33,7 +33,7 @@ test('online admin checks membership and clears hidden reads after logout', asyn
   await page.locator('input[type="email"]').fill('admin@example.test');
   await page.locator('input[type="password"]').fill('test-password');
   await page.getByRole('button', { name: 'ログイン', exact: true }).click();
-  await expect(page.getByRole('button', { name: '>>ログアウト', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'ログアウト', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'アリの穴NEO', exact: true }).click();
   // Change route without reloading the application, so the cache stays in scope.
   await page.evaluate(() => { history.pushState({}, '', '/read/hidden-1'); window.dispatchEvent(new PopStateEvent('popstate')); });
@@ -41,7 +41,7 @@ test('online admin checks membership and clears hidden reads after logout', asyn
   await expect(page.locator('link[rel="canonical"], #seo-jsonld')).toHaveCount(0);
   const otherTab = await page.context().newPage();
   await otherTab.goto('/');
-  await otherTab.getByRole('button', { name: '>>ログアウト', exact: true }).click();
+  await otherTab.getByRole('button', { name: 'ログアウト', exact: true }).click();
   await expect(page.locator('.article-title')).toHaveCount(0);
   await page.evaluate(() => { history.pushState({}, '', '/read/hidden-1'); window.dispatchEvent(new PopStateEvent('popstate')); });
   await expect(page.getByText('投稿が見つからないか、非表示に設定されています。', { exact: false })).toBeVisible();
