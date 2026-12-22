@@ -165,6 +165,7 @@ export function AdminDrafts({ userId, onPublished }: Props) {
     setDirty(false); setPreview(false); setConfirm(false); setHistory(null); setMessage('');
   });
   const apply = (r: Revision) => {
+    if (r.text.length > 100000) { setHint('本文は100000文字以内にしてください。'); return; }
     const scroll = area.current?.scrollTop ?? 0;
     change({ body: r.text });
     setHint(r.hint ?? '');

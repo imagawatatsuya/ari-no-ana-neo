@@ -49,6 +49,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const area = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<EditorHandle>(null);
   const apply = (revision: Revision) => {
+    if (revision.text.length > 100000) { setHint('本文は100000文字以内にしてください。'); return; }
     const scroll = area.current?.scrollTop ?? 0;
     setFields(current => ({ ...current, body: revision.text }));
     setHint(revision.hint ?? '');
@@ -282,7 +283,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <label>作者からのメッセージ<textarea maxLength={MAX_AUTHOR_MESSAGE} value={fields.authorMessage || ''} onChange={e => setFields({ ...fields, authorMessage: e.target.value })} /></label>
       <label>名前<input type="text" value={fields.author} onChange={e => setFields({ ...fields, author: e.target.value })} /></label>
       <button type="button" onClick={() => setPreview(!preview)}>{preview ? '入力に戻る' : 'プレビュー'}</button>
-      {preview ? <FootnoteRenderer content={fields.body} preview indentMode="author" formatBody={formatReaderBody}
+      {preview ? <FootnoteRenderer content={fields.body} preview indentMode="author" authorIndentMode={novels.find(n => n.id === editingId)?.authorIndentMode} formatBody={formatReaderBody}
         footnoteMode={footnoteMode} onEditNote={target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />
         : <AnnotationTools area={area} apply={apply} hint={hint} setHint={setHint}>
           <ManuscriptEditor ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
