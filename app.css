@@ -752,6 +752,19 @@ a:hover {
   position: relative;
 }
 
+.post-form-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: var(--table-bg);
+  padding-bottom: 4px;
+}
+.post-form-toolbar .post-form-tabs { flex: 1; }
+
 .post-form-header {
   margin-bottom: 6px;
 }

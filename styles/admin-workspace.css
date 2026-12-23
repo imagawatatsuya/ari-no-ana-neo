@@ -87,6 +87,9 @@
 .admin-drafts li { padding: 8px; border-bottom: 1px solid var(--a-line); overflow-wrap: anywhere; }
 .admin-drafts button { margin: 3px; }
 .draft-workspace { display: grid; grid-template-columns: minmax(180px, 250px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.draft-editor { min-width: 0; }
+.draft-edit-actions { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px 0; background: var(--a-surface); border-bottom: 1px solid var(--a-line); }
+.draft-edit-actions span { font-size: 0.85em; }
 .draft-list { border-right: 1px solid var(--a-line); padding-right: 12px; }
 .draft-list ul { list-style: none; padding: 0; }
 .draft-list li { margin-bottom: 8px; }

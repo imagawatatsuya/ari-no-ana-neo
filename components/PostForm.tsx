@@ -210,6 +210,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
         </div>
       )}
 
+      <div className="post-form-toolbar">
       <div className="post-form-tabs" role="tablist" aria-label="投稿モード">
         <button
           type="button"
@@ -235,6 +236,9 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
         >
           プレビュー
         </button>
+      </div>
+      {mode === 'preview' && <button type="button" className="classic-button post-form-action-primary"
+        onClick={handleSubmitClick} disabled={isSubmitting}>{isSubmitting ? '送信中...' : '投稿する'}</button>}
       </div>
 
       <div
@@ -437,22 +441,10 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
           <button type="button" className="classic-button post-form-action-primary" onClick={switchToPreview}>
             プレビュー
           </button>
-        ) : (
-          <>
-            <button
-              type="button"
-              className="classic-button post-form-action-primary"
-              onClick={handleSubmitClick}
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? '送信中...' : '投稿する'}
-            </button>
-            <PreviewReturnButton disabled={isSubmitting} onReturn={() => returnToEdit()} />
-          </>
-        )}
-        <button type="button" className="classic-button" disabled={isSubmitting} onClick={handleClear}>
+        ) : null}
+        {mode === 'input' && <button type="button" className="classic-button" disabled={isSubmitting} onClick={handleClear}>
           クリア
-        </button>
+        </button>}
       </div>
     </div>
   );
