@@ -315,9 +315,7 @@ export function noteFields(source: string) {
 }
 
 // Match the reader's note removal and indentation when restoring old bookmarks.
-export function readerBodyContent(content: string, formatBody: BodyFormatter, indentMode: ReaderIndentMode, authorIndentMode?: AuthorIndentMode) {
-  const source = content.replace(/\r\n?/gu, '\n');
-  const body = source.slice(0, noteFields(source)[0]?.start ?? source.length);
+function formatReaderContent(body: string, formatBody: BodyFormatter, indentMode: ReaderIndentMode, authorIndentMode?: AuthorIndentMode) {
   const header = formatHeaderLength(body);
   if (!header) return formatBody(body, indentMode, authorIndentMode);
   const headings = formatSpans(body).filter(s => s.kind.includes('見出し'));
@@ -328,6 +326,10 @@ export function readerBodyContent(content: string, formatBody: BodyFormatter, in
     return line.includes('［＃') || headings.some(s => start >= s.start && start < s.end)
       ? line : formatBody(line, indentMode, authorIndentMode);
   }).join('\n');
+}
+
+export function readerBodyContent(content: string, formatBody: BodyFormatter, indentMode: ReaderIndentMode, authorIndentMode?: AuthorIndentMode) {
+  return formatReaderContent(parseNotes(content).body, formatBody, indentMode, authorIndentMode);
 }
 
 // Offsets refer to the exact textarea value, before reader formatting.
@@ -922,7 +924,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     }
   } : undefined;
   const mainContent = useMemo(() =>
-    readerBodyContent(body, formatBody, indentMode, authorIndentMode),
+    formatReaderContent(body, formatBody, indentMode, authorIndentMode),
   [body, indentMode, authorIndentMode, formatBody]);
   const bodyNodes = useMemo(() => {
     const footnoteById = new Map(footnotes.map(note => [note.id, note]));
