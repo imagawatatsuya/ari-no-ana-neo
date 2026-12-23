@@ -14,7 +14,7 @@ for (const width of [900, 390, 320]) {
     const margin = page.getByRole('button', { name: '傍注 1、延べ人数' });
     await margin.click();
     await expect(page.locator('.margin-layer .note-caption')).toContainText('延べ人数');
-    await page.getByRole('button', { name: '本文に戻って傍注を閉じる' }).click();
+    await page.getByRole('button', { name: '閉じる', exact: true }).click();
     await expect(page.locator('.margin-layer')).toHaveCount(0);
   });
 }

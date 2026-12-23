@@ -698,7 +698,7 @@ function MarginLayer({ current, dismiss, close, switching, onEdit, formatted }: 
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (clickTimer.current) clearTimeout(clickTimer.current); }, []);
   return createPortal(
-    <aside role="note" tabIndex={-1} className="margin-layer" data-margin-index={note.index} ref={panel} aria-label={`傍注 ${note.index} ${note.label}`}
+    <aside role="note" tabIndex={-1} className="margin-layer" data-margin-index={note.index} ref={panel} aria-label={`傍注 ${note.index}`}
       onPointerDown={event => {
         start.current = { x: event.clientX, y: event.clientY, scroll: event.currentTarget.scrollTop };
       }}
@@ -714,7 +714,7 @@ function MarginLayer({ current, dismiss, close, switching, onEdit, formatted }: 
         if (down && down.scroll === event.currentTarget.scrollTop &&
             Math.hypot(event.clientX - down.x, event.clientY - down.y) < 8) close.current();
       }}>
-      <button className="margin-close" type="button" aria-label="本文に戻って傍注を閉じる" onClick={() => close.current()}>↩ 本文に戻る</button>
+      <button className="margin-close" type="button" aria-label="閉じる" title="本文に戻る" onClick={() => close.current()}>✕</button>
       <b className="note-caption" onDoubleClick={onEdit ? () => {
         if (clickTimer.current) clearTimeout(clickTimer.current);
         onEdit(note.id, undefined, 0, 0, note.index);
@@ -824,7 +824,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     e.preventDefault();
     clearHover();
     footnoteOrigins.current.set(footnoteIndex, e.currentTarget.parentElement!);
-    if (footnoteMode === 'tooltip' || matchMedia('(pointer: coarse)').matches) {
+    if (footnoteMode === 'tooltip') {
       highlightSource(e.currentTarget.parentElement!);
       setActiveTooltip({
         index: footnoteIndex,
