@@ -1048,9 +1048,26 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
                 {margins.length > 0 && <div className="margin-slot" />}</Fragment>;
             });
           };
-          for (const span of blocks) {
+          for (let index = 0; index < blocks.length; index++) {
+            const span = blocks[index];
             result.push(...paragraphs(source.slice(cursor, span.start), cursor));
             const inner = source.slice(span.bodyStart, span.bodyEnd).replace(/^\n|\n$/g, '');
+            const next = blocks[index + 1];
+            // Only an immediately following source belongs to the quotation.
+            if (span.kind === 'ari:引用' && next?.kind === 'ari:出典' &&
+                /^\r?\n?$/u.test(source.slice(span.end, next.start))) {
+              const attribution = source.slice(next.bodyStart, next.bodyEnd).replace(/^\n|\n$/g, '');
+              result.push(<Fragment key={span.start}>
+                <figure className="manuscript-quotation">
+                  <blockquote className="manuscript-引用">{paragraphs(inner, span.bodyStart)}</blockquote>
+                  <figcaption className="manuscript-出典">{paragraphs(attribution, next.bodyStart)}</figcaption>
+                </figure>
+                {margins.length > 0 && <div className="margin-slot" />}
+              </Fragment>);
+              cursor = next.end;
+              index++;
+              continue;
+            }
             const tag = span.kind === '大見出し' ? 'h1' : span.kind === '中見出し' ? 'h2' : span.kind === '小見出し' ? 'h3' : null;
             if (tag) result.push(<Fragment key={span.start}>{React.createElement(tag, { className: 'manuscript-heading' }, renderFormatted(inner))}
               {margins.length > 0 && <div className="margin-slot" />}</Fragment>);

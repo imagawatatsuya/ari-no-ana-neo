@@ -352,6 +352,33 @@ main:has(.overflow-y-auto .has-margins) {
 .manuscript-引用 { border-inline-start: 2px solid var(--footnote-border, #999); }
 .manuscript-作中資料 { border: 1px solid var(--footnote-border, #999); padding-block: .7em; }
 .manuscript-出典 { text-align: end; font-size: .9em; }
+.manuscript-quotation {
+  margin: 1.25em 0;
+  border-inline-start: 2px solid var(--footnote-border, #999);
+  padding-inline-start: 1.25em;
+}
+.manuscript-quotation > .manuscript-引用 {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.manuscript-quotation > .manuscript-出典 {
+  margin: .35em 0 0;
+  padding: 0;
+  font-size: .88em;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.manuscript-quotation > .manuscript-出典::before {
+  content: "── ";
+}
+.manuscript-quotation > .manuscript-出典 p {
+  margin-bottom: 0;
+}
+@media (max-width: 640px) {
+  .manuscript-quotation { padding-inline-start: .8em; }
+  .manuscript-quotation > .manuscript-出典 { text-align: start; }
+}
 .manuscript-傍点, .manuscript-丸傍点, .manuscript-白丸傍点 {
   text-emphasis-position: over right;
 }
