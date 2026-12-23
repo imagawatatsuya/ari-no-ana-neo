@@ -4,7 +4,7 @@ import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationToo
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { AuthorIndentMode, Novel, SubmitResult } from '../types';
 import { formatManuscriptPages, formatDate, countBodyCharacters, resolveAuthorName, getCooldownRemainSec, markCooldown, cooldownErrorText, LAST_POST_KEY } from '../utils';
-import { FootnoteRenderer, FootnoteMode } from './FootnoteRenderer';
+import { FootnoteRenderer, FootnoteMode, annotationSummary, formatHeaderLength } from './FootnoteRenderer';
 import { AuthorIndentModeControl } from './AuthorIndentModeControl';
 import { formatReaderBody } from '../services/jisageAdapter';
 import { BASE_PATH, navigate } from '../router';
@@ -85,9 +85,10 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
   }, [title, description, authorMessage, name, body, authorIndentMode, isDraftLoaded]);
 
   const authorName = resolveAuthorName(name);
-  const livePageCount = formatManuscriptPages(body);
+  const countedBody = formatHeaderLength(body) ? annotationSummary(body) : body;
+  const livePageCount = formatManuscriptPages(countedBody);
   const previewDate = formatDate(new Date().toISOString());
-  const previewPageCount = formatManuscriptPages(body);
+  const previewPageCount = livePageCount;
 
   const validate = (): boolean => {
     const next: { title?: string; body?: string } = {};
@@ -351,7 +352,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
                     <div id="post-error-body" className="form-field-error">{fieldErrors.body}</div>
                   )}
                   <div id="post-count-body" className="post-form-stats">
-                    <span>文字数: {countBodyCharacters(body).toLocaleString()}（空白・改行除く）</span>
+                    <span>文字数: {countBodyCharacters(countedBody).toLocaleString()}（空白・改行除く）</span>
                     <span>入力: {body.length.toLocaleString()} / {MAX_BODY.toLocaleString()}</span>
                     {livePageCount && <span>原稿用紙: {livePageCount}</span>}
                   </div>

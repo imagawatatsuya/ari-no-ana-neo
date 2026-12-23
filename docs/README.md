@@ -6,6 +6,9 @@
 
 ## 開発を始める
 
+- [原稿の組版](MANUSCRIPT_FORMAT.md)
+  新しい書式と既存原稿の互換性。
+
 - [DEVELOPMENT.md](DEVELOPMENT.md)  
   ローカル環境、Supabase初期設定、テスト、ルーティング、デプロイ概要。
 
