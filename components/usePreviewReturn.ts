@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
+export const previewPointer = { x: 0, y: 0, valid: false };
+
 export function focusPreviewPosition(box: HTMLTextAreaElement, start: number, end: number, scroll = -1) {
   box.focus({ preventScroll: true });
   box.setSelectionRange(start, end);
@@ -40,18 +42,27 @@ export function focusPreviewPosition(box: HTMLTextAreaElement, start: number, en
 }
 
 export function usePreviewReturn(area: React.RefObject<HTMLTextAreaElement | null>, preview: boolean, openPreview?: () => void) {
+  useLayoutEffect(() => {
+    const track = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse') Object.assign(previewPointer, { x: e.clientX, y: e.clientY, valid: true });
+    };
+    window.addEventListener('pointerdown', track, true);
+    return () => window.removeEventListener('pointerdown', track, true);
+  }, []);
   const saved = useRef<{ start: number; end: number; scroll: number } | null>(null);
-  const [previewPosition, setPreviewPosition] = useState<{ offset: number } | null>(null);
+  const [previewPosition, setPreviewPosition] = useState<{ offset: number; marginIndex?: number } | null>(null);
+  const marginIndex = useRef<number | undefined>();
   const lastEdit = useRef(false);
   const pending = useRef(false);
   const capture = () => {
     const box = area.current;
     if (box) {
       saved.current = { start: box.selectionStart, end: box.selectionEnd, scroll: box.scrollTop };
-      setPreviewPosition(lastEdit.current ? { offset: box.selectionStart } : null);
+      setPreviewPosition(lastEdit.current ? { offset: box.selectionStart, marginIndex: marginIndex.current } : null);
     }
   };
-  const returnAt = (position?: number) => {
+  const returnAt = (position?: number, index?: number) => {
+    marginIndex.current = index;
     if (position !== undefined) saved.current = { start: position, end: position, scroll: -1 };
     lastEdit.current = true;
     pending.current = true;

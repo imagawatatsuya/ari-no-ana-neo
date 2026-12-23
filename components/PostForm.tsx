@@ -10,6 +10,7 @@ import { formatReaderBody } from '../services/jisageAdapter';
 import { BASE_PATH, navigate } from '../router';
 import { clearPostDraft, readPostDraft, writePostDraft } from '../lib/draftStorage';
 import { usePreviewReturn } from './usePreviewReturn';
+import { NearbyPreview } from './NearbyPreview';
 import { PreviewReturnButton } from './PreviewReturnButton';
 
 interface PostFormProps {
@@ -44,7 +45,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
   const area = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<EditorHandle>(null);
   const previewReturn = usePreviewReturn(area, mode === 'preview', () => { if (validate()) switchToPreview(); });
-  const returnToEdit = (position?: number) => { previewReturn.returnAt(position); setMode('input'); };
+  const returnToEdit = (position?: number, index?: number) => { previewReturn.returnAt(position, index); setMode('input'); };
   const [hint, setHint] = useState('');
   const applyRevision = (change: Revision) => {
     const scroll = area.current?.scrollTop ?? 0;
@@ -434,6 +435,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
         </div>
       </div>
 
+      {mode === 'input' && <NearbyPreview area={area} disabled={isSubmitting} onPreview={switchToPreview} />}
       {mode === 'preview' && <PreviewReturnButton footer disabled={isSubmitting} onReturn={() => returnToEdit()} />}
 
       <div className="post-form-actions">

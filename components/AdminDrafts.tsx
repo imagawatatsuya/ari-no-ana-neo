@@ -7,6 +7,7 @@ import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { AuthorIndentModeControl } from './AuthorIndentModeControl';
 import { formatReaderBody } from '../services/jisageAdapter';
 import { usePreviewReturn } from './usePreviewReturn';
+import { NearbyPreview } from './NearbyPreview';
 import { PreviewReturnButton } from './PreviewReturnButton';
 
 type Entry = { id: string; revision: number; label: string; updatedAt: string; trashedAt: string | null; publishedId: string | null };
@@ -33,9 +34,9 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const [loginPassword, setLoginPassword] = useState('');
   const area = useRef<HTMLTextAreaElement>(null);
   const previewReturn = usePreviewReturn(area, preview, () => { setPreview(true); setConfirm(false); });
-  const returnToEdit = (position?: number) => {
+  const returnToEdit = (position?: number, index?: number) => {
     if (uncertain || busy) return;
-    previewReturn.returnAt(position); setPreview(false); setConfirm(false);
+    previewReturn.returnAt(position, index); setPreview(false); setConfirm(false);
   };
   const editor = useRef<EditorHandle>(null);
   const generation = useRef(0);
@@ -307,6 +308,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       {preview && <FootnoteRenderer content={fields.body} preview indentMode="author" authorIndentMode={fields.authorIndentMode}
         previewPosition={previewReturn.previewPosition} onPreviewEdit={uncertain || busy ? undefined : returnToEdit}
         formatBody={formatReaderBody} onEditNote={target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />}
+      {!preview && <NearbyPreview area={area} disabled={busy || uncertain} onPreview={() => { previewReturn.capture(); setPreview(true); setConfirm(false); }} />}
       {preview && !uncertain && <PreviewReturnButton footer disabled={busy} onReturn={() => returnToEdit()} />}
       {current && <button onClick={() => void run(async valid => {
         if (!window.confirm('現在の編集内容を別の下書きとして保存しますか？')) return;
