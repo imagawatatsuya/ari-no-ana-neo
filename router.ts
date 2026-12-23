@@ -101,7 +101,8 @@ export const BASE_PATH =
 /** ルート遷移（pushState + popstate イベント発火） */
 export const navigate = (route: string, { replace = false } = {}) => {
   const url = BASE_PATH + (route === '/' ? '/' : route);
-  if (replace) window.history.replaceState({}, '', url);
-  else window.history.pushState({}, '', url);
+  const index = window.history.state?.ariIndex ?? 0;
+  if (replace) window.history.replaceState({ ariIndex: index }, '', url);
+  else window.history.pushState({ ariIndex: index + 1 }, '', url);
   window.dispatchEvent(new PopStateEvent('popstate'));
 };

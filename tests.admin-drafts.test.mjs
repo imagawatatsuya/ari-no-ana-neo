@@ -32,6 +32,7 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
   await db.exec(await file('./supabase/migrations/20261022_security_attestation.sql'));
   await db.exec(await file('./supabase/migrations/20261121055457_ryuseigai_read_only.sql'));
   await db.exec(await file('./supabase/migrations/20261222000000_admin_drafts.sql'));
+  await db.exec(await file('./supabase/migrations/20261223000000_safe_admin_mutations.sql'));
   const owner = '00000000-0000-0000-0000-000000000001';
   const other = '00000000-0000-0000-0000-000000000002';
   const sid = '00000000-0000-0000-0000-000000000003';
@@ -61,6 +62,19 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
   assert.equal((await rpc(`'result',null,null,null,null,'${op}'`)).novelId, published.novelId);
   await assert.rejects(publish(), /revision_conflict/);
   assert.equal((await db.query('select public.security_health() as ok')).rows[0].ok, true);
+  const mutate = (operation, patch, expected = null) => db.query(
+    'select public.admin_novel_mutate($1,$2,$3::jsonb,$4::jsonb) as ok',
+    [published.novelId, operation, JSON.stringify(expected), JSON.stringify(patch)]);
+  const initial = { title: '公開テスト', body: '本文', author: '作者', description: '', authorMessage: '' };
+  await assert.rejects(db.exec(`update public.novels set title='direct' where id='${published.novelId}'`), /permission denied|insufficient_privilege/);
+  assert.equal((await mutate('edit', { ...initial, title: '更新' }, initial)).rows[0].ok, true);
+  await assert.rejects(mutate('edit', initial, initial), /publication_conflict/);
+  await assert.rejects(mutate('bulk_hide', { ids: [published.novelId, 'missing'], value: true }), /not_found/);
+  assert.equal((await mutate('edit', initial, { ...initial, title: '更新' })).rows[0].ok, true);
+  assert.equal((await mutate('hide', { value: true })).rows[0].ok, true);
+  assert.equal((await mutate('hide', { value: false })).rows[0].ok, true);
+  await assert.rejects(db.exec('set role anon; select public.admin_novel_mutate(null,\'delete\')'), /permission denied/);
+  await db.exec('reset role; set role authenticated');
   const update = () => rpc(`'publish','${d.id}',2,null,null,'00000000-0000-0000-0000-000000000006',null,'${publication}'::jsonb`);
   assert.equal((await update()).novelId, published.novelId);
   await db.exec(`reset role; update public.novels set title='別の編集' where id='${published.novelId}'; set role authenticated;`);

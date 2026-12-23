@@ -17,7 +17,7 @@ interface AdminDashboardProps {
   novels: Novel[];
   comments: Comment[];
   hiddenNovelIds: string[];
-  onEditNovel: (id: string, patch: EditFields) => Promise<void>;
+  onEditNovel: (id: string, patch: EditFields, original: EditFields) => Promise<void>;
   onDeleteNovel: (id: string) => Promise<void>;
   onToggleHideNovel: (id: string, nextHidden: boolean) => Promise<void>;
   onBulkToggleHide: (ids: string[], nextHidden: boolean) => Promise<void>;
@@ -257,7 +257,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
     const id = editingId;
     void run(() => onEditNovel(id, { ...fields, title: fields.title.trim(), author: fields.author.trim() || '名無し',
-      description: fields.description?.trim() || undefined, authorMessage: fields.authorMessage?.trim() || undefined }),
+      description: fields.description?.trim() || undefined, authorMessage: fields.authorMessage?.trim() || undefined }, original),
       () => { resetEdit(); showRowNotice(id, '保存しました'); });
   };
   const toggleSelect = (id: string) => {

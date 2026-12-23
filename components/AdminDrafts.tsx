@@ -10,9 +10,9 @@ import { formatReaderBody } from '../services/jisageAdapter';
 type Entry = { id: string; revision: number; label: string; updatedAt: string; trashedAt: string | null; publishedId: string | null };
 type Current = { id: string; revision: number; publishedId: string | null };
 type Reply = { id: string; revision: number; body: string; label: string; novelId?: string; publishedId: string | null };
-type Props = { userId: string; onPublished: () => void };
+type Props = { userId: string; onPublished: () => void; leaveGuard: React.MutableRefObject<(() => Promise<boolean>) | null> };
 
-export function AdminDrafts({ userId, onPublished }: Props) {
+export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const [password, setPassword] = useState('');
   const [unlocked, setUnlocked] = useState(false);
   const [entries, setEntries] = useState<(Entry & { title: string })[]>([]);
@@ -26,17 +26,6 @@ export function AdminDrafts({ userId, onPublished }: Props) {
   const [history, setHistory] = useState<{ revision: number; savedAt: string }[] | null>(null);
   const [dirty, setDirty] = useState(false);
   const [uncertain, setUncertain] = useState(false);
-  useEffect(() => {
-    if (!dirty) return;
-    const guard = (event: MouseEvent) => {
-      const target = event.target instanceof Element ? event.target.closest('a[href]') : null;
-      if (target && !window.confirm('未保存の変更があります。画面を離れますか？')) {
-        event.preventDefault(); event.stopPropagation();
-      }
-    };
-    document.addEventListener('click', guard, true);
-    return () => document.removeEventListener('click', guard, true);
-  }, [dirty]);
   const [reauth, setReauth] = useState(false);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -45,6 +34,7 @@ export function AdminDrafts({ userId, onPublished }: Props) {
   const generation = useRef(0);
   const running = useRef(false);
   const op = useRef<string | null>(null);
+  const operationKey = 'ari-draft-publication:' + userId;
   const passwordRef = useRef('');
   const recovery = useRef<{ ciphertext: Promise<string>; current: Current | null } | null>(null);
   const context = (id: string, kind: string) => JSON.stringify(['ari-draft-v1', userId, id, kind]);
@@ -58,8 +48,7 @@ export function AdminDrafts({ userId, onPublished }: Props) {
     return data;
   }
   const lock = () => {
-    op.current = null;
-    if (dirtyRef.current && passwordRef.current) {
+    if ((dirtyRef.current || op.current) && passwordRef.current) {
       const ciphertext = sealDraft(fieldsRef.current, passwordRef.current, context('recovery', 'body'));
       void ciphertext.catch(() => {});
       recovery.current = { ciphertext, current: currentRef.current };
@@ -67,7 +56,7 @@ export function AdminDrafts({ userId, onPublished }: Props) {
     generation.current++;
     passwordRef.current = '';
     setPassword(''); setUnlocked(false); setEntries([]); setCurrent(null); setFields(emptyDraft());
-    setPreview(false); setConfirm(false); setHistory(null); setDirty(false); setUncertain(false); setMessage('原稿を施錠しました。');
+    setPreview(false); setConfirm(false); setHistory(null); setDirty(false); setMessage('原稿を施錠しました。');
   };
   const dirtyRef = useRef(dirty);
   const fieldsRef = useRef(fields);
@@ -110,6 +99,21 @@ export function AdminDrafts({ userId, onPublished }: Props) {
       if (valid()) setMessage(e instanceof Error && /[ぁ-んァ-ン一-龯]/.test(e.message) ? e.message : '処理に失敗しました。解除情報と接続を確認してください。');
     } finally { running.current = false; setBusy(false); }
   }
+  useEffect(() => {
+    leaveGuard.current = async () => {
+      if (running.current) return false;
+      if (op.current) {
+        setMessage('公開結果を確認してから移動してください。');
+        return false;
+      }
+      if (recovery.current && !unlocked) return window.confirm('施錠中の未保存原稿を破棄して移動しますか？');
+      if (!dirtyRef.current) return true;
+      let saved = false;
+      await run(async valid => { saved = !!(await save(valid)); });
+      return saved || window.confirm('保存できませんでした。未保存の変更を破棄して移動しますか？');
+    };
+    return () => { leaveGuard.current = null; };
+  });
   async function refresh(secret: string, valid: () => boolean) {
     const rows = await call('list') as Entry[];
     const decoded = await Promise.all(rows.map(async row => ({
@@ -134,9 +138,27 @@ export function AdminDrafts({ userId, onPublished }: Props) {
       const saved = recovery.current;
       const value = await unsealDraft<DraftFields>(await saved.ciphertext, password, context('recovery', 'body'));
       if (!valid()) return;
-      setFields(value); setCurrent(saved.current); setDirty(true);
+      setFields(value); setCurrent(saved.current); setDirty(!op.current);
+      if (op.current) { setConfirm(true); setPreview(true); }
       recovery.current = null; setMessage('このタブの未保存原稿を復元しました。');
     } else setMessage('');
+    const pending = sessionStorage.getItem(operationKey);
+    if (pending) {
+      const saved = JSON.parse(pending) as { operation: string; current: Current };
+      op.current = saved.operation;
+      const result = await call('result', { operation_id: saved.operation });
+      if (result) {
+        sessionStorage.removeItem(operationKey); op.current = null;
+        setFields(emptyDraft()); setCurrent(null); setDirty(false); setConfirm(false); setPreview(false); setUncertain(false);
+        setMessage('公開済みであることを確認しました。'); onPublished();
+      } else {
+        const r = await call('get', { draft_id: saved.current.id }) as Reply;
+        const value = await unsealDraft<DraftFields>(r.body, password, context(saved.current.id, 'body'));
+        if (!valid()) return;
+        setFields(value); setCurrent(saved.current); setConfirm(true); setPreview(true);
+      }
+    }
+    if (op.current) { setUncertain(true); setMessage('公開結果を確認してください。'); }
     passwordRef.current = password; setPassword(''); setUnlocked(true);
   });
   const change = (patch: Partial<DraftFields>) => { setFields(f => ({ ...f, ...patch })); setDirty(true); setConfirm(false); };
@@ -187,6 +209,7 @@ export function AdminDrafts({ userId, onPublished }: Props) {
   const publish = () => void run(async valid => {
     if (!current || dirty || !confirm) return;
     op.current ??= crypto.randomUUID();
+    sessionStorage.setItem(operationKey, JSON.stringify({ operation: op.current, current }));
     setUncertain(true);
     // An uncertain response is resolved with the same operation ID before retrying.
     let result = await call('result', { operation_id: op.current }) as Reply | null;
@@ -194,6 +217,7 @@ export function AdminDrafts({ userId, onPublished }: Props) {
       draft_id: current.id, expected_revision: current.revision, operation_id: op.current, publication: fields,
     }) as Reply;
     if (!valid()) return;
+    sessionStorage.removeItem(operationKey);
     op.current = null; setUncertain(false); setConfirm(false); setCurrent(null); setFields(emptyDraft()); setPreview(false);
     setMessage('公開しました。'); onPublished(); await refresh(passwordRef.current, valid);
   });
