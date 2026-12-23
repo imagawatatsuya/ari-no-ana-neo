@@ -98,7 +98,7 @@ type FootnoteRendererProps = {
   segmentBody?: BodySegmenter;
   /** Optional reader bookmark control for fragmented reading. */
   bookmarkedFragmentIndex?: number | null;
-  onBookmarkToggle?: (fragmentIndex: number) => void;
+  onBookmarkToggle?: (fragmentIndex: number, excerpt?: string) => void;
 };
 
 // =====================================================================
@@ -312,6 +312,24 @@ export function noteFields(source: string) {
   return Array.from(source.matchAll(definition), match => ({
     key: noteKey(match[1], match[2]), start: match.index!, end: match.index! + match[0].length,
   }));
+}
+
+// Match the reader's note removal and indentation when restoring old bookmarks.
+function formatReaderContent(body: string, formatBody: BodyFormatter, indentMode: ReaderIndentMode, authorIndentMode?: AuthorIndentMode) {
+  const header = formatHeaderLength(body);
+  if (!header) return formatBody(body, indentMode, authorIndentMode);
+  const headings = formatSpans(body).filter(s => s.kind.includes('見出し'));
+  let offset = header;
+  return body.slice(header).split('\n').map(line => {
+    const start = offset;
+    offset += line.length + 1;
+    return line.includes('［＃') || headings.some(s => start >= s.start && start < s.end)
+      ? line : formatBody(line, indentMode, authorIndentMode);
+  }).join('\n');
+}
+
+export function readerBodyContent(content: string, formatBody: BodyFormatter, indentMode: ReaderIndentMode, authorIndentMode?: AuthorIndentMode) {
+  return formatReaderContent(parseNotes(content).body, formatBody, indentMode, authorIndentMode);
 }
 
 // Offsets refer to the exact textarea value, before reader formatting.
@@ -905,21 +923,9 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
       onPreviewEdit(position, explicitIndex ?? (index ? Number(index) : undefined));
     }
   } : undefined;
-  const mainContent = useMemo(() => {
-    const header = formatHeaderLength(body);
-    if (!header) return formatBody(body, indentMode, authorIndentMode);
-    // Formatting markers occupy their own lines in block syntax. Keep the
-    // indentation formatter away from those lines and heading text.
-    const text = body.slice(header);
-    const headings = formatSpans(body).filter(s => s.kind.includes('見出し'));
-    let offset = header;
-    return text.split('\n').map(line => {
-      const start = offset;
-      offset += line.length + 1;
-      if (line.includes('［＃') || headings.some(s => start >= s.start && start < s.end)) return line;
-      return formatBody(line, indentMode, authorIndentMode);
-    }).join('\n');
-  }, [body, indentMode, authorIndentMode, formatBody]);
+  const mainContent = useMemo(() =>
+    formatReaderContent(body, formatBody, indentMode, authorIndentMode),
+  [body, indentMode, authorIndentMode, formatBody]);
   const bodyNodes = useMemo(() => {
     const footnoteById = new Map(footnotes.map(note => [note.id, note]));
     const occurrences = new Map<number, number>();
@@ -1150,7 +1156,8 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
               data-fragment-index={currentFragmentIndex}
               aria-label={isBookmarked ? `断片 ${currentFragmentIndex} のしおりを外す` : `断片 ${currentFragmentIndex} をしおりにする`}
               aria-pressed={isBookmarked}
-              onClick={() => onBookmarkToggle(currentFragmentIndex)}
+              onClick={() => onBookmarkToggle(currentFragmentIndex,
+                annotationSummary(FORMAT_HEADER + '\n' + segment.text).replace(/\s/gu, '').slice(0, 80))}
             >
               {currentFragmentIndex}
             </button>

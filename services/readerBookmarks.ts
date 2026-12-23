@@ -6,6 +6,8 @@ export interface ReaderBookmark {
   novelId: string;
   fragmentIndex: number;
   savedAt: string;
+  version?: number;
+  excerpt?: string;
 }
 
 export type ReaderBookmarks = Record<string, ReaderBookmark>;
@@ -37,6 +39,8 @@ const normalizeBookmarkRecord = (
     novelId,
     fragmentIndex,
     savedAt: typeof record.savedAt === 'string' ? record.savedAt : '',
+    ...(record.version === 2 && typeof record.excerpt === 'string'
+      ? { version: 2, excerpt: record.excerpt.slice(0, 80) } : {}),
   };
 };
 
@@ -108,6 +112,7 @@ export const loadReaderBookmark = (novelId: string): ReaderBookmark | null => {
 export const saveReaderBookmark = (
   novelId: string,
   fragmentIndex: number | null,
+  excerpt?: string,
 ): void => {
   const normalizedNovelId = normalizeNovelId(novelId);
   if (!normalizedNovelId || typeof window === 'undefined') return;
@@ -117,6 +122,9 @@ export const saveReaderBookmark = (
       window.localStorage.getItem(READER_BOOKMARKS_STORAGE_KEY),
     );
     const next = updateReaderBookmarks(current, normalizedNovelId, fragmentIndex);
+    if (fragmentIndex !== null && excerpt && next[normalizedNovelId]) {
+      next[normalizedNovelId] = { ...next[normalizedNovelId], version: 2, excerpt: excerpt.slice(0, 80) };
+    }
     window.localStorage.setItem(READER_BOOKMARKS_STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Private browsing or storage restrictions should not block reading.

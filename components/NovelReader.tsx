@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Novel, Comment, ReaderIndentMode } from '../types';
 import { calculateScore, formatDate, formatManuscriptPages, isCountedVote, resolveAuthorName, getCooldownRemainSec, markCooldown, cooldownErrorText, LAST_COMMENT_KEY } from '../utils';
-import { FootnoteRenderer, FootnoteMode, annotationSummary, formatHeaderLength } from './FootnoteRenderer';
+import { FootnoteRenderer, FootnoteMode, annotationSummary, formatHeaderLength, FORMAT_HEADER, readerBodyContent } from './FootnoteRenderer';
+import { findBookmarkFragment, normalizeFragmentText } from '../lib/fragmentBookmark';
 import { IndentModeControl } from './IndentModeControl';
 import { formatReaderBody } from '../services/jisageAdapter';
 import { BASE_PATH, navigate } from '../router';
 import { useCommentPostFeedback } from '../features/comments/useCommentPostFeedback';
 import { fragmentText } from '../lib/textFragmenter';
+import { fragmentText as legacyFragmentText } from '../lib/textFragmenterV1';
 import { loadReaderBookmark, saveReaderBookmark } from '../services/readerBookmarks';
 
 interface NovelReaderProps {
@@ -83,22 +85,37 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
 
   const bookmarkIndex = bookmarkState.novelId === novel.id ? bookmarkState.fragmentIndex : null;
 
-  const handleBookmarkToggle = useCallback((fragmentIndex: number) => {
+  const handleBookmarkToggle = useCallback((fragmentIndex: number, excerpt?: string) => {
     const nextBookmarkIndex = bookmarkIndex === fragmentIndex ? null : fragmentIndex;
     setBookmarkState({ novelId: novel.id, fragmentIndex: nextBookmarkIndex });
-    saveReaderBookmark(novel.id, nextBookmarkIndex);
+    saveReaderBookmark(novel.id, nextBookmarkIndex, excerpt);
   }, [bookmarkIndex, novel.id]);
 
   const handleBookmarkResume = useCallback(() => {
     if (bookmarkIndex === null) return;
 
     setBookmarkResumeMessage('');
+    const saved = loadReaderBookmark(novel.id);
+    const formatted = formatHeaderLength(novel.body);
+    const body = readerBodyContent(novel.body, formatReaderBody, indentMode, novel.authorIndentMode);
+    const readingBody = formatted ? FORMAT_HEADER + '\n' + body : body;
+    const old = saved?.version === 2 ? undefined :
+      legacyFragmentText(readingBody).filter(p => p.type === 'fragment')[bookmarkIndex - 1];
+    const excerpt = saved?.version === 2 ? saved.excerpt : old && normalizeFragmentText(old.text).slice(0, 32);
+    const index = excerpt ? findBookmarkFragment(fragmentText(readingBody), excerpt) : null;
+    if (index === null) {
+      setBookmarkResumeMessage('しおりの位置を特定できません。本文が更新された可能性があります。本文から選び直してください。');
+      setBodyPresentation('fragments');
+      return;
+    }
+    setBookmarkState({ novelId: novel.id, fragmentIndex: index });
+    saveReaderBookmark(novel.id, index, excerpt);
     setPendingBookmarkResume({
       novelId: novel.id,
-      fragmentIndex: bookmarkIndex,
+      fragmentIndex: index,
     });
     setBodyPresentation('fragments');
-  }, [bookmarkIndex, novel.id]);
+  }, [bookmarkIndex, novel.id, novel.body, novel.authorIndentMode, indentMode]);
 
   useEffect(() => {
     if (
