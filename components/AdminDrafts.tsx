@@ -33,7 +33,10 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const [loginPassword, setLoginPassword] = useState('');
   const area = useRef<HTMLTextAreaElement>(null);
   const previewReturn = usePreviewReturn(area, preview, () => { setPreview(true); setConfirm(false); });
-  const returnToEdit = (position?: number) => { previewReturn.returnAt(position); setPreview(false); setConfirm(false); };
+  const returnToEdit = (position?: number) => {
+    if (uncertain || busy) return;
+    previewReturn.returnAt(position); setPreview(false); setConfirm(false);
+  };
   const editor = useRef<EditorHandle>(null);
   const generation = useRef(0);
   const running = useRef(false);
@@ -288,11 +291,14 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
           <textarea ref={area} aria-label="本文" maxLength={100000} value={fields.body} onChange={e => change({ body: e.target.value })} />
         </ManuscriptEditor></AnnotationTools>}
       {preview && <FootnoteRenderer content={fields.body} preview indentMode="author" authorIndentMode={fields.authorIndentMode}
-        onPreviewEdit={returnToEdit}
+        previewPosition={previewReturn.previewPosition} onPreviewEdit={uncertain || busy ? undefined : returnToEdit}
         formatBody={formatReaderBody} onEditNote={target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />}
-      {preview && <PreviewReturnButton footer onReturn={() => returnToEdit()} />}
-      <button onClick={saveClick}>保存</button>{preview ? <PreviewReturnButton onReturn={() => returnToEdit()} /> :
-        <button onClick={() => { previewReturn.capture(); setPreview(true); setConfirm(false); }}>プレビュー</button>}
+      {preview && !uncertain && <PreviewReturnButton footer disabled={busy} onReturn={() => returnToEdit()} />}
+      <button onClick={saveClick}>保存</button>
+      {!uncertain && <button disabled={busy} onClick={() => {
+        if (preview) returnToEdit();
+        else { previewReturn.capture(); setPreview(true); setConfirm(false); }
+      }}>{preview ? '← 編集に戻る' : 'プレビュー'}</button>}
       {current && <button onClick={() => void run(async valid => {
         if (!window.confirm('現在の編集内容を別の下書きとして保存しますか？')) return;
         const saved = await save(valid, fields, null);

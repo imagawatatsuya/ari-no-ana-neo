@@ -30,6 +30,7 @@ type FootnoteRendererProps = {
   preview?: boolean;
   onEditNote?: (target: NoteEdit) => void;
   onPreviewEdit?: (position: number) => void;
+  previewPosition?: { offset: number } | null;
   indentMode?: ReaderIndentMode;
   authorIndentMode?: AuthorIndentMode;
   footnoteMode?: FootnoteMode;
@@ -280,7 +281,7 @@ export function annotationSummary(content: string) {
 
 // Map displayed text back to UTF-16 offsets in the original manuscript.
 // Annotation markers and ruby readings have no corresponding visible base text.
-function previewOffsets(content: string, displayed: string): number[] | null {
+export function previewOffsets(content: string, displayed: string): number[] | null {
   const source = content.replace(/\r\n?/g, '\n');
   const body = parseNotes(source).body;
   const chars: { char: string; offset: number }[] = [];
@@ -302,7 +303,7 @@ function previewOffsets(content: string, displayed: string): number[] | null {
     plain(cursor, m.index!);
     const term = sourceOf(m).term;
     if (term) {
-      const start = m.index! + (/[\[［]/u.test(m[0][0]) ? 1 : 0);
+      const start = m.index! + (/^[｜|\[［]/u.test(m[0][0]) ? 1 : 0);
       const base = term.match(/^[｜|]([^｜|《》]+)《[^》]+》$/u);
       if (base) append(start + 1, start + 1 + base[1].length);
       else plain(start, start + term.length);
@@ -576,6 +577,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   preview = false,
   onEditNote,
   onPreviewEdit,
+  previewPosition,
   indentMode = 'none',
   authorIndentMode = 'raw',
   footnoteMode = 'scroll',
@@ -845,6 +847,62 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     bookmarkedFragmentIndex,
     onBookmarkToggle,
   ]);
+
+  React.useLayoutEffect(() => {
+    if (!previewPosition || !root.current) return;
+    let second = 0;
+    const frame = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
+    const paragraphs = root.current?.querySelector('.article-paragraphs');
+    if (!paragraphs) return;
+    const walker = document.createTreeWalker(paragraphs, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    let displayed = '';
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement?.closest('rt,rp,button,sup')) continue;
+      nodes.push(node as Text);
+      displayed += node.textContent ?? '';
+    }
+    const offsets = previewOffsets(content, displayed);
+    if (!offsets) return;
+    const found = offsets.findIndex(n => n >= previewPosition.offset);
+    const index = Math.min(found < 0 ? displayed.length - 1 : found, displayed.length - 1);
+    if (index < 0) return;
+    let cursor = 0;
+    for (const node of nodes) {
+      if (cursor + node.length > index) {
+        const range = document.createRange();
+        range.setStart(node, index - cursor);
+        range.setEnd(node, Math.min(node.length, index - cursor + 1));
+        let rect = range.getBoundingClientRect();
+        if (!rect.height && index > cursor) {
+          range.setStart(node, index - cursor - 1);
+          rect = range.getBoundingClientRect();
+        }
+        if (typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined') {
+          CSS.highlights.set('preview-position', new Highlight(range));
+          window.setTimeout(() => CSS.highlights.delete('preview-position'), 1200);
+        }
+        if (!rect.height) {
+          const parent = node.parentElement?.closest('p, section') ?? node.parentElement;
+          if (parent) rect = parent.getBoundingClientRect();
+        }
+        if (rect.height) {
+          const reveal = () => {
+            if (!range.startContainer.isConnected) return;
+            const bounds = rect.height && range.getBoundingClientRect().height
+              ? range.getBoundingClientRect() : node.parentElement!.getBoundingClientRect();
+            window.scrollBy({ top: bounds.top - window.innerHeight / 2, behavior: 'instant' });
+          };
+          reveal();
+          window.setTimeout(reveal, 100);
+        }
+        break;
+      }
+      cursor += node.length;
+    }
+    }); });
+    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(second); };
+  }, [previewPosition, content]);
 
   return (
     <div ref={root} className={margins.length ? 'footnote-container has-margins' : 'footnote-container'}>

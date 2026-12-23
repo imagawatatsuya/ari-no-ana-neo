@@ -47,6 +47,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [selectionNotice, setSelectionNotice] = useState('');
   const [error, setError] = useState('');
   const [preview, setPreview] = useState(false);
+  const [directEdit, setDirectEdit] = useState(true);
   const [hint, setHint] = useState('');
   const area = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<EditorHandle>(null);
@@ -310,7 +311,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     <fieldset className="admin-edit-fields" disabled={busy} aria-label="投稿の編集">
       <div ref={editActions} className={'admin-edit-actions' + (actionsFloating ? ' is-floating' : '')}>
         <div className="admin-edit-buttons">
-          {preview && <PreviewReturnButton onReturn={() => returnToEdit()} />}
+          <button type="button" disabled={busy} onClick={() => {
+            if (preview) returnToEdit();
+            else { previewReturn.capture(); setPreview(true); }
+          }}>{preview ? '← 編集に戻る' : 'プレビュー'}</button>
           <button type="button" className="admin-primary" disabled={busy} onClick={save}>{busy ? '保存中...' : '保存'}</button>
           <button type="button" disabled={busy} onClick={cancelEdit}>キャンセル</button>
         </div>
@@ -319,9 +323,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <label>副題<input type="text" maxLength={MAX_DESCRIPTION} value={fields.description || ''} onChange={e => setFields({ ...fields, description: e.target.value })} /></label>
       <label>作者からのメッセージ<textarea maxLength={MAX_AUTHOR_MESSAGE} value={fields.authorMessage || ''} onChange={e => setFields({ ...fields, authorMessage: e.target.value })} /></label>
       <label>名前<input type="text" value={fields.author} onChange={e => setFields({ ...fields, author: e.target.value })} /></label>
-      {!preview && <button type="button" onClick={() => { previewReturn.capture(); setPreview(true); }}>プレビュー</button>}
       {preview ? <FootnoteRenderer content={fields.body} preview indentMode="author" authorIndentMode={novels.find(n => n.id === editingId)?.authorIndentMode} formatBody={formatReaderBody}
-        onPreviewEdit={returnToEdit}
+        previewPosition={previewReturn.previewPosition}
+        onPreviewEdit={directEdit ? returnToEdit : undefined}
         footnoteMode={footnoteMode} onEditNote={target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />
         : <AnnotationTools area={area} apply={apply} hint={hint} setHint={setHint}>
           <ManuscriptEditor ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
@@ -329,7 +333,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onChange={e => { setFields({ ...fields, body: e.target.value }); setHint(''); }} />
           </ManuscriptEditor>
         </AnnotationTools>}
-      {preview && <PreviewReturnButton footer onReturn={() => returnToEdit()} />}
+      {preview && <PreviewReturnButton footer disabled={busy} onReturn={() => returnToEdit()} />}
     </fieldset>
   </div>;
   const changePage = (next: number) => {
@@ -344,6 +348,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         onChange={e => { const value = e.target.value; changeView(() => setQuery(value)); }} />
     </label>
     <details className="admin-settings"><summary>表示設定</summary><div>
+      <label><input type="checkbox" checked={directEdit} onChange={e => setDirectEdit(e.target.checked)} /> プレビューのダブルクリックで編集</label>
       <b>脚注クリック動作</b>{' '}
       <label><input type="radio" name="footnoteMode" checked={footnoteMode === 'scroll'} onChange={() => onChangeFootnoteMode('scroll')} /> スクロール</label>{' '}
       <label><input type="radio" name="footnoteMode" checked={footnoteMode === 'tooltip'} onChange={() => onChangeFootnoteMode('tooltip')} /> ツールチップ</label>
