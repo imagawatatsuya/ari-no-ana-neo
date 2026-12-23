@@ -51,7 +51,7 @@ export function usePreviewReturn(area: React.RefObject<HTMLTextAreaElement | nul
   }, []);
   const saved = useRef<{ start: number; end: number; scroll: number } | null>(null);
   const [previewPosition, setPreviewPosition] = useState<{ offset: number; marginIndex?: number } | null>(null);
-  const marginIndex = useRef<number | undefined>();
+  const marginIndex = useRef<number | undefined>(undefined);
   const lastEdit = useRef(false);
   const pending = useRef(false);
   const capture = () => {
