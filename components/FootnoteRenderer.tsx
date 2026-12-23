@@ -152,6 +152,32 @@ const renderTextWithLinks = (text: string): React.ReactNode => {
 };
 
 type MarginNote = { id: string; index: number; text: string };
+
+// Resolve the explanation in the same normalized source used by preview diagnostics.
+function noteEditPosition(content: string, key: string, element?: HTMLElement, x = 0, y = 0) {
+  const source = content.replace(/\r\n?/g, '\n');
+  const fields = noteFields(source);
+  const index = fields.findIndex(field => field.key === key);
+  if (index < 0) return undefined;
+  const field = fields[index];
+  const value = source.slice(field.end, fields[index + 1]?.start ?? source.length).trimEnd();
+  const displayed = element?.textContent ?? '';
+  if (element && displayed === value) {
+    const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null; caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null };
+    const range = doc.caretRangeFromPoint?.(x, y);
+    const point = range ? { node: range.startContainer, offset: range.startOffset } : (() => {
+      const p = doc.caretPositionFromPoint?.(x, y);
+      return p ? { node: p.offsetNode, offset: p.offset } : null;
+    })();
+    if (point && element.contains(point.node)) {
+      const before = document.createRange();
+      before.selectNodeContents(element);
+      before.setEnd(point.node, point.offset);
+      return field.end + before.toString().length;
+    }
+  }
+  return field.end + (value.match(/^\s*/)?.[0].length ?? 0);
+}
 type OpenNote = { note: MarginNote; anchor: HTMLButtonElement; slot: HTMLElement };
 
 // Parse only the delimiters of annotations. Full-width punctuation elsewhere
@@ -375,9 +401,10 @@ function readingArea(anchor: HTMLElement) {
   return document.scrollingElement as HTMLElement;
 }
 
-function MarginRail({ notes, onVisibility }: {
+function MarginRail({ notes, onVisibility, onEdit }: {
   notes: MarginNote[];
   onVisibility: (visible: boolean) => void;
+  onEdit?: (key: string, element?: HTMLElement, x?: number, y?: number) => void;
 }) {
   const rail = useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
@@ -413,12 +440,16 @@ function MarginRail({ notes, onVisibility }: {
   }, [notes, onVisibility]);
   return <div className="margin-rail" ref={rail}>
     {notes.map(note => <aside key={note.index} data-margin-index={note.index} role="note" tabIndex={-1} aria-label={`傍注 ${note.index}`}>
-      <b>※{note.index}</b> {renderTextWithLinks(note.text)}
+      <b onDoubleClick={onEdit ? () => onEdit(note.id) : undefined}>※{note.index}</b>{' '}
+      <span className="note-text" onDoubleClick={onEdit ? e => {
+        if (!(e.target as Element).closest('a')) onEdit(note.id, e.currentTarget, e.clientX, e.clientY);
+      } : undefined}>{renderTextWithLinks(note.text)}</span>
     </aside>)}
   </div>;
 }
 
-function MarginLayer({ current, dismiss, close, switching }: {
+function MarginLayer({ current, dismiss, close, switching, onEdit }: {
+  onEdit?: (key: string, element?: HTMLElement, x?: number, y?: number) => void;
   current: OpenNote;
   dismiss: () => void;
   close: React.MutableRefObject<() => void>;
@@ -554,6 +585,8 @@ function MarginLayer({ current, dismiss, close, switching }: {
   }, [anchor, dismiss, close, slot, switching]);
 
   const start = useRef<{ x: number; y: number; scroll: number } | null>(null);
+  const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (clickTimer.current) clearTimeout(clickTimer.current); }, []);
   return createPortal(
     <aside role="note" tabIndex={-1} className="margin-layer" data-margin-index={note.index} ref={panel} aria-label={`傍注 ${note.index}`}
       onPointerDown={event => {
@@ -561,13 +594,25 @@ function MarginLayer({ current, dismiss, close, switching }: {
       }}
       onPointerCancel={() => { start.current = null; }}
       onClick={event => {
+        if (onEdit && (event.target as Element).closest('.note-text, b')) {
+          if (clickTimer.current) clearTimeout(clickTimer.current);
+          clickTimer.current = setTimeout(() => close.current(), 450);
+          return;
+        }
         if ((event.target as Element).closest('a,button') || !window.getSelection()?.isCollapsed) return;
         const down = start.current;
         if (down && down.scroll === event.currentTarget.scrollTop &&
             Math.hypot(event.clientX - down.x, event.clientY - down.y) < 8) close.current();
       }}>
       <button type="button" aria-label="閉じる" onClick={() => close.current()}>✕</button>
-      <b>※{note.index}</b> <span className="note-text">{renderTextWithLinks(note.text)}</span>
+      <b onDoubleClick={onEdit ? () => {
+        if (clickTimer.current) clearTimeout(clickTimer.current);
+        onEdit(note.id);
+      } : undefined}>※{note.index}</b>{' '}
+      <span className="note-text" onDoubleClick={onEdit ? e => {
+        if (clickTimer.current) clearTimeout(clickTimer.current);
+        if (!(e.target as Element).closest('a')) onEdit(note.id, e.currentTarget, e.clientX, e.clientY);
+      } : undefined}>{renderTextWithLinks(note.text)}</span>
     </aside>, slot);
 }
 
@@ -588,6 +633,12 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
 }) => {
   const [activeTooltip, setActiveTooltip] = useState<{ index: number; text: string; anchor: HTMLElement } | null>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
+  const footnoteClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const marginClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (footnoteClickTimer.current) clearTimeout(footnoteClickTimer.current);
+    if (marginClickTimer.current) clearTimeout(marginClickTimer.current);
+  }, []);
 
   React.useLayoutEffect(() => {
     const tip = tooltipRef.current;
@@ -701,6 +752,10 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   React.useLayoutEffect(dismiss, [content, segmentBody, indentMode, authorIndentMode, dismiss]);
 
   const { body, margins, footnotes, warnings } = useMemo(() => parseNotes(content, preview), [content, preview]);
+  const editExplanation = onPreviewEdit && preview ? (key: string, element?: HTMLElement, x?: number, y?: number) => {
+    const position = noteEditPosition(content, key, element, x, y);
+    if (position !== undefined) onPreviewEdit(position);
+  } : undefined;
   const mainContent = useMemo(() => formatBody(body, indentMode, authorIndentMode),
     [body, indentMode, authorIndentMode, formatBody]);
   const bodyNodes = useMemo(() => {
@@ -733,9 +788,18 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
             }}>
             {label}
             <button type="button" className="margin-anchor" aria-label={'傍注 ' + note.index}
+              onDoubleClick={editExplanation ? () => {
+                if (marginClickTimer.current) clearTimeout(marginClickTimer.current);
+                editExplanation(note.id);
+              } : undefined}
               aria-expanded={wide ? undefined : open?.note === note}
               onClick={event => {
                 const anchor = event.currentTarget;
+                if (editExplanation && event.detail > 0) {
+                  if (marginClickTimer.current) clearTimeout(marginClickTimer.current);
+                  marginClickTimer.current = setTimeout(() => { if (anchor.isConnected) anchor.click(); }, 450);
+                  return;
+                }
                 const rail = root.current!.querySelector<HTMLElement>('.margin-rail')!;
                 if (rail.offsetWidth) {
                   const target = rail.children[note.index - 1] as HTMLElement;
@@ -763,7 +827,18 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
             {label}
             <sup id={'footnote-ref-' + footnote.index + suffix}>
               <a href={'#footnote-' + footnote.index} className="footnote-ref-link"
-                onClick={e => handleFootnoteClick(e, footnote.index, footnote.text)}>
+                onDoubleClick={editExplanation ? e => {
+                  e.preventDefault();
+                  if (footnoteClickTimer.current) clearTimeout(footnoteClickTimer.current);
+                  editExplanation(footnote.id);
+                } : undefined}
+                onClick={e => {
+                  if (!editExplanation || e.detail === 0) { handleFootnoteClick(e, footnote.index, footnote.text); return; }
+                  e.preventDefault();
+                  if (footnoteClickTimer.current) clearTimeout(footnoteClickTimer.current);
+                  const anchor = e.currentTarget;
+                  footnoteClickTimer.current = setTimeout(() => { if (anchor.isConnected) anchor.click(); }, 450);
+                }}>
                 [{footnote.index}]
               </a>
             </sup>
@@ -838,6 +913,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     });
   }, [
     mainContent,
+    editExplanation,
     footnotes,
     margins,
     wide,
@@ -852,6 +928,23 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     if (!previewPosition || !root.current) return;
     let second = 0;
     const frame = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
+    const source = content.replace(/\r\n?/g, '\n');
+    const fields = noteFields(source);
+    const field = fields.find((f, i) => previewPosition.offset >= f.start &&
+      previewPosition.offset < (fields[i + 1]?.start ?? source.length + 1));
+    if (field) {
+      const margin = margins.find(n => n.id === field.key);
+      const foot = footnotes.find(n => n.id === field.key);
+      const target = foot ? root.current?.querySelector<HTMLElement>('#footnote-' + foot.index)
+        : margin ? root.current?.querySelector<HTMLElement>('.margin-rail [data-margin-index="' + margin.index + '"]') : null;
+      const fallback = margin ? root.current?.querySelector<HTMLElement>('.margin-anchor[aria-label="傍注 ' + margin.index + '"]') : null;
+      const reveal = target && target.getClientRects().length ? target : fallback;
+      if (reveal) {
+        if (reveal === fallback && fallback && !wide && !open) fallback.click();
+        reveal.scrollIntoView({ block: 'center', behavior: 'instant' }); highlight(reveal);
+      }
+      return;
+    }
     const paragraphs = root.current?.querySelector('.article-paragraphs');
     if (!paragraphs) return;
     const walker = document.createTreeWalker(paragraphs, NodeFilter.SHOW_TEXT);
@@ -943,8 +1036,8 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
         {bodyNodes}
       </div>
 
-      {margins.length > 0 && <MarginRail notes={margins} onVisibility={setWide} />}
-      {open && <MarginLayer key={open.note.index} current={open} dismiss={dismiss} close={closeNote} switching={switching} />}
+      {margins.length > 0 && <MarginRail notes={margins} onVisibility={setWide} onEdit={editExplanation} />}
+      {open && <MarginLayer key={open.note.index} current={open} dismiss={dismiss} close={closeNote} switching={switching} onEdit={editExplanation} />}
 
       {/* ツールチップ表示 */}
       {activeTooltip && footnoteMode === 'tooltip' && createPortal(
@@ -959,7 +1052,12 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
               setActiveTooltip(null);
             }} aria-label="閉じる">×</button>
           </div>
-          <div className="footnote-tooltip-body">
+          <div className="footnote-tooltip-body" onDoubleClick={editExplanation ? e => {
+            if (!(e.target as Element).closest('a')) {
+              const note = footnotes.find(n => n.index === activeTooltip.index);
+              if (note) editExplanation(note.id, e.currentTarget, e.clientX, e.clientY);
+            }
+          } : undefined}>
             {renderTextWithLinks(activeTooltip.text)}
           </div>
         </div>, document.body
@@ -971,7 +1069,9 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
           <ol className="footnote-list">
             {footnotes.map(note => (
               <li key={note.index} id={`footnote-${note.index}`}>
-                {renderTextWithLinks(note.text)}{' '}
+                <span className="note-text" onDoubleClick={editExplanation ? e => {
+                  if (!(e.target as Element).closest('a')) editExplanation(note.id, e.currentTarget, e.clientX, e.clientY);
+                } : undefined}>{renderTextWithLinks(note.text)}</span>{' '}
                 <a 
                   href={`#footnote-ref-${note.index}`} 
                   className="footnote-back-link"
