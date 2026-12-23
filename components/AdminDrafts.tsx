@@ -211,7 +211,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const prepare = () => void run(async valid => {
     if (!fields.title.trim() || !fields.body.trim() || !fields.author.trim()) throw new Error('タイトル、本文、作者名を入力してください。');
     const next = dirty || !current ? await save(valid) : current;
-    if (next && valid()) { setConfirm(true); setPreview(true); }
+    if (next && valid()) { if (!preview) previewReturn.capture(); setConfirm(true); setPreview(true); }
   });
   const publish = () => void run(async valid => {
     if (!current || dirty || !confirm) return;
@@ -282,6 +282,20 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     <ul>{entries.map(e => <li key={e.id}><strong>{e.title || '無題'}</strong><div className="admin-meta">{e.trashedAt ? 'ごみ箱' : e.publishedId ? '公開済み' : '下書き'}　{new Date(e.updatedAt).toLocaleString()}</div>
       {e.trashedAt ? <><button disabled={busy || uncertain} onClick={() => action(e, 'restore')}>元に戻す</button><button disabled={busy || uncertain} onClick={() => action(e, 'delete')}>完全削除</button></>
       : <><button disabled={busy || uncertain} onClick={() => open(e.id)}>編集</button><button disabled={busy || uncertain} onClick={() => action(e, 'trash')}>ごみ箱へ</button></>}</li>)}</ul></div>
+    <div className="draft-editor">
+    <div className="draft-edit-actions" aria-label="下書きの操作">
+      {!uncertain && <button type="button" disabled={busy} onClick={() => {
+        if (preview) returnToEdit();
+        else { previewReturn.capture(); setPreview(true); setConfirm(false); }
+      }}>{preview ? '← 編集に戻る' : 'プレビュー'}</button>}
+      <button type="button" disabled={busy || uncertain} onClick={saveClick}>保存</button>
+      {!confirm && <button type="button" disabled={busy || uncertain} onClick={prepare}>公開内容を確認</button>}
+      {confirm && <>
+        <span>{uncertain ? '公開結果を確認してください。確認が終わるまで編集を停止しています。' : '一般公開するとコピーは回収できません。'}</span>
+        <button type="button" disabled={busy} onClick={publish}>{uncertain ? '公開結果を確認・再試行' : current?.publishedId ? '公開中の記事を更新する' : '一般公開する'}</button>
+        {!uncertain && <button type="button" disabled={busy} onClick={() => setConfirm(false)}>戻る</button>}
+      </>}
+    </div>
     <fieldset disabled={busy || uncertain}><legend>非公開の編集欄</legend>
       {(['title','description','author','authorMessage'] as const).map((key, i) => <label key={key}>{['タイトル','副題','作者名','作者メッセージ'][i]}
         <input value={fields[key]} maxLength={key === 'title' ? 200 : key === 'author' ? 100 : 500} onChange={e => change({ [key]: e.target.value })} /></label>)}
@@ -294,25 +308,14 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
         previewPosition={previewReturn.previewPosition} onPreviewEdit={uncertain || busy ? undefined : returnToEdit}
         formatBody={formatReaderBody} onEditNote={target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />}
       {preview && !uncertain && <PreviewReturnButton footer disabled={busy} onReturn={() => returnToEdit()} />}
-      <button onClick={saveClick}>保存</button>
-      {!uncertain && <button disabled={busy} onClick={() => {
-        if (preview) returnToEdit();
-        else { previewReturn.capture(); setPreview(true); setConfirm(false); }
-      }}>{preview ? '← 編集に戻る' : 'プレビュー'}</button>}
       {current && <button onClick={() => void run(async valid => {
         if (!window.confirm('現在の編集内容を別の下書きとして保存しますか？')) return;
         const saved = await save(valid, fields, null);
         if (saved && valid()) await refresh(passwordRef.current, valid);
       })}>別の下書きとして保存</button>}
       {current && <button onClick={loadHistory}>履歴</button>}
-      <button onClick={prepare}>公開内容を確認</button>
-      {confirm && <div><p>この内容を一般公開します。公開後のコピーは回収できません。</p></div>}
       {history?.map(h => <div key={h.revision}>版 {h.revision}　{new Date(h.savedAt).toLocaleString()} <button onClick={() => restoreVersion(h.revision)}>編集欄に復元</button></div>)}
     </fieldset>
-    {confirm && <div>
-      {uncertain && <p>公開結果を確認してください。確認が終わるまで編集を停止しています。</p>}
-      <button disabled={busy} onClick={publish}>{uncertain ? '公開結果を確認・再試行' : current?.publishedId ? '公開中の記事を更新する' : '一般公開する'}</button>
-      {!uncertain && <button disabled={busy} onClick={() => setConfirm(false)}>戻る</button>}
-    </div>}</div>
+    </div></div>
   </section>;
 }
