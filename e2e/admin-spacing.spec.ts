@@ -13,6 +13,6 @@ test('admin preview and reader preserve blank line counts', async ({ page }) => 
   const gaps = await paragraphs.evaluateAll(ps => ps.map(p => parseFloat(getComputedStyle(p).marginTop)));
   expect(gaps[1]).toBeGreaterThan(20);
   expect(gaps[2]).toBeCloseTo(gaps[1] * 2, 0);
-  await page.getByRole('button', { name: '入力に戻る' }).click();
+  await page.getByRole('button', { name: /編集に戻る/ }).first().click();
   await expect(page.getByRole('textbox', { name: '本文', exact: true })).toHaveValue('甲\n乙\n\n丙\n\n\n丁');
 });
