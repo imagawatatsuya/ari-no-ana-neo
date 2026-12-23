@@ -20,7 +20,7 @@ for (const width of [1440, 1280, 390, 320]) {
       const anchor = document.querySelector('.admin-edit-actions')!;
       window.scrollBy(0, anchor.getBoundingClientRect().bottom + 160);
     });
-    await expect(actions).toHaveClass(/is-floating/);
+    await expect(actions.locator('.admin-edit-buttons')).toBeInViewport();
     for (const button of [save, cancel]) {
       const rect = await button.boundingBox();
       expect(rect).not.toBeNull();
@@ -39,7 +39,7 @@ for (const width of [1440, 1280, 390, 320]) {
       const anchor = document.querySelector('.admin-edit-actions')!;
       window.scrollBy(0, anchor.getBoundingClientRect().bottom + 160);
     });
-    await expect(actions).toHaveClass(/is-floating/);
+    await expect(actions.locator('.admin-edit-buttons')).toBeInViewport();
     await cancel.click();
     await expect(actions).toHaveCount(0);
     await expect(page.getByText('編集をキャンセルしました')).toBeVisible();
@@ -57,7 +57,7 @@ test('save works from the floating actions', async ({ page }) => {
     const anchor = document.querySelector('.admin-edit-actions')!;
     window.scrollBy(0, anchor.getBoundingClientRect().bottom + 160);
   });
-  await expect(page.locator('.admin-edit-actions')).toHaveClass(/is-floating/);
+  await expect(page.locator('.admin-edit-buttons')).toBeInViewport();
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('保存しました');
   await expect(page.getByRole('button', { name: '追従操作の保存 を編集' })).toBeFocused();

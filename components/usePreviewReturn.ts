@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 export function focusPreviewPosition(box: HTMLTextAreaElement, start: number, end: number, scroll = -1) {
   box.focus({ preventScroll: true });
@@ -17,20 +17,43 @@ export function focusPreviewPosition(box: HTMLTextAreaElement, start: number, en
     box.scrollTop = Math.max(0, marker.offsetTop - box.clientHeight / 2);
     mirror.remove();
   }
-  box.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  box.scrollIntoView({ block: 'center', behavior: 'instant' });
   box.classList.add('preview-return-focus');
+  // Briefly mark the current line without changing the manuscript or selection.
+  const css = getComputedStyle(box);
+  const mirror = document.createElement('div');
+  for (const key of ['font', 'letterSpacing', 'lineHeight', 'padding', 'boxSizing', 'wordBreak', 'overflowWrap', 'tabSize'] as const) mirror.style[key] = css[key];
+  const rect = box.getBoundingClientRect();
+  Object.assign(mirror.style, { position: 'fixed', visibility: 'hidden', whiteSpace: 'pre-wrap', width: box.clientWidth + 'px', top: '0', left: '0' });
+  mirror.textContent = box.value.slice(0, start);
+  const marker = document.createElement('span');
+  marker.textContent = '\u200b'; mirror.append(marker); document.body.append(mirror);
+  const y = rect.top + marker.offsetTop - box.scrollTop;
+  mirror.remove();
+  const flash = document.createElement('div');
+  Object.assign(flash.style, { position: 'fixed', pointerEvents: 'none', zIndex: '4', left: rect.left + 'px',
+    top: Math.max(rect.top, y) + 'px', width: box.clientWidth + 'px', height: (parseFloat(css.lineHeight) || 22) + 'px',
+    background: '#64a9ff33', borderLeft: '3px solid #287ac9', borderRadius: '3px' });
+  if (y >= rect.top && y < rect.bottom) document.body.append(flash);
+  window.setTimeout(() => flash.remove(), 1200);
   window.setTimeout(() => box.classList.remove('preview-return-focus'), 800);
 }
 
 export function usePreviewReturn(area: React.RefObject<HTMLTextAreaElement | null>, preview: boolean, openPreview?: () => void) {
   const saved = useRef<{ start: number; end: number; scroll: number } | null>(null);
+  const [previewPosition, setPreviewPosition] = useState<{ offset: number } | null>(null);
+  const lastEdit = useRef(false);
   const pending = useRef(false);
   const capture = () => {
     const box = area.current;
-    if (box) saved.current = { start: box.selectionStart, end: box.selectionEnd, scroll: box.scrollTop };
+    if (box) {
+      saved.current = { start: box.selectionStart, end: box.selectionEnd, scroll: box.scrollTop };
+      setPreviewPosition(lastEdit.current ? { offset: box.selectionStart } : null);
+    }
   };
   const returnAt = (position?: number) => {
     if (position !== undefined) saved.current = { start: position, end: position, scroll: -1 };
+    lastEdit.current = true;
     pending.current = true;
   };
   useLayoutEffect(() => {
@@ -54,5 +77,5 @@ export function usePreviewReturn(area: React.RefObject<HTMLTextAreaElement | nul
     if (!state) return;
     focusPreviewPosition(box, state.start, state.end, state.scroll);
   }, [area, preview]);
-  return { capture, returnAt };
+  return { capture, returnAt, previewPosition };
 }
