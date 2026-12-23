@@ -13,6 +13,10 @@
 5. `20261022_public_access_hardening.sql`
 6. `20261022_security_attestation.sql`
 7. `20261121055457_ryuseigai_read_only.sql`
+8. `20261222000000_admin_drafts.sql`
+9. `20261223000000_safe_admin_mutations.sql`
+
+管理操作の新画面を配信する前に 9 を適用する。旧画面からの本文更新は移行後に拒否されるため、移行と配信を同じ保守時間内に行う。適用前に暗号化原稿を含むバックアップを取得し、隔離環境で復元を確認する。移行を再実行せず、適用履歴と `security_health()` を確認する。
 
 新規DBでも `20261022_security_attestation.sql` と `20261121055457_ryuseigai_read_only.sql` を順に実行する。保護設定の基準を記録し、公開前の `security_health()` 検査を有効にする。以降は意図したスキーマ変更も基準との差異になる。[セキュリティ運用](SECURITY.md)に従ってレビュー済みの移行で更新する。
 

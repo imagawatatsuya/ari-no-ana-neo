@@ -97,6 +97,31 @@ const App: React.FC = () => {
   const [adminPassInput, setAdminPassInput] = useState('');
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
   const [showAdminDrafts, setShowAdminDrafts] = useState(false);
+  const draftLeaveGuard = useRef<(() => Promise<boolean>) | null>(null);
+  const leaveDrafts = async (next: () => void) => {
+    if (!draftLeaveGuard.current || await draftLeaveGuard.current()) next();
+  };
+  useEffect(() => {
+    if (window.history.state?.ariIndex == null) window.history.replaceState({ ...window.history.state, ariIndex: 0 }, '');
+    let index = window.history.state.ariIndex as number;
+    let restoring = false;
+    let approved: number | null = null;
+    const protect = (event: PopStateEvent) => {
+      if (!event.isTrusted) { index = window.history.state?.ariIndex ?? index; return; }
+      const destination = event.state?.ariIndex;
+      if (typeof destination !== 'number') return;
+      if (restoring) { restoring = false; event.stopImmediatePropagation(); return; }
+      if (approved === destination) { approved = null; index = destination; return; }
+      if (!draftLeaveGuard.current || destination === index) { index = destination; return; }
+      const delta = destination - index;
+      event.stopImmediatePropagation();
+      restoring = true;
+      window.history.go(-delta);
+      void leaveDrafts(() => { approved = destination; window.history.go(delta); });
+    };
+    window.addEventListener('popstate', protect, true);
+    return () => window.removeEventListener('popstate', protect, true);
+  }, []);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
   useEffect(() => { setShowAdminDrafts(false); }, [authUserId, view]);
   const [readRefresh, setReadRefresh] = useState(0);
@@ -107,6 +132,7 @@ const App: React.FC = () => {
   const [readComments, setReadComments] = useState<Comment[]>([]);
   const [adminNovels, setAdminNovels] = useState<Novel[]>([]);
   const [adminComments, setAdminComments] = useState<Comment[]>([]);
+  const adminFetchGeneration = useRef(0);
   const [readerIndentMode, setReaderIndentMode] = useState<ReaderIndentMode>(() => loadReaderIndentMode());
   const [isLocalDataLoaded, setIsLocalDataLoaded] = useState(isSupabaseMode);
   const readRequestIdRef = useRef(0);
@@ -167,7 +193,8 @@ const App: React.FC = () => {
       setIsLocalDataLoaded(true);
     }
 
-    const savedHiddenNovelIds = localStorage.getItem(HIDDEN_IDS_STORAGE_KEY);
+    if (isSupabaseMode) localStorage.removeItem(HIDDEN_IDS_STORAGE_KEY);
+    const savedHiddenNovelIds = isSupabaseMode ? null : localStorage.getItem(HIDDEN_IDS_STORAGE_KEY);
     if (savedHiddenNovelIds) {
       try {
         setHiddenNovelIds(JSON.parse(savedHiddenNovelIds));
@@ -201,6 +228,7 @@ const App: React.FC = () => {
   useEffect(() => {
     if (!isSupabaseMode || !supabase) return;
     let cancelled = false;
+    adminFetchGeneration.current++;
     if (cacheAuthUserIdRef.current !== authUserId) {
       cacheAuthUserIdRef.current = authUserId;
       clearNovelReadCache();
@@ -351,7 +379,7 @@ const App: React.FC = () => {
   }, [activeNovelId, view]);
 
   useEffect(() => {
-    if (!isSupabaseMode && !isLocalDataLoaded) return;
+    if (isSupabaseMode || !isLocalDataLoaded) return;
     localStorage.setItem(HIDDEN_IDS_STORAGE_KEY, JSON.stringify(hiddenNovelIds));
   }, [hiddenNovelIds, isLocalDataLoaded, isSupabaseMode]);
 
@@ -369,6 +397,7 @@ const App: React.FC = () => {
   // --- Supabase: 全件取得（管理画面用） ---
   const fetchAllForAdmin = async () => {
     if (!supabase) return;
+    const generation = ++adminFetchGeneration.current;
     setIsLoading(true);
     try {
       const { data: novelsData, error: novelsError } = await supabase
@@ -409,6 +438,7 @@ const App: React.FC = () => {
         vote: c.vote,
       }));
 
+      if (generation !== adminFetchGeneration.current) return;
       setAdminNovels(mappedNovels);
       setAdminComments(mappedComments);
       const serverHiddenIds = mappedNovels.filter((n) => n.isHidden).map((n) => n.id);
@@ -503,7 +533,9 @@ const App: React.FC = () => {
       }
       evictNovelReadCache(commentToSave.novelId);
       clearNovelListCache();
+      if (readNovelRef.current?.id !== commentToSave.novelId) return true;
       setReadComments((prev) => {
+        if (readNovelRef.current?.id !== commentToSave.novelId) return prev;
         const next = [...prev, commentToSave];
         const currentNovel = readNovelRef.current;
         if (currentNovel?.id === commentToSave.novelId) {
@@ -518,25 +550,20 @@ const App: React.FC = () => {
   }, [isSupabaseMode]);
 
 
-  const handleEditNovel = async (id: string, patch: Pick<Novel, 'title' | 'description' | 'authorMessage' | 'author' | 'body'>) => {
+  type EditorialFields = Pick<Novel, 'title' | 'description' | 'authorMessage' | 'author' | 'body'>;
+  const mutateNovel = async (id: string, operation: string, patch: unknown = null, expected: unknown = null) => {
+    const { data, error } = await supabase!.rpc('admin_novel_mutate', { target_id: id, operation, expected, patch });
+    if (error || data !== true) throw new Error(error?.code === '40001'
+      ? '作品が更新または削除されています。入力を保持して最新版を確認してください。'
+      : '処理結果を確認できませんでした。一覧を再取得してください。');
+  };
+  const handleEditNovel = async (id: string, patch: EditorialFields, original: EditorialFields) => {
     if (!isAdminAuthenticated) {
       throw new Error('管理者認証が必要です。');
     }
 
     if (isSupabaseMode && supabase) {
-      const { error } = await supabase
-        .from('novels')
-        .update({
-          title: patch.title,
-          description: patch.description || null,
-          author_message: patch.authorMessage || null,
-          author: patch.author,
-          body: patch.body,
-        })
-        .eq('id', id);
-      if (error) {
-        throw new Error('投稿の更新に失敗しました。入力内容を保持しています。');
-      }
+      await mutateNovel(id, 'edit', patch, { ...original, description: original.description || '', authorMessage: original.authorMessage || '' });
     }
 
     if (isSupabaseMode) {
@@ -554,15 +581,7 @@ const App: React.FC = () => {
     }
 
     if (isSupabaseMode && supabase) {
-      const { error: commentDeleteError } = await supabase.from('comments').delete().eq('novel_id', id);
-      if (commentDeleteError) {
-        throw new Error('コメント削除に失敗しました。状態を確認してください。');
-      }
-
-      const { error: novelDeleteError } = await supabase.from('novels').delete().eq('id', id);
-      if (novelDeleteError) {
-        throw new Error('投稿削除に失敗しました。関連コメントの状態を確認してください。');
-      }
+      await mutateNovel(id, 'delete');
     }
 
     if (isSupabaseMode) {
@@ -588,10 +607,7 @@ const App: React.FC = () => {
     }
 
     if (isSupabaseMode && supabase) {
-      const { error } = await supabase.from('novels').update({ is_hidden: nextHidden }).eq('id', id);
-      if (error) {
-        throw new Error('表示状態の同期に失敗しました。');
-      }
+      await mutateNovel(id, 'hide', { value: nextHidden });
     }
     setHiddenNovelIds((prev) => toggleHiddenNovelId(prev, id, nextHidden));
     if (isSupabaseMode) {
@@ -610,10 +626,7 @@ const App: React.FC = () => {
     }
 
     if (isSupabaseMode && supabase) {
-      const { error } = await supabase.from('novels').update({ is_hidden: nextHidden }).in('id', ids);
-      if (error) {
-        throw new Error('一括操作の同期に失敗しました。');
-      }
+      await mutateNovel('', 'bulk_hide', { ids, value: nextHidden });
     }
     setHiddenNovelIds((prev) => {
       let next = [...prev];
@@ -653,10 +666,7 @@ const App: React.FC = () => {
     }
 
     if (isSupabaseMode && supabase) {
-      const { error } = await supabase.from('novels').update({ is_ryuseigai: nextRyuseigai }).eq('id', id);
-      if (error) {
-        throw new Error('流星垓状態の同期に失敗しました。');
-      }
+      await mutateNovel(id, 'ryuseigai', { value: nextRyuseigai });
     }
     if (isSupabaseMode) {
       setAdminNovels((prev) => prev.map((n) => (n.id === id ? { ...n, isRyuseigai: nextRyuseigai } : n)));
@@ -945,6 +955,9 @@ const App: React.FC = () => {
   };
 
   const handleAdminLogout = async () => {
+    adminFetchGeneration.current++;
+    setAdminNovels([]);
+    setAdminComments([]);
     if (isSupabaseMode && supabase) {
       await supabase.auth.signOut();
     }
@@ -959,7 +972,7 @@ const App: React.FC = () => {
       <a href="#main-content" className="skip-link">本文へスキップ</a>
       <div className="site-panel">
         {/* 作品ページ（read/post）と流星垓には通常ヘッダを表示しない */}
-        {view === 'admin' && <header className="admin-topbar"><strong><a href={BASE_PATH + '/'} onClick={e => { e.preventDefault(); navigate('/'); }}>アリの穴NEO</a> <span>管理</span></strong><a href={BASE_PATH + '/'} onClick={e => { e.preventDefault(); navigate('/'); }}>サイトを見る</a>{isAdminAuthenticated && <button onClick={handleAdminLogout}>ログアウト</button>}</header>}
+        {view === 'admin' && <header className="admin-topbar"><strong><a href={BASE_PATH + '/'} onClick={e => { e.preventDefault(); void leaveDrafts(() => navigate('/')); }}>アリの穴NEO</a> <span>管理</span></strong><a href={BASE_PATH + '/'} onClick={e => { e.preventDefault(); void leaveDrafts(() => navigate('/')); }}>サイトを見る</a>{isAdminAuthenticated && <button onClick={() => void leaveDrafts(() => void handleAdminLogout())}>ログアウト</button>}</header>}
         {view !== 'admin' && view !== 'read' && view !== 'post' && view !== 'ryuseigai' && view !== 'ryuseigai-read' && (<>
         {/* 上部ナビ (右寄せ: オリジナルCGI準拠) */}
         <div className="top-nav">
@@ -1086,9 +1099,9 @@ const App: React.FC = () => {
             <div className="admin-layout"><aside className="admin-sidebar">
             <button className="admin-primary" type="button" disabled={!isSupabaseMode || !authUserId} onClick={() => setShowAdminDrafts(true)}>＋ 自分の原稿</button>
             <button type="button" className="classic-button"
-              onClick={() => setShowAdminDrafts(false)} aria-current={!showAdminDrafts ? 'page' : undefined}>作品管理</button>
+              onClick={() => void leaveDrafts(() => setShowAdminDrafts(false))} aria-current={!showAdminDrafts ? 'page' : undefined}>作品管理</button>
             </aside><div className="admin-content">
-            {showAdminDrafts && isSupabaseMode && authUserId ? <AdminDrafts key={authUserId} userId={authUserId}
+            {showAdminDrafts && isSupabaseMode && authUserId ? <AdminDrafts key={authUserId} userId={authUserId} leaveGuard={draftLeaveGuard}
               onPublished={() => { clearNovelListCache(); clearNovelReadCache(); void fetchAllForAdmin(); }} /> : (
             <AdminDashboard
               novels={isSupabaseMode ? adminNovels : novels}

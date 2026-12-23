@@ -211,6 +211,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
           role="tab"
           id="post-tab-input"
           aria-selected={mode === 'input'}
+          disabled={isSubmitting}
           aria-controls="post-panel-input"
           className={`post-form-tab${mode === 'input' ? ' post-form-tab--active' : ''}`}
           onClick={() => setMode('input')}
@@ -222,6 +223,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
           role="tab"
           id="post-tab-preview"
           aria-selected={mode === 'preview'}
+          disabled={isSubmitting}
           aria-controls="post-panel-preview"
           className={`post-form-tab${mode === 'preview' ? ' post-form-tab--active' : ''}`}
           onClick={switchToPreview}
@@ -436,7 +438,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
             >
               {isSubmitting ? '送信中...' : '投稿する'}
             </button>
-            <button type="button" className="classic-button" onClick={() => setMode('input')}>
+            <button type="button" className="classic-button" disabled={isSubmitting} onClick={() => setMode('input')}>
               入力に戻る
             </button>
           </>
