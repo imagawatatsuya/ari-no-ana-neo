@@ -400,6 +400,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
               <td className="article-body">
                 <FootnoteRenderer
                   preview
+                  previewPosition={previewReturn.previewPosition}
                   onPreviewEdit={returnToEdit}
                   onEditNote={target => applyRevision(editPreviewNote(area.current?.value ?? body, target))}
                   content={body}

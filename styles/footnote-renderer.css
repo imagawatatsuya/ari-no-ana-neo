@@ -336,3 +336,4 @@ main:has(.overflow-y-auto .has-margins) {
   outline: 2px solid #287ac9;
   outline-offset: 2px;
 }
+.article-paragraphs ::highlight(preview-position) { background: #8fc5ff; color: inherit; }
