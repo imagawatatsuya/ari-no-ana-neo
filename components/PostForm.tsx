@@ -9,6 +9,8 @@ import { AuthorIndentModeControl } from './AuthorIndentModeControl';
 import { formatReaderBody } from '../services/jisageAdapter';
 import { BASE_PATH, navigate } from '../router';
 import { clearPostDraft, readPostDraft, writePostDraft } from '../lib/draftStorage';
+import { usePreviewReturn } from './usePreviewReturn';
+import { PreviewReturnButton } from './PreviewReturnButton';
 
 interface PostFormProps {
   onPost: (novel: Novel) => Promise<SubmitResult>;
@@ -41,6 +43,8 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
   const [isDraftLoaded, setIsDraftLoaded] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<EditorHandle>(null);
+  const previewReturn = usePreviewReturn(area, mode === 'preview', () => { if (validate()) switchToPreview(); });
+  const returnToEdit = (position?: number) => { previewReturn.returnAt(position); setMode('input'); };
   const [hint, setHint] = useState('');
   const applyRevision = (change: Revision) => {
     const scroll = area.current?.scrollTop ?? 0;
@@ -101,6 +105,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
   const switchToPreview = () => {
     setFieldErrors({});
     setFormMessage(null);
+    previewReturn.capture();
     setMode('preview');
   };
 
@@ -214,7 +219,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
           disabled={isSubmitting}
           aria-controls="post-panel-input"
           className={`post-form-tab${mode === 'input' ? ' post-form-tab--active' : ''}`}
-          onClick={() => setMode('input')}
+          onClick={() => { if (mode === 'preview') returnToEdit(); else setMode('input'); }}
         >
           入力
         </button>
@@ -395,6 +400,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
               <td className="article-body">
                 <FootnoteRenderer
                   preview
+                  onPreviewEdit={returnToEdit}
                   onEditNote={target => applyRevision(editPreviewNote(area.current?.value ?? body, target))}
                   content={body}
                   indentMode="author"
@@ -423,6 +429,8 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
         </div>
       </div>
 
+      {mode === 'preview' && <PreviewReturnButton footer disabled={isSubmitting} onReturn={() => returnToEdit()} />}
+
       <div className="post-form-actions">
         {mode === 'input' ? (
           <button type="button" className="classic-button post-form-action-primary" onClick={switchToPreview}>
@@ -438,9 +446,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
             >
               {isSubmitting ? '送信中...' : '投稿する'}
             </button>
-            <button type="button" className="classic-button" disabled={isSubmitting} onClick={() => setMode('input')}>
-              入力に戻る
-            </button>
+            <PreviewReturnButton disabled={isSubmitting} onReturn={() => returnToEdit()} />
           </>
         )}
         <button type="button" className="classic-button" disabled={isSubmitting} onClick={handleClear}>

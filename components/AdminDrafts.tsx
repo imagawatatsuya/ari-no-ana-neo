@@ -6,6 +6,8 @@ import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationToo
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { AuthorIndentModeControl } from './AuthorIndentModeControl';
 import { formatReaderBody } from '../services/jisageAdapter';
+import { usePreviewReturn } from './usePreviewReturn';
+import { PreviewReturnButton } from './PreviewReturnButton';
 
 type Entry = { id: string; revision: number; label: string; updatedAt: string; trashedAt: string | null; publishedId: string | null };
 type Current = { id: string; revision: number; publishedId: string | null };
@@ -30,6 +32,8 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const area = useRef<HTMLTextAreaElement>(null);
+  const previewReturn = usePreviewReturn(area, preview, () => { setPreview(true); setConfirm(false); });
+  const returnToEdit = (position?: number) => { previewReturn.returnAt(position); setPreview(false); setConfirm(false); };
   const editor = useRef<EditorHandle>(null);
   const generation = useRef(0);
   const running = useRef(false);
@@ -284,8 +288,11 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
           <textarea ref={area} aria-label="本文" maxLength={100000} value={fields.body} onChange={e => change({ body: e.target.value })} />
         </ManuscriptEditor></AnnotationTools>}
       {preview && <FootnoteRenderer content={fields.body} preview indentMode="author" authorIndentMode={fields.authorIndentMode}
+        onPreviewEdit={returnToEdit}
         formatBody={formatReaderBody} onEditNote={target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />}
-      <button onClick={saveClick}>保存</button><button onClick={() => { setPreview(!preview); setConfirm(false); }}>{preview ? '入力に戻る' : 'プレビュー'}</button>
+      {preview && <PreviewReturnButton footer onReturn={() => returnToEdit()} />}
+      <button onClick={saveClick}>保存</button>{preview ? <PreviewReturnButton onReturn={() => returnToEdit()} /> :
+        <button onClick={() => { previewReturn.capture(); setPreview(true); setConfirm(false); }}>プレビュー</button>}
       {current && <button onClick={() => void run(async valid => {
         if (!window.confirm('現在の編集内容を別の下書きとして保存しますか？')) return;
         const saved = await save(valid, fields, null);

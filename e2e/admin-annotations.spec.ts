@@ -11,7 +11,7 @@ test('admin inserts ruby and previews without saving until requested', async ({ 
   await page.getByRole('button', { name: 'ルビ', exact: true }).click();
   await expect(body).toHaveValue('｜夏目漱石《》の文章');
   await page.getByRole('button', { name: 'プレビュー', exact: true }).click();
-  await expect(page.getByRole('button', { name: '入力に戻る' })).toBeVisible();
-  await page.getByRole('button', { name: '入力に戻る' }).click();
+  await expect(page.getByRole('button', { name: /編集に戻る/ }).first()).toBeVisible();
+  await page.getByRole('button', { name: /編集に戻る/ }).first().click();
   await expect(body).toHaveValue('｜夏目漱石《》の文章');
 });

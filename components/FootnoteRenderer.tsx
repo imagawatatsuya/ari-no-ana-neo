@@ -29,6 +29,7 @@ type FootnoteRendererProps = {
   content: string;
   preview?: boolean;
   onEditNote?: (target: NoteEdit) => void;
+  onPreviewEdit?: (position: number) => void;
   indentMode?: ReaderIndentMode;
   authorIndentMode?: AuthorIndentMode;
   footnoteMode?: FootnoteMode;
@@ -277,6 +278,62 @@ export function annotationSummary(content: string) {
     .replace(/[｜|]([^｜|《》\r\n]+)《[^｜|《》\r\n]+》/gu, '$1');
 }
 
+// Map displayed text back to UTF-16 offsets in the original manuscript.
+// Annotation markers and ruby readings have no corresponding visible base text.
+function previewOffsets(content: string, displayed: string): number[] | null {
+  const source = content.replace(/\r\n?/g, '\n');
+  const body = parseNotes(source).body;
+  const chars: { char: string; offset: number }[] = [];
+  const append = (start: number, end: number) => {
+    for (let i = start; i < end; i++) chars.push({ char: body[i], offset: i });
+  };
+  const plain = (start: number, end: number) => {
+    const part = body.slice(start, end);
+    let cursor = 0;
+    for (const m of part.matchAll(/[｜|]([^｜|《》\[\]［］\r\n]+)《([^｜|《》\r\n]+)》/gu)) {
+      append(start + cursor, start + m.index!);
+      append(start + m.index! + 1, start + m.index! + 1 + m[1].length);
+      cursor = m.index! + m[0].length;
+    }
+    append(start + cursor, end);
+  };
+  let cursor = 0;
+  for (const m of body.matchAll(reference)) {
+    plain(cursor, m.index!);
+    const term = sourceOf(m).term;
+    if (term) {
+      const start = m.index! + (/[\[［]/u.test(m[0][0]) ? 1 : 0);
+      const base = term.match(/^[｜|]([^｜|《》]+)《[^》]+》$/u);
+      if (base) append(start + 1, start + 1 + base[1].length);
+      else plain(start, start + term.length);
+    }
+    cursor = m.index! + m[0].length;
+  }
+  plain(cursor, body.length);
+  const offsets: number[] = [];
+  let i = 0;
+  for (let j = 0; j < displayed.length; j++) {
+    const ch = displayed[j];
+    if (/\s/u.test(ch)) {
+      offsets.push(chars[i]?.offset ?? body.length);
+      if (chars[i] && /\s/u.test(chars[i].char)) i++;
+      continue;
+    }
+    while (chars[i] && /\s/u.test(chars[i].char)) i++;
+    if (!chars[i] || chars[i].char !== ch) return null;
+    offsets.push(chars[i++].offset);
+  }
+  offsets.push(chars[i]?.offset ?? body.length);
+  if (content.includes('\r')) return offsets.map(n => {
+    let raw = n;
+    for (let p = source.indexOf('\n'); p >= 0 && p < n; p = source.indexOf('\n', p + 1)) {
+      if (content[raw] === '\n') raw++;
+    }
+    return Math.min(raw, content.length);
+  });
+  return offsets;
+}
+
 function finishHighlight(event: Event) {
   if (event.target !== event.currentTarget || (event as AnimationEvent).animationName !== 'note-highlight') return;
   const target = event.currentTarget as Element;
@@ -518,6 +575,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   content,
   preview = false,
   onEditNote,
+  onPreviewEdit,
   indentMode = 'none',
   authorIndentMode = 'raw',
   footnoteMode = 'scroll',
@@ -803,7 +861,27 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
           </div>}
         </li>)}</ul>
       </div>}
-      <div className="article-paragraphs">
+      <div className="article-paragraphs" onDoubleClick={onPreviewEdit ? event => {
+        const target = event.target as Element;
+        if (target.closest('a,button,rt,rp,.margin-source,input,textarea')) return;
+        const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null; caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null };
+        const range = doc.caretRangeFromPoint?.(event.clientX, event.clientY);
+        const point = range ? { node: range.startContainer, offset: range.startOffset } : (() => {
+          const p = doc.caretPositionFromPoint?.(event.clientX, event.clientY);
+          return p ? { node: p.offsetNode, offset: p.offset } : null;
+        })();
+        if (!point || point.node.nodeType !== Node.TEXT_NODE) return;
+        const walker = document.createTreeWalker(event.currentTarget, NodeFilter.SHOW_TEXT);
+        let displayed = '', position = -1;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (node.parentElement?.closest('rt,rp,button,sup')) continue;
+          if (node === point.node) position = displayed.length + point.offset;
+          displayed += node.textContent ?? '';
+        }
+        if (position < 0) return;
+        const offsets = previewOffsets(content, displayed);
+        if (offsets && offsets[position] !== undefined) onPreviewEdit(offsets[position]);
+      } : undefined}>
         {bodyNodes}
       </div>
 
