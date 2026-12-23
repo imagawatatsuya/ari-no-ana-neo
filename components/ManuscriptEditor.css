@@ -4,7 +4,7 @@
 .manuscript-editor textarea {
   display: block;
   resize: vertical;
-  scroll-margin-block: 12px 80px;
+  scroll-margin-block: 72px 12px;
   /* Reserve leading even when the author omits the blank line. */
   line-height: 1.8;
   padding-block: 8px;
