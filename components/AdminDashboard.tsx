@@ -6,6 +6,7 @@ import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationToo
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { formatReaderBody } from '../services/jisageAdapter';
 import { usePreviewReturn } from './usePreviewReturn';
+import { NearbyPreview } from './NearbyPreview';
 import { PreviewReturnButton } from './PreviewReturnButton';
 
 type FilterTab = 'all' | 'published' | 'hidden';
@@ -52,7 +53,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const area = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<EditorHandle>(null);
   const previewReturn = usePreviewReturn(area, preview, () => setPreview(true));
-  const returnToEdit = (position?: number) => { previewReturn.returnAt(position); setPreview(false); };
+  const returnToEdit = (position?: number, index?: number) => { previewReturn.returnAt(position, index); setPreview(false); };
   const apply = (revision: Revision) => {
     if (revision.text.length > 100000) { setHint('本文は100000文字以内にしてください。'); return; }
     const scroll = area.current?.scrollTop ?? 0;
@@ -333,6 +334,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onChange={e => { setFields({ ...fields, body: e.target.value }); setHint(''); }} />
           </ManuscriptEditor>
         </AnnotationTools>}
+      {!preview && <NearbyPreview area={area} disabled={busy} onPreview={() => { previewReturn.capture(); setPreview(true); }} />}
       {preview && <PreviewReturnButton footer disabled={busy} onReturn={() => returnToEdit()} />}
     </fieldset>
   </div>;

@@ -29,8 +29,8 @@ type FootnoteRendererProps = {
   content: string;
   preview?: boolean;
   onEditNote?: (target: NoteEdit) => void;
-  onPreviewEdit?: (position: number) => void;
-  previewPosition?: { offset: number } | null;
+  onPreviewEdit?: (position: number, marginIndex?: number) => void;
+  previewPosition?: { offset: number; marginIndex?: number } | null;
   indentMode?: ReaderIndentMode;
   authorIndentMode?: AuthorIndentMode;
   footnoteMode?: FootnoteMode;
@@ -404,7 +404,7 @@ function readingArea(anchor: HTMLElement) {
 function MarginRail({ notes, onVisibility, onEdit }: {
   notes: MarginNote[];
   onVisibility: (visible: boolean) => void;
-  onEdit?: (key: string, element?: HTMLElement, x?: number, y?: number) => void;
+  onEdit?: (key: string, element?: HTMLElement, x?: number, y?: number, index?: number) => void;
 }) {
   const rail = useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
@@ -449,7 +449,7 @@ function MarginRail({ notes, onVisibility, onEdit }: {
 }
 
 function MarginLayer({ current, dismiss, close, switching, onEdit }: {
-  onEdit?: (key: string, element?: HTMLElement, x?: number, y?: number) => void;
+  onEdit?: (key: string, element?: HTMLElement, x?: number, y?: number, index?: number) => void;
   current: OpenNote;
   dismiss: () => void;
   close: React.MutableRefObject<() => void>;
@@ -607,7 +607,7 @@ function MarginLayer({ current, dismiss, close, switching, onEdit }: {
       <button type="button" aria-label="閉じる" onClick={() => close.current()}>✕</button>
       <b onDoubleClick={onEdit ? () => {
         if (clickTimer.current) clearTimeout(clickTimer.current);
-        onEdit(note.id);
+        onEdit(note.id, undefined, 0, 0, note.index);
       } : undefined}>※{note.index}</b>{' '}
       <span className="note-text" onDoubleClick={onEdit ? e => {
         if (clickTimer.current) clearTimeout(clickTimer.current);
@@ -752,9 +752,13 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   React.useLayoutEffect(dismiss, [content, segmentBody, indentMode, authorIndentMode, dismiss]);
 
   const { body, margins, footnotes, warnings } = useMemo(() => parseNotes(content, preview), [content, preview]);
-  const editExplanation = onPreviewEdit && preview ? (key: string, element?: HTMLElement, x?: number, y?: number) => {
+  const editExplanation = onPreviewEdit && preview ? (key: string, element?: HTMLElement, x?: number, y?: number, explicitIndex?: number) => {
     const position = noteEditPosition(content, key, element, x, y);
-    if (position !== undefined) onPreviewEdit(position);
+    if (position !== undefined) {
+      const source = element?.closest<HTMLElement>('[data-margin-index]');
+      const index = source?.dataset.marginIndex;
+      onPreviewEdit(position, explicitIndex ?? (index ? Number(index) : undefined));
+    }
   } : undefined;
   const mainContent = useMemo(() => formatBody(body, indentMode, authorIndentMode),
     [body, indentMode, authorIndentMode, formatBody]);
@@ -790,7 +794,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
             <button type="button" className="margin-anchor" aria-label={'傍注 ' + note.index}
               onDoubleClick={editExplanation ? () => {
                 if (marginClickTimer.current) clearTimeout(marginClickTimer.current);
-                editExplanation(note.id);
+                editExplanation(note.id, undefined, 0, 0, note.index);
               } : undefined}
               aria-expanded={wide ? undefined : open?.note === note}
               onClick={event => {
@@ -933,14 +937,44 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     const field = fields.find((f, i) => previewPosition.offset >= f.start &&
       previewPosition.offset < (fields[i + 1]?.start ?? source.length + 1));
     if (field) {
-      const margin = margins.find(n => n.id === field.key);
+      const margin = margins.find(n => n.id === field.key && n.index === previewPosition.marginIndex)
+        ?? margins.find(n => n.id === field.key);
       const foot = footnotes.find(n => n.id === field.key);
       const target = foot ? root.current?.querySelector<HTMLElement>('#footnote-' + foot.index)
         : margin ? root.current?.querySelector<HTMLElement>('.margin-rail [data-margin-index="' + margin.index + '"]') : null;
       const fallback = margin ? root.current?.querySelector<HTMLElement>('.margin-anchor[aria-label="傍注 ' + margin.index + '"]') : null;
       const reveal = target && target.getClientRects().length ? target : fallback;
       if (reveal) {
-        if (reveal === fallback && fallback && !wide && !open) fallback.click();
+        if (reveal === fallback && fallback && !wide && !open) {
+          reveal.scrollIntoView({ block: 'center', behavior: 'instant' });
+          fallback.click();
+          return;
+        }
+        const textElement = reveal.querySelector('.note-text') ?? reveal;
+        const value = source.slice(field.end, fields[fields.indexOf(field) + 1]?.start ?? source.length).trimEnd();
+        const text = textElement.textContent ?? '';
+        const relative = Math.max(0, previewPosition.offset - field.end);
+        const start = text.indexOf(value);
+        if (start >= 0 && value.length) {
+          let offset = start + Math.min(relative, value.length - 1);
+          const walker = document.createTreeWalker(textElement, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (node.parentElement?.closest('rt,rp')) continue;
+            if (offset >= (node.textContent?.length ?? 0)) { offset -= node.textContent?.length ?? 0; continue; }
+            const range = document.createRange();
+            range.setStart(node, offset); range.setEnd(node, offset + 1);
+            const rect = range.getBoundingClientRect();
+            if (rect.height) {
+              if (typeof Highlight !== 'undefined' && CSS.highlights) {
+                CSS.highlights.set('preview-position', new Highlight(range));
+                window.setTimeout(() => CSS.highlights.delete('preview-position'), 1200);
+              }
+              window.scrollBy({ top: rect.top - innerHeight / 2, behavior: 'instant' });
+              return;
+            }
+            break;
+          }
+        }
         reveal.scrollIntoView({ block: 'center', behavior: 'instant' }); highlight(reveal);
       }
       return;
@@ -995,7 +1029,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     }
     }); });
     return () => { cancelAnimationFrame(frame); cancelAnimationFrame(second); };
-  }, [previewPosition, content]);
+  }, [previewPosition, content, open, wide]);
 
   return (
     <div ref={root} className={margins.length ? 'footnote-container has-margins' : 'footnote-container'}>
