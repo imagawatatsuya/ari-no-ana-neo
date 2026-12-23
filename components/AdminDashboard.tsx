@@ -5,6 +5,8 @@ import { FootnoteMode, FootnoteRenderer } from './FootnoteRenderer';
 import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { formatReaderBody } from '../services/jisageAdapter';
+import { usePreviewReturn } from './usePreviewReturn';
+import { PreviewReturnButton } from './PreviewReturnButton';
 
 type FilterTab = 'all' | 'published' | 'hidden';
 type EditFields = Pick<Novel, 'title' | 'description' | 'authorMessage' | 'author' | 'body'>;
@@ -48,6 +50,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [hint, setHint] = useState('');
   const area = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<EditorHandle>(null);
+  const previewReturn = usePreviewReturn(area, preview, () => setPreview(true));
+  const returnToEdit = (position?: number) => { previewReturn.returnAt(position); setPreview(false); };
   const apply = (revision: Revision) => {
     if (revision.text.length > 100000) { setHint('本文は100000文字以内にしてください。'); return; }
     const scroll = area.current?.scrollTop ?? 0;
@@ -306,6 +310,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     <fieldset className="admin-edit-fields" disabled={busy} aria-label="投稿の編集">
       <div ref={editActions} className={'admin-edit-actions' + (actionsFloating ? ' is-floating' : '')}>
         <div className="admin-edit-buttons">
+          {preview && <PreviewReturnButton onReturn={() => returnToEdit()} />}
           <button type="button" className="admin-primary" disabled={busy} onClick={save}>{busy ? '保存中...' : '保存'}</button>
           <button type="button" disabled={busy} onClick={cancelEdit}>キャンセル</button>
         </div>
@@ -314,8 +319,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <label>副題<input type="text" maxLength={MAX_DESCRIPTION} value={fields.description || ''} onChange={e => setFields({ ...fields, description: e.target.value })} /></label>
       <label>作者からのメッセージ<textarea maxLength={MAX_AUTHOR_MESSAGE} value={fields.authorMessage || ''} onChange={e => setFields({ ...fields, authorMessage: e.target.value })} /></label>
       <label>名前<input type="text" value={fields.author} onChange={e => setFields({ ...fields, author: e.target.value })} /></label>
-      <button type="button" onClick={() => setPreview(!preview)}>{preview ? '入力に戻る' : 'プレビュー'}</button>
+      {!preview && <button type="button" onClick={() => { previewReturn.capture(); setPreview(true); }}>プレビュー</button>}
       {preview ? <FootnoteRenderer content={fields.body} preview indentMode="author" authorIndentMode={novels.find(n => n.id === editingId)?.authorIndentMode} formatBody={formatReaderBody}
+        onPreviewEdit={returnToEdit}
         footnoteMode={footnoteMode} onEditNote={target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />
         : <AnnotationTools area={area} apply={apply} hint={hint} setHint={setHint}>
           <ManuscriptEditor ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
@@ -323,6 +329,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onChange={e => { setFields({ ...fields, body: e.target.value }); setHint(''); }} />
           </ManuscriptEditor>
         </AnnotationTools>}
+      {preview && <PreviewReturnButton footer onReturn={() => returnToEdit()} />}
     </fieldset>
   </div>;
   const changePage = (next: number) => {

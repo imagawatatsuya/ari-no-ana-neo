@@ -325,3 +325,14 @@ main:has(.overflow-y-auto .has-margins) {
     margin-inline: auto;
   }
 }
+.preview-return-footer {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin: 24px 0 12px;
+  cursor: pointer;
+}
+.preview-return-focus {
+  outline: 2px solid #287ac9;
+  outline-offset: 2px;
+}
