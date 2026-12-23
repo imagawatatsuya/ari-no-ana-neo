@@ -1,3 +1,5 @@
+import { FORMAT_HEADER, formatHeaderLength, formatSpans } from '../components/FootnoteRenderer';
+
 export interface TextFragmenterOptions {
   targetMin?: number;
   targetMax?: number;
@@ -63,6 +65,25 @@ const tokenize = (text: string): Unit[] => {
     lastIndex = matchIndex + token.length;
   }
   pushPlainText(text.slice(lastIndex));
+  return units;
+};
+
+// Keep a complete formatted range together when splitting a V1 manuscript.
+// The renderer supplies the header for this check after removing it for display.
+const formatUnits = (text: string): Unit[] => {
+  const spans = formatSpans(FORMAT_HEADER + '\n' + text);
+  if (!spans.length) return tokenize(text);
+  const base = FORMAT_HEADER.length + 1;
+  const units: Unit[] = [];
+  let cursor = 0;
+  for (const span of spans) {
+    const start = span.start - base, end = span.end - base;
+    units.push(...tokenize(text.slice(cursor, start)));
+    const token = text.slice(start, end);
+    units.push({ text: token, length: Math.max(1, splitGraphemes(text.slice(span.bodyStart - base, span.bodyEnd - base)).length), protected: true });
+    cursor = end;
+  }
+  units.push(...tokenize(text.slice(cursor)));
   return units;
 };
 
@@ -141,8 +162,9 @@ const splitTextBlock = (
   targetMin: number,
   targetMax: number,
   hardMax: number,
+  formatted = false,
 ): Extract<TextFragment, { type: 'fragment' }>[] => {
-  const units = tokenize(text);
+  const units = formatted ? formatUnits(text) : tokenize(text);
   const fragments: Extract<TextFragment, { type: 'fragment' }>[] = [];
   let startIndex = 0;
 
@@ -186,14 +208,26 @@ export const fragmentText = (
   input: string,
   options: TextFragmenterOptions = {},
 ): TextFragment[] => {
-  const text = String(input ?? '')
+  const header = formatHeaderLength(String(input ?? ''));
+  const text = String(input ?? '').slice(header)
     .replace(/\r\n/gu, '\n')
     .replace(/\r/gu, '\n')
     .replace(/^\n+|\n+$/gu, '');
   if (!text.trim()) return [];
 
   const { targetMin, targetMax, hardMax } = normalizeOptions(options);
-  const parts = text.split(/(\n{2,})/gu);
+  // A formatted block may span blank lines. Keep it intact before splitting.
+  const spans = header ? formatSpans(FORMAT_HEADER + '\n' + text) : [];
+  const base = FORMAT_HEADER.length + 1;
+  const parts: string[] = [];
+  let cursor = 0;
+  const splitPlain = (part: string) => parts.push(...part.split(/(\n{2,})/gu));
+  for (const span of spans) {
+    splitPlain(text.slice(cursor, span.start - base));
+    parts.push(text.slice(span.start - base, span.end - base));
+    cursor = span.end - base;
+  }
+  splitPlain(text.slice(cursor));
   const result: TextFragment[] = [];
 
   for (const part of parts) {
@@ -205,7 +239,7 @@ export const fragmentText = (
       continue;
     }
 
-    const fragments = splitTextBlock(part, targetMin, targetMax, hardMax);
+    const fragments = splitTextBlock(part, targetMin, targetMax, hardMax, !!header);
     rebalanceLeadingPunctuation(fragments);
     result.push(...fragments.filter((fragment) => fragment.text.length > 0));
   }

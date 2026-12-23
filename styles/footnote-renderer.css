@@ -337,3 +337,27 @@ main:has(.overflow-y-auto .has-margins) {
   outline-offset: 2px;
 }
 .article-paragraphs ::highlight(preview-position) { background: #8fc5ff; color: inherit; }
+
+.article-paragraphs .manuscript-heading {
+  font-family: inherit;
+  text-align: start;
+  font-feature-settings: "palt";
+  line-height: 1.45;
+  margin: 1.5em 0 .65em;
+}
+.article-paragraphs h1.manuscript-heading { font-size: 1.5em; text-align: center; margin-top: 2em; }
+.article-paragraphs h2.manuscript-heading { font-size: 1.25em; }
+.article-paragraphs h3.manuscript-heading { font-size: 1.1em; }
+.manuscript-block { margin: 1em 0; padding-inline: 1.25em; }
+.manuscript-引用 { border-inline-start: 2px solid var(--footnote-border, #999); }
+.manuscript-作中資料 { border: 1px solid var(--footnote-border, #999); padding-block: .7em; }
+.manuscript-出典 { text-align: end; font-size: .9em; }
+.manuscript-傍点, .manuscript-丸傍点, .manuscript-白丸傍点 {
+  text-emphasis-position: over right;
+}
+.manuscript-傍点 { text-emphasis-style: sesame; }
+.manuscript-丸傍点 { text-emphasis-style: filled circle; }
+.manuscript-白丸傍点 { text-emphasis-style: open circle; }
+.manuscript-inline:has(ruby) { text-emphasis-position: under right; }
+.manuscript-太字 { font-weight: bold; }
+.manuscript-取消線 { text-decoration: line-through; }

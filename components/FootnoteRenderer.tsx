@@ -4,6 +4,61 @@
  */
 import React, { useMemo, useState, useRef, useEffect, useCallback, Fragment } from 'react';
 import { createPortal } from 'react-dom';
+// The original manuscript remains the storage format. Only the exact first
+// line opts into these annotations.
+export const FORMAT_HEADER = '［＃ari:組版V1］';
+export const formatKinds = ['大見出し', '中見出し', '小見出し', '傍点', '丸傍点', '白丸傍点', '太字', '取消線',
+  'ari:引用', 'ari:書簡', 'ari:作中資料', 'ari:出典'] as const;
+export type FormatKind = typeof formatKinds[number];
+export type FormatSpan = { kind: FormatKind; start: number; bodyStart: number; bodyEnd: number; end: number; children: FormatSpan[] };
+export const isBlockKind = (kind: FormatKind) => kind.includes('見出し') || kind.startsWith('ari:');
+export const formatOpening = (kind: FormatKind) => '［＃' + kind + '］';
+export const formatClosing = (kind: FormatKind) => '［＃' + kind + '終わり］';
+export function formatHeaderLength(text: string): number {
+  const match = text.match(/^(?:\uFEFF)?［＃ari:組版V1］(?:\r\n|\n|\r|$)/u);
+  return match?.[0].length ?? 0;
+}
+
+// Only balanced, properly nested pairs are interpreted. Unmatched markers
+// remain ordinary text. Limit nesting to keep parsing and rendering bounded.
+export function formatSpans(text: string): FormatSpan[] {
+  const header = formatHeaderLength(text);
+  if (!header) return [];
+  const stack: FormatSpan[] = [];
+  const roots: FormatSpan[] = [];
+  const pattern = /［＃([^］\r\n]{1,24})］/gu;
+  pattern.lastIndex = header;
+  for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+    const raw = match[1];
+    const closing = raw.endsWith('終わり');
+    const kind = (closing ? raw.slice(0, -3) : raw) as FormatKind;
+    if (!(formatKinds as readonly string[]).includes(kind)) continue;
+    if (!closing) {
+      if (stack.length >= 8) continue;
+      stack.push({ kind, start: match.index, bodyStart: pattern.lastIndex, bodyEnd: 0, end: 0, children: [] });
+    } else if (stack[stack.length - 1]?.kind === kind) {
+      const span = stack.pop()!;
+      span.bodyEnd = match.index;
+      span.end = pattern.lastIndex;
+      (stack[stack.length - 1]?.children ?? roots).push(span);
+    }
+  }
+  // A completed child of an unclosed parent must stay literal as well.
+  return roots;
+}
+
+export function formatHiddenRanges(text: string): [number, number][] {
+  const header = formatHeaderLength(text);
+  if (!header) return [];
+  const ranges: [number, number][] = [[0, header]];
+  const visit = (spans: FormatSpan[]) => spans.forEach(s => {
+    ranges.push([s.start, s.bodyStart], [s.bodyEnd, s.end]);
+    visit(s.children);
+  });
+  visit(formatSpans(text));
+  return ranges.sort((a, b) => a[0] - b[0]);
+}
+
 
 export type FootnoteMode = 'scroll' | 'tooltip';
 type AuthorIndentMode = 'none' | 'jisage' | 'raw';
@@ -151,6 +206,27 @@ const renderTextWithLinks = (text: string): React.ReactNode => {
   );
 };
 
+// Notes use the same inline markers as the manuscript when V1 is enabled.
+// Block markers remain literal in notes.
+function renderNoteText(text: string, formatted: boolean): React.ReactNode {
+  if (!formatted) return renderTextWithLinks(text);
+  const source = FORMAT_HEADER + '\n' + text;
+  const base = FORMAT_HEADER.length + 1;
+  const range = (start: number, end: number, spans: FormatSpan[]): React.ReactNode => {
+    const result: React.ReactNode[] = [];
+    let cursor = start;
+    for (const span of spans) {
+      if (isBlockKind(span.kind)) continue;
+      if (cursor < span.start) result.push(<Fragment key={cursor}>{renderTextWithLinks(source.slice(cursor, span.start))}</Fragment>);
+      result.push(<span key={span.start} className={'manuscript-inline manuscript-' + span.kind}>{range(span.bodyStart, span.bodyEnd, span.children)}</span>);
+      cursor = span.end;
+    }
+    if (cursor < end) result.push(<Fragment key={cursor}>{renderTextWithLinks(source.slice(cursor, end))}</Fragment>);
+    return result;
+  };
+  return range(base, source.length, formatSpans(source));
+}
+
 type MarginNote = { id: string; index: number; text: string };
 
 // Resolve the explanation in the same normalized source used by preview diagnostics.
@@ -162,6 +238,20 @@ function noteEditPosition(content: string, key: string, element?: HTMLElement, x
   const field = fields[index];
   const value = source.slice(field.end, fields[index + 1]?.start ?? source.length).trimEnd();
   const displayed = element?.textContent ?? '';
+  if (element && formatHeaderLength(source)) {
+    const offsets = previewOffsets(FORMAT_HEADER + '\n' + value, displayed);
+    if (offsets) {
+      const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null };
+      const range = doc.caretRangeFromPoint?.(x, y);
+      if (range && element.contains(range.startContainer)) {
+        const prefix = document.createRange();
+        prefix.selectNodeContents(element);
+        prefix.setEnd(range.startContainer, range.startOffset);
+        const offset = offsets[prefix.toString().length];
+        if (offset !== undefined) return field.end + offset - FORMAT_HEADER.length - 1;
+      }
+    }
+  }
   if (element && displayed === value) {
     const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null; caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null };
     const range = doc.caretRangeFromPoint?.(x, y);
@@ -300,7 +390,11 @@ function parseNotes(content: string, preview = false) {
 }
 
 export function annotationSummary(content: string) {
-  return parseNotes(content).body
+  const body = parseNotes(content).body;
+  const hidden = formatHiddenRanges(body);
+  let result = '', cursor = 0;
+  for (const [start, end] of hidden) { result += body.slice(cursor, start); cursor = end; }
+  return (result + body.slice(cursor))
     .replace(reference, (...args) => sourceOf(args).term ?? '')
     .replace(/[｜|]([^｜|《》\r\n]+)《[^｜|《》\r\n]+》/gu, '$1');
 }
@@ -311,8 +405,13 @@ export function previewOffsets(content: string, displayed: string): number[] | n
   const source = content.replace(/\r\n?/g, '\n');
   const body = parseNotes(source).body;
   const chars: { char: string; offset: number }[] = [];
+  const hidden = formatHiddenRanges(body);
   const append = (start: number, end: number) => {
-    for (let i = start; i < end; i++) chars.push({ char: body[i], offset: i });
+    let h = 0;
+    for (let i = start; i < end; i++) {
+      while (hidden[h] && hidden[h][1] <= i) h++;
+      if (!hidden[h] || i < hidden[h][0]) chars.push({ char: body[i], offset: i });
+    }
   };
   const plain = (start: number, end: number) => {
     const part = body.slice(start, end);
@@ -401,7 +500,8 @@ function readingArea(anchor: HTMLElement) {
   return document.scrollingElement as HTMLElement;
 }
 
-function MarginRail({ notes, onVisibility, onEdit }: {
+function MarginRail({ notes, onVisibility, onEdit, formatted }: {
+  formatted: boolean;
   notes: MarginNote[];
   onVisibility: (visible: boolean) => void;
   onEdit?: (key: string, element?: HTMLElement, x?: number, y?: number, index?: number) => void;
@@ -437,18 +537,19 @@ function MarginRail({ notes, onVisibility, onEdit }: {
       observer.disconnect();
       document.fonts.removeEventListener('loadingdone', layout);
     };
-  }, [notes, onVisibility]);
+  }, [notes, onVisibility, formatted]);
   return <div className="margin-rail" ref={rail}>
     {notes.map(note => <aside key={note.index} data-margin-index={note.index} role="note" tabIndex={-1} aria-label={`傍注 ${note.index}`}>
       <b onDoubleClick={onEdit ? () => onEdit(note.id) : undefined}>※{note.index}</b>{' '}
       <span className="note-text" onDoubleClick={onEdit ? e => {
         if (!(e.target as Element).closest('a')) onEdit(note.id, e.currentTarget, e.clientX, e.clientY);
-      } : undefined}>{renderTextWithLinks(note.text)}</span>
+      } : undefined}>{renderNoteText(note.text, formatted)}</span>
     </aside>)}
   </div>;
 }
 
-function MarginLayer({ current, dismiss, close, switching, onEdit }: {
+function MarginLayer({ current, dismiss, close, switching, onEdit, formatted }: {
+  formatted: boolean;
   onEdit?: (key: string, element?: HTMLElement, x?: number, y?: number, index?: number) => void;
   current: OpenNote;
   dismiss: () => void;
@@ -612,7 +713,7 @@ function MarginLayer({ current, dismiss, close, switching, onEdit }: {
       <span className="note-text" onDoubleClick={onEdit ? e => {
         if (clickTimer.current) clearTimeout(clickTimer.current);
         if (!(e.target as Element).closest('a')) onEdit(note.id, e.currentTarget, e.clientX, e.clientY);
-      } : undefined}>{renderTextWithLinks(note.text)}</span>
+      } : undefined}>{renderNoteText(note.text, formatted)}</span>
     </aside>, slot);
 }
 
@@ -631,14 +732,40 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   bookmarkedFragmentIndex = null,
   onBookmarkToggle,
 }) => {
-  const [activeTooltip, setActiveTooltip] = useState<{ index: number; text: string; anchor: HTMLElement } | null>(null);
+  const [activeTooltip, setActiveTooltip] = useState<{ index: number; text: string; anchor: HTMLElement; hover?: boolean } | null>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearHover = useCallback(() => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+  }, []);
+  const closeHover = useCallback(() => {
+    clearHover();
+    hoverTimer.current = setTimeout(() => setActiveTooltip(current => current?.hover ? null : current), 300);
+  }, [clearHover]);
+  const showHover = useCallback((anchor: HTMLElement, index: number, text: string, immediate = false) => {
+    clearHover();
+    const show = () => {
+      if (anchor.isConnected) setActiveTooltip(current => current && !current.hover ? current : { anchor, index, text, hover: true });
+    };
+    if (immediate) show();
+    else hoverTimer.current = setTimeout(show, 200);
+  }, [clearHover]);
   const footnoteClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const marginClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (footnoteClickTimer.current) clearTimeout(footnoteClickTimer.current);
     if (marginClickTimer.current) clearTimeout(marginClickTimer.current);
-  }, []);
+    clearHover();
+  }, [clearHover]);
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { clearHover(); setActiveTooltip(null); }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [clearHover]);
+  useEffect(() => { clearHover(); setActiveTooltip(null); }, [content, clearHover]);
 
   React.useLayoutEffect(() => {
     const tip = tooltipRef.current;
@@ -659,15 +786,17 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     place();
     highlight(tip.querySelector('.footnote-tooltip-body'));
     window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
     viewport?.addEventListener('resize', place);
     return () => {
       window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
       viewport?.removeEventListener('resize', place);
     };
   }, [activeTooltip]);
 
   useEffect(() => {
-    if (!activeTooltip) return;
+    if (!activeTooltip || activeTooltip.hover) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (tooltipRef.current && !tooltipRef.current.contains(e.target as Node)) {
         setActiveTooltip(null);
@@ -681,6 +810,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   React.useLayoutEffect(() => { footnoteOrigins.current.clear(); }, [content, segmentBody]);
   const handleFootnoteClick = useCallback((e: React.MouseEvent, footnoteIndex: number, footnoteText: string) => {
     e.preventDefault();
+    clearHover();
     footnoteOrigins.current.set(footnoteIndex, e.currentTarget.parentElement!);
     if (footnoteMode === 'tooltip') {
       highlightSource(e.currentTarget.parentElement!);
@@ -690,9 +820,10 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
         anchor: e.currentTarget as HTMLElement,
       });
     } else {
+      setActiveTooltip(null);
       jumpToNote(document.getElementById(`footnote-${footnoteIndex}`));
     }
-  }, [footnoteMode]);
+  }, [footnoteMode, clearHover]);
 
   const root = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
@@ -760,8 +891,21 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
       onPreviewEdit(position, explicitIndex ?? (index ? Number(index) : undefined));
     }
   } : undefined;
-  const mainContent = useMemo(() => formatBody(body, indentMode, authorIndentMode),
-    [body, indentMode, authorIndentMode, formatBody]);
+  const mainContent = useMemo(() => {
+    const header = formatHeaderLength(body);
+    if (!header) return formatBody(body, indentMode, authorIndentMode);
+    // Formatting markers occupy their own lines in block syntax. Keep the
+    // indentation formatter away from those lines and heading text.
+    const text = body.slice(header);
+    const headings = formatSpans(body).filter(s => s.kind.includes('見出し'));
+    let offset = header;
+    return text.split('\n').map(line => {
+      const start = offset;
+      offset += line.length + 1;
+      if (line.includes('［＃') || headings.some(s => start >= s.start && start < s.end)) return line;
+      return formatBody(line, indentMode, authorIndentMode);
+    }).join('\n');
+  }, [body, indentMode, authorIndentMode, formatBody]);
   const bodyNodes = useMemo(() => {
     const footnoteById = new Map(footnotes.map(note => [note.id, note]));
     const occurrences = new Map<number, number>();
@@ -812,7 +956,8 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
                 } else if (open?.anchor === anchor) {
                   closeNote.current();
                 } else {
-                  const slot = anchor.closest('p')!.nextElementSibling as HTMLElement;
+                  const slot = anchor.closest('p,h1,h2,h3')?.nextElementSibling as HTMLElement | null;
+                  if (!slot?.classList.contains('margin-slot')) return;
                   if (open) switching.current = { anchor, top: anchor.getBoundingClientRect().top };
                   setOpen({ note, anchor, slot });
                 }
@@ -831,6 +976,10 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
             {label}
             <sup id={'footnote-ref-' + footnote.index + suffix}>
               <a href={'#footnote-' + footnote.index} className="footnote-ref-link"
+                onPointerEnter={e => { if (e.pointerType === 'mouse') showHover(e.currentTarget, footnote.index, footnote.text); }}
+                onPointerLeave={e => { if (e.pointerType === 'mouse') closeHover(); }}
+                onFocus={e => { if (e.currentTarget.matches(':focus-visible')) showHover(e.currentTarget, footnote.index, footnote.text, true); }}
+                onBlur={closeHover}
                 onDoubleClick={editExplanation ? e => {
                   e.preventDefault();
                   if (footnoteClickTimer.current) clearTimeout(footnoteClickTimer.current);
@@ -853,7 +1002,71 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
       return nodes;
     };
 
+    const formatted = !!formatHeaderLength(body);
+    const renderFormatted = (text: string) => {
+      if (!formatted) return renderInline(text);
+      const source = FORMAT_HEADER + '\n' + text;
+      const base = FORMAT_HEADER.length + 1;
+      const renderRange = (start: number, end: number, spans: FormatSpan[]): React.ReactNode => {
+        const result: React.ReactNode[] = [];
+        let cursor = start;
+        for (const span of spans) {
+          if (span.start < start || span.end > end) continue;
+          if (cursor < span.start) result.push(<Fragment key={cursor}>{renderInline(source.slice(cursor, span.start))}</Fragment>);
+          const inner = renderRange(span.bodyStart, span.bodyEnd, span.children);
+          const tag = span.kind === '大見出し' ? 'h1' : span.kind === '中見出し' ? 'h2' : span.kind === '小見出し' ? 'h3' : null;
+          if (tag) result.push(React.createElement(tag, { key: span.start, className: 'manuscript-heading' }, inner));
+          else if (isBlockKind(span.kind)) result.push(<div key={span.start} className={'manuscript-block manuscript-' + span.kind.slice(4)}>{inner}</div>);
+          else result.push(<span key={span.start} className={'manuscript-inline manuscript-' + span.kind}>{inner}</span>);
+          cursor = span.end;
+        }
+        if (cursor < end) result.push(<Fragment key={cursor}>{renderInline(source.slice(cursor, end))}</Fragment>);
+        return result;
+      };
+      return renderRange(base, source.length, formatSpans(source));
+    };
+
+    const renderDocument = (documentText: string): React.ReactNode | null => {
+      // Render block markers across paragraph boundaries before splitting
+      // ordinary text, so multiline quotations remain a single block.
+      if (formatted) {
+        const source = FORMAT_HEADER + '\n' + documentText;
+        const base = FORMAT_HEADER.length + 1;
+        const spans = formatSpans(source);
+        const blocks = spans.filter(s => isBlockKind(s.kind));
+        if (blocks.length) {
+          const result: React.ReactNode[] = [];
+          let cursor = base;
+          const paragraphs = (text: string, key: number) => {
+            const pieces = text.split(/(\n{2,})/);
+            let gap = 0;
+            return pieces.map((piece, i) => {
+              if (/^\n{2,}$/.test(piece)) { gap = piece.length - 1; return null; }
+              if (!piece) return null;
+              const n = gap; gap = 0;
+              return <Fragment key={key + ':' + i}><p className="gyoukan" style={n ? { marginTop: 'calc(' + n + ' * 1lh)' } : undefined}>{renderFormatted(piece)}</p>
+                {margins.length > 0 && <div className="margin-slot" />}</Fragment>;
+            });
+          };
+          for (const span of blocks) {
+            result.push(...paragraphs(source.slice(cursor, span.start), cursor));
+            const inner = source.slice(span.bodyStart, span.bodyEnd).replace(/^\n|\n$/g, '');
+            const tag = span.kind === '大見出し' ? 'h1' : span.kind === '中見出し' ? 'h2' : span.kind === '小見出し' ? 'h3' : null;
+            if (tag) result.push(<Fragment key={span.start}>{React.createElement(tag, { className: 'manuscript-heading' }, renderFormatted(inner))}
+              {margins.length > 0 && <div className="margin-slot" />}</Fragment>);
+            else result.push(<Fragment key={span.start}><div className={'manuscript-block manuscript-' + span.kind.slice(4)}>{paragraphs(inner, span.bodyStart)}</div>
+              {margins.length > 0 && <div className="margin-slot" />}</Fragment>);
+            cursor = span.end;
+          }
+          result.push(...paragraphs(source.slice(cursor), cursor));
+          return result;
+        }
+      }
+      return null;
+    };
     if (!segmentBody) {
+      const document = renderDocument(mainContent);
+      if (document) return document;
       // Keep the number of empty lines between paragraphs in the display.
       const parts = mainContent.split(/(\n{2,})/);
       let gap = 0;
@@ -872,14 +1085,14 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
         gap = 0;
         return <Fragment key={idx}>
           <p className={index > 0 ? 'gyoukan' : undefined}
-            style={blankLines ? { marginTop: `calc(${blankLines} * 1lh)` } : undefined}>{renderInline(part)}</p>
+            style={blankLines ? { marginTop: `calc(${blankLines} * 1lh)` } : undefined}>{renderFormatted(part)}</p>
           {margins.length > 0 && <div className="margin-slot" />}
         </Fragment>;
       });
     }
 
     let fragmentIndex = 0;
-    return segmentBody(mainContent).map((segment, index) => {
+    return segmentBody(formatted ? FORMAT_HEADER + '\n' + mainContent : mainContent).map((segment, index) => {
       if (segment.type === 'break') {
         return <div key={`break-${index}`} className="reader-fragment-break" aria-hidden="true"
           style={{ height: `calc(${Math.max(1, (segment.breakCount ?? 2) - 1)} * 1lh)` }} />;
@@ -896,7 +1109,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
           tabIndex={-1}
           aria-label={`本文断片 ${currentFragmentIndex}`}
         >
-          <p>{renderInline(stripFragmentBoundaryLineFeeds(segment.text))}</p>
+          {renderDocument(stripFragmentBoundaryLineFeeds(segment.text)) ?? <p>{renderFormatted(stripFragmentBoundaryLineFeeds(segment.text))}</p>}
           {margins.length > 0 && <div className="margin-slot" />}
           {onBookmarkToggle ? (
             <button
@@ -916,13 +1129,13 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
       );
     });
   }, [
-    mainContent,
+    mainContent, body,
     editExplanation,
     footnotes,
     margins,
     wide,
     open,
-    handleFootnoteClick,
+    handleFootnoteClick, showHover, closeHover,
     segmentBody,
     bookmarkedFragmentIndex,
     onBookmarkToggle,
@@ -1070,14 +1283,18 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
         {bodyNodes}
       </div>
 
-      {margins.length > 0 && <MarginRail notes={margins} onVisibility={setWide} onEdit={editExplanation} />}
-      {open && <MarginLayer key={open.note.index} current={open} dismiss={dismiss} close={closeNote} switching={switching} onEdit={editExplanation} />}
+      {margins.length > 0 && <MarginRail notes={margins} onVisibility={setWide} onEdit={editExplanation} formatted={!!formatHeaderLength(body)} />}
+      {open && <MarginLayer key={open.note.index} current={open} dismiss={dismiss} close={closeNote} switching={switching} onEdit={editExplanation} formatted={!!formatHeaderLength(body)} />}
 
       {/* ツールチップ表示 */}
-      {activeTooltip && footnoteMode === 'tooltip' && createPortal(
+      {activeTooltip && createPortal(
         <div
           ref={tooltipRef}
           className="footnote-tooltip"
+          role="region" aria-label={'脚注 ' + activeTooltip.index}
+          onPointerEnter={e => { if (e.pointerType === 'mouse') clearHover(); }}
+          onPointerLeave={e => { if (e.pointerType === 'mouse') closeHover(); }}
+          onFocus={clearHover} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) closeHover(); }}
         >
           <div className="footnote-tooltip-header">
             <span>脚注 {activeTooltip.index}</span>
@@ -1092,7 +1309,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
               if (note) editExplanation(note.id, e.currentTarget, e.clientX, e.clientY);
             }
           } : undefined}>
-            {renderTextWithLinks(activeTooltip.text)}
+            {renderNoteText(activeTooltip.text, !!formatHeaderLength(body))}
           </div>
         </div>, document.body
       )}
@@ -1105,7 +1322,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
               <li key={note.index} id={`footnote-${note.index}`}>
                 <span className="note-text" onDoubleClick={editExplanation ? e => {
                   if (!(e.target as Element).closest('a')) editExplanation(note.id, e.currentTarget, e.clientX, e.clientY);
-                } : undefined}>{renderTextWithLinks(note.text)}</span>{' '}
+                } : undefined}>{renderNoteText(note.text, !!formatHeaderLength(body))}</span>{' '}
                 <a 
                   href={`#footnote-ref-${note.index}`} 
                   className="footnote-back-link"

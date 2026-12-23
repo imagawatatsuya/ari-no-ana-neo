@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Novel, Comment, ReaderIndentMode } from '../types';
 import { calculateScore, formatDate, formatManuscriptPages, isCountedVote, resolveAuthorName, getCooldownRemainSec, markCooldown, cooldownErrorText, LAST_COMMENT_KEY } from '../utils';
-import { FootnoteRenderer, FootnoteMode } from './FootnoteRenderer';
+import { FootnoteRenderer, FootnoteMode, annotationSummary, formatHeaderLength } from './FootnoteRenderer';
 import { IndentModeControl } from './IndentModeControl';
 import { formatReaderBody } from '../services/jisageAdapter';
 import { BASE_PATH, navigate } from '../router';
@@ -126,7 +126,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
   }, [bodyPresentation, novel.id, pendingBookmarkResume]);
 
   const { total, count } = useMemo(() => calculateScore(comments), [comments]);
-  const pageCountLabel = useMemo(() => formatManuscriptPages(novel.body), [novel.body]);
+  const pageCountLabel = useMemo(() => formatManuscriptPages(formatHeaderLength(novel.body) ? annotationSummary(novel.body) : novel.body), [novel.body]);
 
   const voteBreakdown = useMemo(() => {
     const breakdown = { best: 0, good: 0, normal: 0, bad: 0, worst: 0 };
