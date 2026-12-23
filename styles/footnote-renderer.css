@@ -110,6 +110,43 @@
 .footnote-back-link:hover {
   color: var(--footnote-ref);
 }
+.note-caption {
+  font-weight: bold;
+  color: var(--footnote-heading);
+  overflow-wrap: anywhere;
+}
+.footnote-list .note-caption { margin-inline-end: .35em; }
+.note-source-active, .margin-source.margin-related .note-term {
+  background: rgba(245, 185, 36, .30);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.footnote-back-link, .margin-back-link {
+  display: inline-block;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+.margin-back-link, .margin-layer .margin-close {
+  float: none;
+  display: block;
+  width: auto;
+  height: auto;
+  margin: .35em 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--body-link);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.margin-layer .margin-close { float: right; margin: 0 0 .3em .5em; }
+@media (pointer: coarse) {
+  .footnote-back-link, .margin-back-link, .margin-layer .margin-close {
+    min-height: 44px;
+    align-content: center;
+  }
+}
 
 .body-link {
   color: var(--body-link);

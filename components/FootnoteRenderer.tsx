@@ -227,7 +227,7 @@ function renderNoteText(text: string, formatted: boolean): React.ReactNode {
   return range(base, source.length, formatSpans(source));
 }
 
-type MarginNote = { id: string; index: number; text: string };
+type MarginNote = { id: string; index: number; text: string; label: string };
 
 // Resolve the explanation in the same normalized source used by preview diagnostics.
 function noteEditPosition(content: string, key: string, element?: HTMLElement, x = 0, y = 0) {
@@ -355,7 +355,7 @@ function parseNotes(content: string, preview = false) {
   const feet = new Map<string, MarginNote>();
   const used = new Set<string>();
   for (const match of body.matchAll(reference)) {
-    const { key, invalidGroup } = sourceOf(match);
+    const { key, term, invalidGroup } = sourceOf(match);
     const text = definitions.get(key);
     const start = match.index!;
     if (invalidGroup) {
@@ -369,8 +369,9 @@ function parseNotes(content: string, preview = false) {
       warn(start, start + match[0].length, name(key) + 'の説明欄がありません。作品の最後に改行して「[' + key + ']: 説明文」を追加してください。', key);
     } else if (text) {
       used.add(key);
-      if (key.startsWith('@')) margins.push({ id: key, index: margins.length + 1, text });
-      else if (!feet.has(key)) feet.set(key, { id: key, index: feet.size + 1, text });
+      const label = rubyBase(term || body.slice(0, start).split('\n').pop()!.trimEnd().slice(-16) || key.slice(1));
+      if (key.startsWith('@')) margins.push({ id: key, index: margins.length + 1, text, label });
+      else if (!feet.has(key)) feet.set(key, { id: key, index: feet.size + 1, text, label });
     }
   }
   for (const key of definitions.keys()) {
@@ -539,11 +540,19 @@ function MarginRail({ notes, onVisibility, onEdit, formatted }: {
     };
   }, [notes, onVisibility, formatted]);
   return <div className="margin-rail" ref={rail}>
-    {notes.map(note => <aside key={note.index} data-margin-index={note.index} role="note" tabIndex={-1} aria-label={`傍注 ${note.index}`}>
-      <b onDoubleClick={onEdit ? () => onEdit(note.id) : undefined}>※{note.index}</b>{' '}
+    {notes.map(note => <aside key={note.index} data-margin-index={note.index} role="note" tabIndex={-1} aria-label={`傍注 ${note.index} ${note.label}`}>
+      <b className="note-caption" onDoubleClick={onEdit ? () => onEdit(note.id) : undefined}>※{note.index} {note.label}</b>{' '}
       <span className="note-text" onDoubleClick={onEdit ? e => {
         if (!(e.target as Element).closest('a')) onEdit(note.id, e.currentTarget, e.clientX, e.clientY);
       } : undefined}>{renderNoteText(note.text, formatted)}</span>
+      <button className="margin-back-link" type="button" onClick={() => {
+        const anchor = rail.current?.parentElement?.querySelector<HTMLElement>(`.margin-source[data-margin-index="${note.index}"] .margin-anchor`);
+        if (anchor) {
+          anchor.scrollIntoView({ block: 'center', behavior: 'instant' });
+          anchor.focus({ preventScroll: true });
+          highlightSource(anchor.parentElement!);
+        }
+      }}>↩ 本文に戻る</button>
     </aside>)}
   </div>;
 }
@@ -705,11 +714,11 @@ function MarginLayer({ current, dismiss, close, switching, onEdit, formatted }: 
         if (down && down.scroll === event.currentTarget.scrollTop &&
             Math.hypot(event.clientX - down.x, event.clientY - down.y) < 8) close.current();
       }}>
-      <button type="button" aria-label="閉じる" onClick={() => close.current()}>✕</button>
-      <b onDoubleClick={onEdit ? () => {
+      <button className="margin-close" type="button" aria-label="閉じる" title="本文に戻る" onClick={() => close.current()}>✕</button>
+      <b className="note-caption" onDoubleClick={onEdit ? () => {
         if (clickTimer.current) clearTimeout(clickTimer.current);
         onEdit(note.id, undefined, 0, 0, note.index);
-      } : undefined}>※{note.index}</b>{' '}
+      } : undefined}>※{note.index} {note.label}</b>{' '}
       <span className="note-text" onDoubleClick={onEdit ? e => {
         if (clickTimer.current) clearTimeout(clickTimer.current);
         if (!(e.target as Element).closest('a')) onEdit(note.id, e.currentTarget, e.clientX, e.clientY);
@@ -770,6 +779,10 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   React.useLayoutEffect(() => {
     const tip = tooltipRef.current;
     if (!tip || !activeTooltip) return;
+    const source = activeTooltip.anchor.parentElement?.previousElementSibling;
+    if (!activeTooltip.hover || matchMedia('(hover: hover) and (pointer: fine)').matches) {
+      source?.classList.add('note-source-active');
+    }
     const viewport = window.visualViewport;
     const place = () => {
       const anchor = activeTooltip.anchor.getBoundingClientRect();
@@ -789,6 +802,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     window.addEventListener('scroll', place, true);
     viewport?.addEventListener('resize', place);
     return () => {
+      source?.classList.remove('note-source-active');
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
       viewport?.removeEventListener('resize', place);
@@ -935,7 +949,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
               event.currentTarget.querySelector('button')?.click();
             }}>
             {label}
-            <button type="button" className="margin-anchor" aria-label={'傍注 ' + note.index}
+            <button type="button" className="margin-anchor" aria-label={`傍注 ${note.index}、${note.label}`}
               onDoubleClick={editExplanation ? () => {
                 if (marginClickTimer.current) clearTimeout(marginClickTimer.current);
                 editExplanation(note.id, undefined, 0, 0, note.index);
@@ -976,6 +990,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
             {label}
             <sup id={'footnote-ref-' + footnote.index + suffix}>
               <a href={'#footnote-' + footnote.index} className="footnote-ref-link"
+                aria-label={`脚注 ${footnote.index}、${footnote.label}`}
                 onPointerEnter={e => { if (e.pointerType === 'mouse') showHover(e.currentTarget, footnote.index, footnote.text); }}
                 onPointerLeave={e => { if (e.pointerType === 'mouse') closeHover(); }}
                 onFocus={e => { if (e.currentTarget.matches(':focus-visible')) showHover(e.currentTarget, footnote.index, footnote.text, true); }}
@@ -1308,13 +1323,13 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
         <div
           ref={tooltipRef}
           className="footnote-tooltip"
-          role="region" aria-label={'脚注 ' + activeTooltip.index}
+          role="region" aria-label={'脚注 ' + activeTooltip.index + ' ' + (footnotes.find(n => n.index === activeTooltip.index)?.label ?? '')}
           onPointerEnter={e => { if (e.pointerType === 'mouse') clearHover(); }}
           onPointerLeave={e => { if (e.pointerType === 'mouse') closeHover(); }}
           onFocus={clearHover} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) closeHover(); }}
         >
           <div className="footnote-tooltip-header">
-            <span>脚注 {activeTooltip.index}</span>
+            <span>[{activeTooltip.index}] {footnotes.find(n => n.index === activeTooltip.index)?.label}</span>
             <button type="button" onClick={() => {
               highlightSource(activeTooltip.anchor.parentElement!);
               setActiveTooltip(null);
@@ -1337,19 +1352,21 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
           <ol className="footnote-list">
             {footnotes.map(note => (
               <li key={note.index} id={`footnote-${note.index}`}>
+                <span className="note-caption">{note.label}</span>{' '}
                 <span className="note-text" onDoubleClick={editExplanation ? e => {
                   if (!(e.target as Element).closest('a')) editExplanation(note.id, e.currentTarget, e.clientX, e.clientY);
                 } : undefined}>{renderNoteText(note.text, !!formatHeaderLength(body))}</span>{' '}
                 <a 
                   href={`#footnote-ref-${note.index}`} 
                   className="footnote-back-link"
+                  aria-label={`本文の「${note.label}」に戻る`}
                   onClick={(e) => {
                     e.preventDefault();
                     const origin = footnoteOrigins.current.get(note.index);
                     jumpToNote(origin?.isConnected ? origin : document.getElementById(`footnote-ref-${note.index}`), true);
                   }}
                 >
-                  ↩
+                  ↩ 本文に戻る
                 </a>
               </li>
             ))}

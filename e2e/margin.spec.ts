@@ -244,7 +244,8 @@ test.describe('mobile annotations', () => {
       expect(await term()).toBe(expected);
       const close = panel.getByRole('button', { name: '閉じる' });
       await expect(close).toHaveText('✕');
-      expect((await panel.boundingBox())!.height).toBeLessThan(55);
+      expect((await panel.boundingBox())!.height).toBeLessThan(80);
+      await expect(panel.locator('.note-caption')).toContainText(expected);
       await (i % 2 ? panel.locator('.note-text') : close).tap();
       await expect(panel).toHaveCount(0);
       expect(await term()).toBe(expected);
