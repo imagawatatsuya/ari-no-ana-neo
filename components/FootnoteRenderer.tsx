@@ -780,7 +780,9 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     const tip = tooltipRef.current;
     if (!tip || !activeTooltip) return;
     const source = activeTooltip.anchor.parentElement?.previousElementSibling;
-    source?.classList.add('note-source-active');
+    if (!activeTooltip.hover || matchMedia('(hover: hover) and (pointer: fine)').matches) {
+      source?.classList.add('note-source-active');
+    }
     const viewport = window.visualViewport;
     const place = () => {
       const anchor = activeTooltip.anchor.getBoundingClientRect();
