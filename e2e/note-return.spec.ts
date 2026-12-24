@@ -15,19 +15,40 @@ for (const width of [1366, 375]) for (const [name, body] of Object.entries(sampl
     }, { name, body });
     await page.goto('/read/note-sample-' + name);
     const foot = page.locator('.footnote-ref-link').first();
+    await foot.evaluate(element => {
+      element.scrollIntoView({ block: 'center', behavior: 'instant' });
+      scrollBy(0, -100);
+    });
+    const originalY = (await foot.boundingBox())!.y;
     await foot.click();
     const item = page.locator('.footnote-list li').first();
     await expect(item).toHaveClass(/note-current/);
-    await expect(page.locator('.footnote-list')).not.toContainText('本文に戻る');
-    await item.locator('.note-return').click();
+    const headingReturn = item.locator('.note-return-heading');
+    await expect(headingReturn).toBeVisible();
+    await expect(headingReturn).toContainText(await item.locator('.note-caption').innerText());
+    await item.locator('.note-return-heading').click();
     await expect(foot).toBeFocused();
+    expect(Math.abs((await foot.boundingBox())!.y - originalY)).toBeLessThanOrEqual(1);
     const margin = page.locator('.margin-anchor').first();
+    await margin.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const originalMarginY = (await margin.boundingBox())!.y;
     await margin.click();
     const panel = width > 1000 ? page.locator('.margin-rail aside').first() : page.locator('.margin-layer');
     await expect(panel).toBeVisible();
-    if (width > 1000) await panel.locator('.note-return').click();
-    else await panel.locator('.margin-close').click();
+    const marginHeadingReturn = panel.locator('.note-return-heading');
+    await expect(marginHeadingReturn).toBeVisible();
+    await marginHeadingReturn.click();
+    if (width <= 1000) await panel.waitFor({ state: 'detached' });
     await expect(margin).toBeFocused();
+    expect(Math.abs((await margin.boundingBox())!.y - originalMarginY)).toBeLessThanOrEqual(1);
+    if (width > 1000) {
+      await panel.hover();
+      const tailReturn = panel.locator('.note-return-tail');
+      await expect(tailReturn).toBeVisible();
+      await tailReturn.click();
+      await expect(margin).toBeFocused();
+      expect(Math.abs((await margin.boundingBox())!.y - originalMarginY)).toBeLessThanOrEqual(1);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
