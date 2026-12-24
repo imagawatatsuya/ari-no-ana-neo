@@ -152,7 +152,7 @@ test('reading and fragment mode keep the source attached through resize and redu
   await page.getByRole('button', { name: '投稿する' }).click();
   await page.locator('.entry-title-link').filter({ hasText: '傍注のある作品' }).click();
   await page.getByRole('button', { name: '断片読み', exact: true }).click();
-  const anchor = page.getByRole('button', { name: '傍注 1' });
+  const anchor = page.locator('.margin-anchor').first();
   await anchor.press('Enter');
   await expect(page.locator('.margin-layer')).toBeVisible();
   await page.setViewportSize({ width: 375, height: 280 });
@@ -323,7 +323,7 @@ test.describe('mobile annotations', () => {
         expect(after.scroll).toBeGreaterThan(before.scroll);
         expect(bottom - after.nextEnd).toBeLessThan(18);
       }
-      await panel.getByRole('button').tap();
+      await panel.locator('.margin-close').tap();
       await expect(panel).toHaveCount(0);
       const closed = await positions();
       expect(Math.abs(closed.scroll - before.scroll)).toBeLessThanOrEqual(1);
