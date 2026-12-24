@@ -40,6 +40,12 @@ for (const width of [1366, 375]) {
     await preview.click();
     await expect(page.locator('.margin-rail')).toContainText('Y');
     if (!hasMarginRail) {
+      const panel = page.locator('.margin-layer');
+      await expect(panel).toBeVisible();
+      await expect(panel.locator('.note-text')).toContainText('Y');
+      await panel.locator('.margin-close').click();
+    }
+    if (!hasMarginRail) {
       await page.locator('.margin-anchor').click();
       await page.locator('.margin-layer .note-edit-control').click();
     } else await page.locator('.margin-rail .note-edit-control').first().click();

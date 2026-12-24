@@ -20,9 +20,12 @@ for (const width of [1366, 375]) for (const [name, body] of Object.entries(sampl
       scrollBy(0, -100);
     });
     const originalY = (await foot.boundingBox())!.y;
-    await foot.click();
+    await foot.focus();
+    await foot.press('Enter');
     const item = page.locator('.footnote-list li').first();
     await expect(item).toHaveClass(/note-current/);
+    await expect(item.locator('.note-return-heading')).toBeFocused();
+    await expect(item.locator('.note-return-tail')).toHaveText('↩ 本文へ');
     const headingReturn = item.locator('.note-return-heading');
     await expect(headingReturn).toBeVisible();
     await expect(headingReturn).toContainText(await item.locator('.note-caption').innerText());
