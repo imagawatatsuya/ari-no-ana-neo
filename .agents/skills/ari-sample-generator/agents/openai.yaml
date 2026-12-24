@@ -1,0 +1,4 @@
+interface:
+  display_name: "ARI専用の自動生成サンプル"
+  short_description: "ARI専用の原稿生成・ルビ・注釈・組版検証と安全な投稿"
+  default_prompt: "$ari-sample-generator を使ってARI用サンプル原稿を作成し、自動検証してください。"
