@@ -338,7 +338,7 @@ export function noteReferences(body: string) {
   for (const match of body.matchAll(reference)) {
     const { key, term } = sourceOf(match);
     if (key.length < 2) continue;
-    result.push({ key, label: term ? rubyBase(term) : key.slice(1),
+    result.push({ key, label: term ? rubyBase(term) : key.slice(1), hasTarget: !!term,
       start: match.index!, end: match.index! + match[0].length });
   }
   return result;

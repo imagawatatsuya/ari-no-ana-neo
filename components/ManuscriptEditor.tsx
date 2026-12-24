@@ -2,6 +2,7 @@ import React, { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRe
 import { noteFields, noteReferences } from './FootnoteRenderer';
 import { editNote, type Revision } from './AnnotationTools';
 import './ManuscriptEditor.css';
+import { changedNoteReferences, lintNotes } from '../lib/manuscriptLint';
 
 type Location = { key: string; start: number; end: number };
 type Origin = Location & { scroll: number };
@@ -120,6 +121,18 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
   // WebKit can retain CRLF on paste; Chromium typically normalizes to LF.
   // Index exactly the string that selectionStart/setSelectionRange address.
   const [text, setText] = useState(value);
+  const baseline = useRef(value);
+  const [referenceReview, setReferenceReview] = useState(true);
+  useLayoutEffect(() => { setReferenceReview(true); }, [text]);
+  const [lintText, setLintText] = useState(value);
+  const [composing, setComposing] = useState(false);
+  const [issueIndex, setIssueIndex] = useState(0);
+  useLayoutEffect(() => {
+    if (composing) return;
+    const timer = window.setTimeout(() => { setLintText(text); setIssueIndex(0); }, 400);
+    return () => window.clearTimeout(timer);
+  }, [text, composing]);
+  const issues = useMemo(() => lintNotes(lintText), [lintText]);
   useLayoutEffect(() => { setText(area.current!.value); }, [area, value]);
   const { fields, descriptions, refs, boundary } = useMemo(() => indexManuscript(text), [text]);
   const [caret, setCaret] = useState(0);
@@ -274,7 +287,8 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
   const trackSelection = () => setCaret(area.current!.selectionStart);
 
   return <>
-    <div className="manuscript-editor" onSelect={trackSelection} onClick={trackSelection} onFocus={trackSelection}>
+    <div className="manuscript-editor" onSelect={trackSelection} onClick={trackSelection} onFocus={trackSelection}
+      onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}>
       {children}
       <div ref={layer} className="manuscript-overlay" aria-hidden="true">
         <div ref={ink}>
@@ -282,6 +296,23 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
         </div>
       </div>
     </div>
+    {issues.length > 0 && lintText === text && !composing && <section aria-label="原稿の照応点検" className="note-navigation">
+      <strong>照応の確認 {issueIndex + 1}/{issues.length}</strong>
+      <span>{issues[issueIndex]?.kind}　{issues[issueIndex]?.message}</span>
+      <span>本文「{issues[issueIndex]?.target || '不明'}」／説明欄「{issues[issueIndex]?.name}」</span>
+      <button type="button" className="classic-button" onClick={() => {
+        const issue = issues[issueIndex]; move(issue.start, issue.end);
+      }}>該当箇所へ</button>
+      {issues[issueIndex]?.definition && <button type="button" className="classic-button" onClick={() => {
+        const field = issues[issueIndex].definition!; move(field.start, field.end);
+      }}>説明欄へ</button>}
+      {issues.length > 1 && <button type="button" className="classic-button" onClick={() => setIssueIndex(i => (i + 1) % issues.length)}>次の指摘</button>}
+    </section>}
+    {referenceReview && lintText === text && !composing && changedNoteReferences(baseline.current, text).length > 0 &&
+      <section className="note-navigation" aria-label="照応変更の確認">
+        <span>元の原稿から注釈の参照が変更または削除されています。説明の対応を確認してください。</span>
+        <button type="button" onClick={() => setReferenceReview(false)}>確認済み</button>
+      </section>}
     {(refs.length > 0 || fields.length > 0) &&
       <div className="note-navigation" role="group" aria-label="本文と注釈の移動"
         onMouseDown={event => event.preventDefault()}>
