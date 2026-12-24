@@ -157,9 +157,9 @@ test('複数のルビをまとめて傍注と脚注にし、範囲外の文字�
   await page.locator('.margin-anchor').tap();
   await expect(active).toHaveText('夏目（なつめ）漱石（そうせき）');
   await expect(page.locator('.margin-layer')).toContainText('傍注の説明');
-  await page.locator('.margin-layer button').tap();
+  await page.locator('.margin-layer .margin-close').tap();
   await page.locator('.footnote-ref-link').tap();
-  await page.locator('.footnote-list .note-return').tap();
+  await page.locator('.footnote-list .note-return-heading').tap();
   await expect(page.locator('.note-term').last()).toHaveClass(/note-highlight/);
   await expect(page.locator('.note-term').last()).toHaveText('夏目（なつめ）漱石（そうせき）');
 });

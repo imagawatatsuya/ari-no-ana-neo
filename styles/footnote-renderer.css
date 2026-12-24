@@ -129,13 +129,51 @@
   padding: 0 .15em;
   font: inherit;
   font-weight: bold;
-  text-decoration: none;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 42%, transparent);
+  text-underline-offset: .2em;
   cursor: pointer;
   vertical-align: baseline;
 }
 .note-return:hover, .note-return:focus-visible {
   text-decoration: underline;
+  text-decoration-color: currentColor;
   text-underline-offset: .2em;
+}
+.note-return-heading {
+  color: var(--body-link);
+}
+.note-return-heading:hover, .note-return-heading:focus-visible {
+  color: var(--footnote-ref);
+}
+.note-edit-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 1.5em;
+  block-size: 1.5em;
+  margin-inline-start: .2em;
+  padding: 0;
+  border: 0;
+  color: var(--body-link);
+  background: transparent;
+  font: inherit;
+  line-height: 1;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+.note-edit-control:hover, .note-edit-control:focus-visible {
+  color: var(--footnote-ref);
+  outline: 1px solid currentColor;
+  outline-offset: 1px;
+}
+.note-return-tail {
+  display: none;
+  margin-top: .35em;
+  font-size: .86em;
+}
+.note-current .note-return-tail, .margin-rail aside:hover .note-return-tail, .margin-rail aside:focus-within .note-return-tail {
+  display: inline-block;
 }
 .footnote-list .note-current, .margin-rail aside:focus-within {
   box-shadow: inset 2px 0 var(--footnote-border);
@@ -157,7 +195,7 @@
 }
 .margin-layer .margin-close { float: right; margin: 0 0 .3em .5em; }
 @media (pointer: coarse) {
-  .note-return, .margin-layer .margin-close {
+  .note-return, .margin-layer .margin-close, .note-edit-control {
     min-height: 44px;
     min-width: 44px;
     align-content: center;
@@ -342,6 +380,30 @@ main:has(.overflow-y-auto .has-margins) {
   padding: 0;
   border: 0;
   cursor: pointer;
+}
+.margin-layer .note-return-heading {
+  float: none;
+  display: inline;
+  inline-size: auto;
+  block-size: auto;
+  min-inline-size: 0;
+  min-block-size: 0;
+  margin: 0;
+  padding: 0 .15em;
+  line-height: inherit;
+  background: transparent;
+  color: var(--body-link);
+  text-align: start;
+}
+.margin-layer .note-edit-control {
+  float: right;
+  display: grid;
+  inline-size: 1.5em;
+  block-size: 1.5em;
+  margin: 0 .25rem .3em .5em;
+  padding: 0;
+  border: 0;
+  vertical-align: baseline;
 }
 .ryuseigai-shell .has-margins {
   --footnote-heading: #e6a3a7;

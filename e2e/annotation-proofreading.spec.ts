@@ -21,8 +21,15 @@ for (const width of [1366, 375]) {
     await body.press('X');
     await preview.click();
     await expect(page.locator('.footnote-list')).toContainText('X');
+    await page.locator('.footnote-list .note-edit-control').first().click();
+    await expect(body).toBeFocused();
+    expect(await body.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBeGreaterThan(manuscript.indexOf('[^水]:'));
+    await body.press('L');
+    await preview.click();
+    await expect(page.locator('.footnote-list')).toContainText('L');
     const margin = page.locator('.margin-rail .note-text');
-    if (!(await margin.isVisible())) {
+    const hasMarginRail = await margin.isVisible();
+    if (!hasMarginRail) {
       await page.locator('.margin-anchor').click();
       await page.locator('.margin-layer .note-text').dblclick();
     } else await margin.dblclick();
@@ -32,5 +39,11 @@ for (const width of [1366, 375]) {
     await body.press('Y');
     await preview.click();
     await expect(page.locator('.margin-rail')).toContainText('Y');
+    if (!hasMarginRail) {
+      await page.locator('.margin-anchor').click();
+      await page.locator('.margin-layer .note-edit-control').click();
+    } else await page.locator('.margin-rail .note-edit-control').first().click();
+    await expect(body).toBeFocused();
+    expect(await body.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBeGreaterThan(manuscript.indexOf('[@雲]:'));
   });
 }

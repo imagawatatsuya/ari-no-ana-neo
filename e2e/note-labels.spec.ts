@@ -10,7 +10,7 @@ for (const width of [900, 390, 320]) {
     const foot = page.getByRole('link', { name: '脚注 1、書き方', exact: true });
     await foot.click();
     await expect(page.locator('#footnote-1 .note-caption')).toHaveText('書き方');
-    await page.locator('#footnote-1 .note-return').click();
+    await page.locator('#footnote-1 .note-return-heading').click();
     const margin = page.getByRole('button', { name: '傍注 1、延べ人数' });
     await margin.click();
     await expect(page.locator('.margin-layer .note-caption')).toContainText('延べ人数');

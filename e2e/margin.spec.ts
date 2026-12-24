@@ -152,7 +152,7 @@ test('reading and fragment mode keep the source attached through resize and redu
   await page.getByRole('button', { name: '投稿する' }).click();
   await page.locator('.entry-title-link').filter({ hasText: '傍注のある作品' }).click();
   await page.getByRole('button', { name: '断片読み', exact: true }).click();
-  const anchor = page.getByRole('button', { name: '傍注 1' });
+  const anchor = page.locator('.margin-anchor').first();
   await anchor.press('Enter');
   await expect(page.locator('.margin-layer')).toBeVisible();
   await page.setViewportSize({ width: 375, height: 280 });
@@ -267,11 +267,11 @@ test.describe('mobile annotations', () => {
       if (i === 3) {
         await expect(page.locator('.article-paragraphs p .note-highlight')).toHaveText('※4');
       }
-      await page.locator('.margin-layer button').tap();
+      await page.locator('.margin-layer .margin-close').tap();
     }
     for (const [i, text] of ['雨', '降雨', '[2]'].entries()) {
       await page.locator('.footnote-ref-link').nth(i).tap();
-      await page.locator('.footnote-list li.note-current .note-return').tap();
+      await page.locator('.footnote-list li.note-current .note-return-heading').tap();
       await expect(page.locator('.article-paragraphs p .note-highlight')).toHaveText(text);
     }
   });
@@ -323,7 +323,7 @@ test.describe('mobile annotations', () => {
         expect(after.scroll).toBeGreaterThan(before.scroll);
         expect(bottom - after.nextEnd).toBeLessThan(18);
       }
-      await panel.getByRole('button').tap();
+      await panel.locator('.margin-close').tap();
       await expect(panel).toHaveCount(0);
       const closed = await positions();
       expect(Math.abs(closed.scroll - before.scroll)).toBeLessThanOrEqual(1);
@@ -351,9 +351,9 @@ test.describe('mobile annotations', () => {
       await expect(panel).toBeVisible();
       await panel.evaluate(e => Promise.all(e.getAnimations().map(a => a.finished)));
       await expect(panel).toBeInViewport({ ratio: 0.99 });
-      await expect(panel.getByRole('button')).toBeInViewport({ ratio: 1 });
+      await expect(panel.locator('.margin-close')).toBeInViewport({ ratio: 1 });
       await expect(panel.locator('.note-text')).toHaveCSS('animation-duration', '1s');
-      await panel.getByRole('button').tap();
+      await panel.locator('.margin-close').tap();
       await expect(panel).toHaveCount(0);
       await expect(anchor).toBeInViewport();
     }
@@ -361,7 +361,7 @@ test.describe('mobile annotations', () => {
     const note = page.locator('.footnote-list li').first();
     await expect(note).toBeInViewport();
     await expect(note).toHaveClass(/note-current/);
-    await note.locator('.note-return').tap();
+    await note.locator('.note-return-heading').tap();
     await expect(note).not.toHaveClass(/note-current/);
     const source = page.locator('.note-term').filter({ hasText: '出典' }).first();
     await expect(source).toBeInViewport();
