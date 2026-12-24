@@ -42,9 +42,10 @@ for (const width of [1366, 375]) for (const [name, body] of Object.entries(sampl
     await expect(margin).toBeFocused();
     expect(Math.abs((await margin.boundingBox())!.y - originalMarginY)).toBeLessThanOrEqual(1);
     if (width > 1000) {
-      await panel.hover();
+      await margin.click();
       const tailReturn = panel.locator('.note-return-tail');
       await expect(tailReturn).toBeVisible();
+      await tailReturn.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
       await tailReturn.click();
       await expect(margin).toBeFocused();
       expect(Math.abs((await margin.boundingBox())!.y - originalMarginY)).toBeLessThanOrEqual(1);
