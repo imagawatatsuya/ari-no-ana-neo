@@ -2,12 +2,12 @@
 
 ## 本番の認証方針
 
-2026-12-18 に Supabase Dashboard の Authentication → Sign In / Providers で確認した設定。アプリのデプロイや DB の `security_health()` では検査されないため、プロジェクト移行時にも照合する。
+Supabase Dashboard の Authentication → Sign In / Providers で照合する設定。アプリのデプロイや DB の `security_health()` では検査されないため、プロジェクト移行時にも照合する。
 
 | 設定 | 状態 |
 |---|---|
-| Allow new users to sign up | オフに変更 |
-| Email → Enable magic links and email OTP | オフに変更 |
+| Allow new users to sign up | オフ |
+| Email → Enable magic links and email OTP | オフ |
 | Email → Enable email provider、Confirm email、Secure email change | オン |
 | Allow anonymous sign-ins、Allow manual linking、電話・外部プロバイダー | オフ |
 | Passkeys、OAuth Server | オフ |
@@ -15,7 +15,7 @@
 
 管理者はメールアドレスとパスワードでログインし、`public.admin_users` で権限を確認する。一般投稿は Supabase Auth の匿名ユーザーを作らずに行う。設定を戻す必要があれば、上記の変更した項目だけを個別に戻して再読込する。パスワード紛失時に登録を再開する必要はない。
 
-**復旧メールの要求経路は残っている。** メール OTP 停止で復旧まで無効になったとは扱わない。標準メールサービスには[宛先制限](https://supabase.com/docs/guides/auth/auth-smtp)がある。確認時の Site URL は `http://localhost:3000` で、公開サイトに再設定フォームはない。復旧リンクを開いたり、リンクを転送したりしない。ローカルで別のアプリが受信するおそれがある。
+**復旧メールの要求経路は残っている。** メール OTP 停止で復旧まで無効になったとは扱わない。標準メールサービスには[宛先制限](https://supabase.com/docs/guides/auth/auth-smtp)がある。公開サイトに再設定フォームはない。Site URL とリダイレクト先が適切か確認する。復旧リンクを開いたり、リンクを転送したりしない。ローカルで別のアプリが受信するおそれがある。
 
 ## 1. 管理者を特定する
 
@@ -78,12 +78,9 @@ left join auth.users u on u.id = a.user_id;
 2. 新しいプライベートウィンドウで [管理画面](https://ari.denmei.org/admin) にメールと新パスワードで入り、管理機能が表示されることを確認する。ログアウト後に管理機能が使えないことも確認する。
 3. 漏洩の疑いがある場合は既存セッションも失効させ、Auth ログと管理操作を調べる。発行済みアクセストークンは期限まで使える可能性がある。記録には作業日時・成否・キー削除確認だけを残す。
 
-## 復旧実績
+## 暗号化原稿と校正データの復旧
 
-2026-12-19 03:31（日本時間）に本番の既存管理者のパスワードを更新した。新しいパスワードでの管理画面へのログインと、再取得した API Keys 一覧から復旧用の一時キーが消えたことを確認した。
-# 暗号化原稿の復旧
-
-DB のバックアップには `draft_internal` の drafts、revisions、operations、key_checks を含めます。公開作品と管理者登録、Auth のユーザー ID 対応、移行履歴と権限設定も保全してください。取得物はリポジトリ外のアクセス制限された保存先に置きます。
+DB のバックアップには `draft_internal` の drafts、revisions、operations、key_checks、correction_backups を含めます。公開作品と管理者登録、Auth のユーザー ID 対応、移行履歴と権限設定も保全してください。取得物はリポジトリ外のアクセス制限された保存先に置きます。
 
 隔離環境に復元し、件数と暗号文の一致、所有者の対応、`security_health()`、匿名アクセス拒否を確認します。専用テスト原稿で解除と履歴復元を確認してから復旧を判断してください。解除用パスフレーズは別途安全に保管し、紛失した場合は復号できません。実原稿や認証情報をログに出力しないでください。
-暗号化原稿の検証用には SQL Editor で `docs/export-encrypted-drafts.sql` を実行し、結果の JSON オブジェクトをアクセス制限されたファイルに保存します。`node scripts/verify-draft-backup.mjs <ファイル>` で隔離 DB に復元し、行と参照を検証できます。公開作品と Auth のバックアップは別途必要です。
+暗号化原稿の検証用には SQL Editor で `docs/export-encrypted-drafts.sql` を実行し、結果の JSON オブジェクトをアクセス制限されたファイルに保存します。`node scripts/verify-draft-backup.mjs <ファイル>` で隔離 DB に復元し、行と参照を検証できます。このSQLと検証スクリプトの対象は下書き関連の4表だけです。校正前の `correction_backups`、作品・感想、管理者登録、Auth は別途保全し、隔離環境で照合します。校正時のパスフレーズは下書きの解除情報と別に管理します。
