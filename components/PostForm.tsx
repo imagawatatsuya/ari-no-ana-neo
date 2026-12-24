@@ -43,6 +43,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
   const [formMessage, setFormMessage] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
   const [isDraftLoaded, setIsDraftLoaded] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  const [baseline, setBaseline] = useState('');
   const editor = useRef<EditorHandle>(null);
   const previewReturn = usePreviewReturn(area, mode === 'preview', () => { if (validate()) switchToPreview(); });
   const returnToEdit = (position?: number, index?: number) => { previewReturn.returnAt(position, index); setMode('input'); };
@@ -66,7 +67,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
       setDescription(draft.description);
       setAuthorMessage(draft.authorMessage);
       setName(draft.name);
-      setBody(draft.body);
+      setBaseline(draft.body); setBody(draft.body);
       setAuthorIndentMode(draft.authorIndentMode);
       setFormMessage({ type: 'info', text: '下書きを復元しました。' });
     }
@@ -162,7 +163,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
     setDescription('');
     setAuthorMessage('');
     setName('');
-    setBody('');
+    setBaseline(''); setBody('');
     setHint('');
     setAuthorIndentMode('none');
     setFieldErrors({});
@@ -331,7 +332,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
                 <td className="form-label">本文（必須）</td>
                 <td>
                   <AnnotationTools area={area} apply={applyRevision} hint={hint} setHint={setHint}>
-                  <ManuscriptEditor ref={editor} area={area} value={body} apply={applyRevision} setHint={setHint}>
+                  <ManuscriptEditor baseline={baseline} ref={editor} area={area} value={body} apply={applyRevision} setHint={setHint}>
                   <textarea
                     ref={area}
                     aria-label="本文"

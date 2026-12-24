@@ -18,3 +18,39 @@ for (const width of [375, 1366]) {
     });
   });
 }
+
+for (const width of [390, 1440]) {
+  test('点検から別ページを開き未保存の編集を守る ' + width, async ({ page }) => {
+    await page.setViewportSize({width, height: 800});
+    await page.addInitScript(() => {
+      const novels = Array.from({length: 60}, (_, i) => ({
+        id: String(i+1), title: '作品' + i, author: '作者', date: '2026-01-01T00:00:00Z',
+        body: i === 30 ? '｜甲[^乙]\n[^乙]: 説明' : '本文',
+        viewCount: 0, commentCount: 0, voteCount: 0, voteSum: 0,
+      }));
+      localStorage.setItem('bunsho_novels_v2', JSON.stringify(novels));
+    });
+    await page.goto('/admin');
+    await page.locator('input[type=password]').fill('e2e-local-only');
+    await page.getByRole('button',{name:'ログイン'}).click();
+    const saved = () => page.evaluate(() => localStorage.getItem('bunsho_novels_v2'));
+    const before = await saved();
+    await page.getByRole('searchbox').fill('作品5');
+    const press = (name: string) => page.getByRole('button',{name,exact:true}).click();
+    await press('読み込み済み記事の照応を点検');
+    await press('編集して確認');
+    const body = page.locator('#admin-edit-body');
+    await expect(body).toHaveValue('｜甲[^乙]\n[^乙]: 説明');
+    const edit = '｜甲[^]\n[^甲]: 説明';
+    await body.fill(edit);
+    const changes = page.getByRole('region',{name:'照応変更の確認'});
+    await expect(changes).toBeVisible();
+    await press('プレビュー');
+    await page.locator('.preview-return-footer').click();
+    await expect(changes).toBeVisible();
+    await press('点検結果に戻る');
+    await press('編集中の原稿へ');
+    await expect(body).toHaveValue(edit);
+    expect(await saved()).toBe(before);
+  });
+}
