@@ -25,7 +25,8 @@ for (const width of [1366, 375]) for (const [name, body] of Object.entries(sampl
     await margin.click();
     const panel = width > 1000 ? page.locator('.margin-rail aside').first() : page.locator('.margin-layer');
     await expect(panel).toBeVisible();
-    await panel.locator('.note-return').click();
+    if (width > 1000) await panel.locator('.note-return').click();
+    else await panel.locator('.margin-close').click();
     await expect(margin).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });

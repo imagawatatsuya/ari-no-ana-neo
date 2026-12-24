@@ -734,12 +734,10 @@ function MarginLayer({ current, dismiss, close, switching, onEdit, formatted }: 
             Math.hypot(event.clientX - down.x, event.clientY - down.y) < 8) close.current();
       }}>
       <button className="margin-close" type="button" aria-label="閉じる" title="本文に戻る" onClick={() => close.current()}>✕</button>
-      <button className="note-return" type="button" title="本文に戻る"
-        aria-label={`傍注 ${note.index}、${note.label} の本文に戻る`} onClick={() => close.current()}>※{note.index}</button>{' '}
       <b className="note-caption" onDoubleClick={onEdit ? () => {
         if (clickTimer.current) clearTimeout(clickTimer.current);
         onEdit(note.id, undefined, 0, 0, note.index);
-      } : undefined}>{note.label}</b>{' '}
+      } : undefined}>※{note.index} {note.label}</b>{' '}
       <span className="note-text" onDoubleClick={onEdit ? e => {
         if (clickTimer.current) clearTimeout(clickTimer.current);
         if (!(e.target as Element).closest('a')) onEdit(note.id, e.currentTarget, e.clientX, e.clientY);
