@@ -7,10 +7,10 @@ for (const width of [900, 390, 320]) {
     const area = page.getByRole('textbox', { name: '本文', exact: true });
     await area.fill('三つの｜書き方[^]と｜延べ人数[@]を確認した。\n\n[^書き方]: 記録の区分。\n[@延べ人数]: 入室回数の合計。');
     await page.getByRole('tab', { name: 'プレビュー' }).click();
-    const foot = page.getByRole('link', { name: '脚注 1、書き方' });
+    const foot = page.getByRole('link', { name: '脚注 1、書き方', exact: true });
     await foot.click();
     await expect(page.locator('#footnote-1 .note-caption')).toHaveText('書き方');
-    await page.locator('#footnote-1 .footnote-back-link').click();
+    await page.locator('#footnote-1 .note-return').click();
     const margin = page.getByRole('button', { name: '傍注 1、延べ人数' });
     await margin.click();
     await expect(page.locator('.margin-layer .note-caption')).toContainText('延べ人数');

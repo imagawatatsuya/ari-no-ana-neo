@@ -267,7 +267,7 @@ test.describe('mobile annotations', () => {
       if (i === 3) {
         await expect(page.locator('.article-paragraphs p .note-highlight')).toHaveText('※4');
       }
-      await page.locator('.margin-layer button').tap();
+      await page.locator('.margin-layer .margin-close').tap();
     }
     for (const [i, text] of ['雨', '降雨', '[2]'].entries()) {
       await page.locator('.footnote-ref-link').nth(i).tap();

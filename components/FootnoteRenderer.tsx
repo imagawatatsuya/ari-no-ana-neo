@@ -559,18 +559,19 @@ function MarginRail({ notes, onVisibility, onEdit, formatted }: {
   }, [notes, onVisibility, formatted]);
   return <div className="margin-rail" ref={rail}>
     {notes.map(note => <aside key={note.index} data-margin-index={note.index} role="note" tabIndex={-1} aria-label={`傍注 ${note.index} ${note.label}`}>
-      <b className="note-caption" onDoubleClick={onEdit ? () => onEdit(note.id) : undefined}>※{note.index} {note.label}</b>{' '}
+      <button className="note-return" type="button" aria-label={`傍注 ${note.index}、${note.label} の本文に戻る`}
+        title="本文に戻る" onClick={() => {
+          const anchor = rail.current?.parentElement?.querySelector<HTMLElement>(`.margin-source[data-margin-index="${note.index}"] .margin-anchor`);
+          if (anchor) {
+            anchor.scrollIntoView({ block: 'center', behavior: 'instant' });
+            anchor.focus({ preventScroll: true });
+            highlightSource(anchor.parentElement!);
+          }
+        }}>※{note.index}</button>{' '}
+      <b className="note-caption" onDoubleClick={onEdit ? () => onEdit(note.id) : undefined}>{note.label}</b>{' '}
       <span className="note-text" onDoubleClick={onEdit ? e => {
         if (!(e.target as Element).closest('a')) onEdit(note.id, e.currentTarget, e.clientX, e.clientY);
       } : undefined}>{renderNoteText(note.text, formatted)}</span>
-      <button className="margin-back-link" type="button" onClick={() => {
-        const anchor = rail.current?.parentElement?.querySelector<HTMLElement>(`.margin-source[data-margin-index="${note.index}"] .margin-anchor`);
-        if (anchor) {
-          anchor.scrollIntoView({ block: 'center', behavior: 'instant' });
-          anchor.focus({ preventScroll: true });
-          highlightSource(anchor.parentElement!);
-        }
-      }}>↩ 本文に戻る</button>
     </aside>)}
   </div>;
 }
@@ -733,10 +734,12 @@ function MarginLayer({ current, dismiss, close, switching, onEdit, formatted }: 
             Math.hypot(event.clientX - down.x, event.clientY - down.y) < 8) close.current();
       }}>
       <button className="margin-close" type="button" aria-label="閉じる" title="本文に戻る" onClick={() => close.current()}>✕</button>
+      <button className="note-return" type="button" title="本文に戻る"
+        aria-label={`傍注 ${note.index}、${note.label} の本文に戻る`} onClick={() => close.current()}>※{note.index}</button>{' '}
       <b className="note-caption" onDoubleClick={onEdit ? () => {
         if (clickTimer.current) clearTimeout(clickTimer.current);
         onEdit(note.id, undefined, 0, 0, note.index);
-      } : undefined}>※{note.index} {note.label}</b>{' '}
+      } : undefined}>{note.label}</b>{' '}
       <span className="note-text" onDoubleClick={onEdit ? e => {
         if (clickTimer.current) clearTimeout(clickTimer.current);
         if (!(e.target as Element).closest('a')) onEdit(note.id, e.currentTarget, e.clientX, e.clientY);
@@ -839,11 +842,13 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   }, [activeTooltip]);
 
   const footnoteOrigins = useRef(new Map<number, HTMLElement>());
+  const [activeFootnote, setActiveFootnote] = useState<number | null>(null);
   React.useLayoutEffect(() => { footnoteOrigins.current.clear(); }, [content, segmentBody]);
   const handleFootnoteClick = useCallback((e: React.MouseEvent, footnoteIndex: number, footnoteText: string) => {
     e.preventDefault();
     clearHover();
     footnoteOrigins.current.set(footnoteIndex, e.currentTarget.parentElement!);
+    setActiveFootnote(footnoteIndex);
     if (footnoteMode === 'tooltip') {
       highlightSource(e.currentTarget.parentElement!);
       setActiveTooltip({
@@ -1358,23 +1363,22 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
           <p className="footnote-heading">脚注</p>
           <ol className="footnote-list">
             {footnotes.map(note => (
-              <li key={note.index} id={`footnote-${note.index}`}>
+              <li key={note.index} id={`footnote-${note.index}`} className={activeFootnote === note.index ? 'note-current' : undefined}>
+                <a href={`#footnote-ref-${note.index}`} className="note-return"
+                  aria-label={`脚注 ${note.index}、${note.label} の本文に戻る`} title="本文に戻る"
+                  onClick={e => {
+                    e.preventDefault();
+                    const origin = footnoteOrigins.current.get(note.index);
+                    const target = origin?.isConnected ? origin : document.getElementById(`footnote-ref-${note.index}`);
+                    jumpToNote(target, true);
+                    target?.querySelector<HTMLElement>('a')?.focus({ preventScroll: true });
+                    setActiveFootnote(null);
+                  }}>[{note.index}]</a>{' '}
                 <span className="note-caption">{note.label}</span>{' '}
                 <span className="note-text" onDoubleClick={editExplanation ? e => {
                   if (!(e.target as Element).closest('a')) editExplanation(note.id, e.currentTarget, e.clientX, e.clientY);
                 } : undefined}>{renderNoteText(note.text, !!formatHeaderLength(body))}</span>{' '}
-                <a 
-                  href={`#footnote-ref-${note.index}`} 
-                  className="footnote-back-link"
-                  aria-label={`本文の「${note.label}」に戻る`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    const origin = footnoteOrigins.current.get(note.index);
-                    jumpToNote(origin?.isConnected ? origin : document.getElementById(`footnote-ref-${note.index}`), true);
-                  }}
-                >
-                  ↩ 本文に戻る
-                </a>
+
               </li>
             ))}
           </ol>
