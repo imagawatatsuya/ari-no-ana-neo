@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { Comment, Novel } from '../types';
 import { formatDate } from '../utils';
 import { FootnoteMode, FootnoteRenderer } from './FootnoteRenderer';
+import { lintNotes } from '../lib/manuscriptLint';
 import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { formatReaderBody } from '../services/jisageAdapter';
@@ -35,6 +36,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onBulkToggleHide, onToggleRyuseigai, footnoteMode, onChangeFootnoteMode,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [audit, setAudit] = useState(false);
+  const auditResults = useMemo(() => audit
+    ? novels.map(n => ({ id: n.id, title: n.title, count: lintNotes(n.body).length })).filter(n => n.count > 0)
+    : [], [audit, novels]);
   const [fields, setFields] = useState<EditFields>({ title: '', author: '', body: '' });
   const [original, setOriginal] = useState<EditFields>(fields);
   const [busy, setBusy] = useState(false);
@@ -232,6 +237,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const startEdit = (n: Novel) => {
     if (busy || (editingId !== n.id && !canLeaveEdit())) { closeMenu(); return; }
     if (editingId === n.id) { setMenuId(null); titleInput.current?.focus(); return; }
+    setQuery('');
+    setFilterTab('all');
+    setPage(Math.floor(novels.findIndex(item => item.id === n.id) / PAGE_SIZE) + 1);
     const value = { title: n.title, description: n.description || '', authorMessage: n.authorMessage || '', author: n.author, body: n.body };
     setMenuId(null); setFields(value); setOriginal(value); setError(''); setNotice(''); setRowNotice(null);
     setEditingId(n.id);
@@ -345,6 +353,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
   return <section className="admin-dashboard">
     <h1 id="admin-list-heading" tabIndex={-1}>作品管理</h1>
+    <button type="button" disabled={busy} onClick={() => {
+      setAudit(true);
+    }}>読み込み済み記事の照応を点検</button>
+    {audit && <section aria-label="照応点検結果">
+      <p>指摘のある記事 {auditResults.length}件。点検による記事の変更はありません。</p>
+      <ul>{auditResults.map(n => <li key={n.id}>{n.title}　{n.count}件{' '}
+        <button type="button" disabled={busy} onClick={() => {
+          const novel = novels.find(item => item.id === n.id);
+          if (novel) startEdit(novel);
+        }}>編集して確認</button></li>)}</ul>
+      <button type="button" onClick={() => setAudit(false)}>閉じる</button>
+    </section>}
     <label className="admin-search">作品名・投稿者を検索
       <input ref={search} type="search" value={query} placeholder="作品名・投稿者を検索"
         onChange={e => { const value = e.target.value; changeView(() => setQuery(value)); }} />
