@@ -271,7 +271,7 @@ test.describe('mobile annotations', () => {
     }
     for (const [i, text] of ['雨', '降雨', '[2]'].entries()) {
       await page.locator('.footnote-ref-link').nth(i).tap();
-      await page.locator('.footnote-list li.note-highlight a').tap();
+      await page.locator('.footnote-list li.note-current .note-return').tap();
       await expect(page.locator('.article-paragraphs p .note-highlight')).toHaveText(text);
     }
   });
@@ -360,9 +360,9 @@ test.describe('mobile annotations', () => {
     await page.locator('.footnote-ref-link').first().tap();
     const note = page.locator('.footnote-list li').first();
     await expect(note).toBeInViewport();
-    await expect(note).toHaveCSS('animation-duration', '1s');
-    await note.getByRole('link').tap();
-    await expect(note).not.toHaveClass(/note-highlight/);
+    await expect(note).toHaveClass(/note-current/);
+    await note.locator('.note-return').tap();
+    await expect(note).not.toHaveClass(/note-current/);
     const source = page.locator('.note-term').filter({ hasText: '出典' }).first();
     await expect(source).toBeInViewport();
     await expect(source).toHaveCSS('animation-duration', '1s');

@@ -89,8 +89,8 @@
 }
 
 .footnote-list {
-  list-style: decimal;
-  padding-left: 1.25rem;
+  list-style: none;
+  padding-left: 0;
   font-size: 0.9375rem;
   line-height: var(--line-height-read);
   color: var(--footnote-text);
@@ -121,12 +121,27 @@
   text-decoration: underline;
   text-underline-offset: .2em;
 }
-.footnote-back-link, .margin-back-link {
+.note-return {
   display: inline-block;
-  text-decoration: underline;
-  text-underline-offset: .18em;
+  color: var(--footnote-heading);
+  background: transparent;
+  border: 0;
+  padding: 0 .15em;
+  font: inherit;
+  font-weight: bold;
+  text-decoration: none;
+  cursor: pointer;
+  vertical-align: baseline;
 }
-.margin-back-link, .margin-layer .margin-close {
+.note-return:hover, .note-return:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.footnote-list .note-current, .margin-rail aside:focus-within {
+  box-shadow: inset 2px 0 var(--footnote-border);
+  background: rgba(245, 185, 36, .12);
+}
+.margin-layer .margin-close {
   float: none;
   display: block;
   width: auto;
@@ -142,9 +157,11 @@
 }
 .margin-layer .margin-close { float: right; margin: 0 0 .3em .5em; }
 @media (pointer: coarse) {
-  .footnote-back-link, .margin-back-link, .margin-layer .margin-close {
+  .note-return, .margin-layer .margin-close {
     min-height: 44px;
+    min-width: 44px;
     align-content: center;
+    text-align: center;
   }
 }
 
