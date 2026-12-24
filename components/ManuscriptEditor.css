@@ -57,3 +57,16 @@
 @media (max-width: 640px) {
   .note-navigation button.classic-button { min-width: 44px; min-height: 44px; }
 }
+
+.note-lint {
+  margin-block: 8px;
+  border-inline-start: 3px solid #aa610c;
+  padding: 8px 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.note-lint span { display: block; }
+.note-lint div { display: flex; flex-wrap: wrap; gap: 4px; }
+.note-lint button { min-height: 44px; padding-inline: 8px; font: inherit; }
+.note-lint ul { max-height: 8em; overflow: auto; padding-inline-start: 20px; }

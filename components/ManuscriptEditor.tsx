@@ -9,6 +9,7 @@ type Origin = Location & { scroll: number };
 type Props = {
   area: React.RefObject<HTMLTextAreaElement>;
   value: string;
+  baseline: string;
   apply: (revision: Revision) => void;
   setHint: (hint: string) => void;
   children: React.ReactNode;
@@ -116,14 +117,12 @@ function measure(area: HTMLTextAreaElement, start: number, end: number) {
 }
 
 export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function ManuscriptEditor(
-  { area, value, apply, setHint, children }, handle,
+  { area, value, baseline, apply, setHint, children }, handle,
 ) {
   // WebKit can retain CRLF on paste; Chromium typically normalizes to LF.
   // Index exactly the string that selectionStart/setSelectionRange address.
   const [text, setText] = useState(value);
-  const baseline = useRef(value);
-  const [referenceReview, setReferenceReview] = useState(true);
-  useLayoutEffect(() => { setReferenceReview(true); }, [text]);
+  const [acknowledged, acknowledge] = useState('');
   const [lintText, setLintText] = useState(value);
   const [composing, setComposing] = useState(false);
   const [issueIndex, setIssueIndex] = useState(0);
@@ -132,7 +131,10 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
     const timer = window.setTimeout(() => { setLintText(text); setIssueIndex(0); }, 400);
     return () => window.clearTimeout(timer);
   }, [text, composing]);
+  const changes = useMemo(() => changedNoteReferences(baseline, lintText), [baseline, lintText]);
+  const changeKey = JSON.stringify(changes);
   const issues = useMemo(() => lintNotes(lintText), [lintText]);
+  const issue = issues[issueIndex];
   useLayoutEffect(() => { setText(area.current!.value); }, [area, value]);
   const { fields, descriptions, refs, boundary } = useMemo(() => indexManuscript(text), [text]);
   const [caret, setCaret] = useState(0);
@@ -296,22 +298,27 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
         </div>
       </div>
     </div>
-    {issues.length > 0 && lintText === text && !composing && <section aria-label="原稿の照応点検" className="note-navigation">
-      <strong>照応の確認 {issueIndex + 1}/{issues.length}</strong>
-      <span>{issues[issueIndex]?.kind}　{issues[issueIndex]?.message}</span>
-      <span>本文「{issues[issueIndex]?.target || '不明'}」／説明欄「{issues[issueIndex]?.name}」</span>
-      <button type="button" className="classic-button" onClick={() => {
-        const issue = issues[issueIndex]; move(issue.start, issue.end);
-      }}>該当箇所へ</button>
-      {issues[issueIndex]?.definition && <button type="button" className="classic-button" onClick={() => {
-        const field = issues[issueIndex].definition!; move(field.start, field.end);
-      }}>説明欄へ</button>}
-      {issues.length > 1 && <button type="button" className="classic-button" onClick={() => setIssueIndex(i => (i + 1) % issues.length)}>次の指摘</button>}
+    {issue && lintText === text && !composing && <section aria-label="原稿の照応点検" className="note-lint">
+      <strong>{issue.severity}　{issue.kind}　{issueIndex + 1} / {issues.length}</strong>
+      <span>{issue.message}</span>
+      {issue.target && <span>本文「{issue.target}」</span>}
+      {issue.name && <span>注釈名「{issue.name}」</span>}
+      <div>
+        <button type="button" onClick={() => move(issue.start, issue.end)}>該当箇所へ</button>
+        {issue.definition && issue.start !== issue.definition.start && <button type="button" onClick={() => {
+          const field = issue.definition!; move(field.start, field.end);
+        }}>説明欄へ</button>}
+        {issues.length > 1 && <>
+          <button type="button" onClick={() => setIssueIndex(i => (i + issues.length - 1) % issues.length)}>前の指摘</button>
+          <button type="button" onClick={() => setIssueIndex(i => (i + 1) % issues.length)}>次の指摘</button>
+        </>}
+      </div>
     </section>}
-    {referenceReview && lintText === text && !composing && changedNoteReferences(baseline.current, text).length > 0 &&
-      <section className="note-navigation" aria-label="照応変更の確認">
-        <span>元の原稿から注釈の参照が変更または削除されています。説明の対応を確認してください。</span>
-        <button type="button" onClick={() => setReferenceReview(false)}>確認済み</button>
+    {changes.length > 0 && acknowledged !== changeKey && lintText === text && !composing &&
+      <section className="note-lint" aria-label="照応変更の確認">
+        <strong>要確認　編集開始時からの変更</strong>
+        <ul>{changes.map(change => <li key={change}>{change}</li>)}</ul>
+        <button type="button" onClick={() => acknowledge(changeKey)}>確認済み</button>
       </section>}
     {(refs.length > 0 || fields.length > 0) &&
       <div className="note-navigation" role="group" aria-label="本文と注釈の移動"

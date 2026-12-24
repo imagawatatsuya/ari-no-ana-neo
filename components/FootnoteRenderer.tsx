@@ -333,11 +333,11 @@ export function readerBodyContent(content: string, formatBody: BodyFormatter, in
 }
 
 // Offsets refer to the exact textarea value, before reader formatting.
-export function noteReferences(body: string) {
+export function noteReferences(body: string, includeInvalid = false) {
   const result = [];
   for (const match of body.matchAll(reference)) {
     const { key, term } = sourceOf(match);
-    if (key.length < 2) continue;
+    if (key.length < 2 && !includeInvalid) continue;
     result.push({ key, label: term ? rubyBase(term) : key.slice(1), hasTarget: !!term,
       start: match.index!, end: match.index! + match[0].length });
   }

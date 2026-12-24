@@ -38,6 +38,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (uncertain || busy) return;
     previewReturn.returnAt(position, index); setPreview(false); setConfirm(false);
   };
+  const [baseline, setBaseline] = useState('');
   const editor = useRef<EditorHandle>(null);
   const generation = useRef(0);
   const running = useRef(false);
@@ -63,7 +64,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     }
     generation.current++;
     passwordRef.current = '';
-    setPassword(''); setUnlocked(false); setEntries([]); setCurrent(null); setFields(emptyDraft());
+    setPassword(''); setUnlocked(false); setEntries([]); setCurrent(null); setBaseline(''); setFields(emptyDraft());
     setPreview(false); setConfirm(false); setHistory(null); setDirty(false); setMessage('原稿を施錠しました。');
   };
   const dirtyRef = useRef(dirty);
@@ -146,7 +147,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       const saved = recovery.current;
       const value = await unsealDraft<DraftFields>(await saved.ciphertext, password, context('recovery', 'body'));
       if (!valid()) return;
-      setFields(value); setCurrent(saved.current); setDirty(!op.current);
+      setBaseline(value.body); setFields(value); setCurrent(saved.current); setDirty(!op.current);
       if (op.current) { setConfirm(true); setPreview(true); }
       recovery.current = null; setMessage('このタブの未保存原稿を復元しました。');
     } else setMessage('');
@@ -157,13 +158,13 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       const result = await call('result', { operation_id: saved.operation });
       if (result) {
         sessionStorage.removeItem(operationKey); op.current = null;
-        setFields(emptyDraft()); setCurrent(null); setDirty(false); setConfirm(false); setPreview(false); setUncertain(false);
+        setBaseline(''); setFields(emptyDraft()); setCurrent(null); setDirty(false); setConfirm(false); setPreview(false); setUncertain(false);
         setMessage('公開済みであることを確認しました。'); onPublished();
       } else {
         const r = await call('get', { draft_id: saved.current.id }) as Reply;
         const value = await unsealDraft<DraftFields>(r.body, password, context(saved.current.id, 'body'));
         if (!valid()) return;
-        setFields(value); setCurrent(saved.current); setConfirm(true); setPreview(true);
+        setBaseline(value.body); setFields(value); setCurrent(saved.current); setConfirm(true); setPreview(true);
       }
     }
     if (op.current) { setUncertain(true); setMessage('公開結果を確認してください。'); }
@@ -191,7 +192,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     const r = await call('get', { draft_id: id }) as Reply;
     const value = await unsealDraft<DraftFields>(r.body, passwordRef.current, context(id, 'body'));
     if (!valid()) return;
-    setFields(value); setCurrent({ id, revision: r.revision, publishedId: r.publishedId });
+    setBaseline(value.body); setFields(value); setCurrent({ id, revision: r.revision, publishedId: r.publishedId });
     setDirty(false); setPreview(false); setConfirm(false); setHistory(null); setMessage('');
   });
   const apply = (r: Revision) => {
@@ -226,14 +227,14 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     }) as Reply;
     if (!valid()) return;
     sessionStorage.removeItem(operationKey);
-    op.current = null; setUncertain(false); setConfirm(false); setCurrent(null); setFields(emptyDraft()); setPreview(false);
+    op.current = null; setUncertain(false); setConfirm(false); setCurrent(null); setBaseline(''); setFields(emptyDraft()); setPreview(false);
     setMessage('公開しました。'); onPublished(); await refresh(passwordRef.current, valid);
   });
   const action = (entry: Entry, action: string) => void run(async valid => {
     if (!window.confirm(action === 'delete' ? '履歴も完全に削除しますか？' : 'この原稿を移動しますか？')) return;
     await call(action, { draft_id: entry.id, expected_revision: entry.revision });
     if (!valid()) return;
-    if (current?.id === entry.id) { setCurrent(null); setFields(emptyDraft()); setDirty(false); }
+    if (current?.id === entry.id) { setCurrent(null); setBaseline(''); setFields(emptyDraft()); setDirty(false); }
     await refresh(passwordRef.current, valid);
   });
   const loadHistory = () => void run(async valid => {
@@ -277,7 +278,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     </form>}
     <button disabled={busy || uncertain} onClick={() => {
       if (dirty && !window.confirm('未保存の変更を破棄しますか？')) return;
-      setCurrent(null); setFields(emptyDraft()); setDirty(false); setPreview(false); setConfirm(false); setHistory(null);
+      setCurrent(null); setBaseline(''); setFields(emptyDraft()); setDirty(false); setPreview(false); setConfirm(false); setHistory(null);
     }}>新しい下書き</button>
     <div className="draft-workspace"><div className="draft-list"><h3>原稿一覧</h3>
     <ul>{entries.map(e => <li key={e.id}><strong>{e.title || '無題'}</strong><div className="admin-meta">{e.trashedAt ? 'ごみ箱' : e.publishedId ? '公開済み' : '下書き'}　{new Date(e.updatedAt).toLocaleString()}</div>
@@ -302,7 +303,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
         <input value={fields[key]} maxLength={key === 'title' ? 200 : key === 'author' ? 100 : 500} onChange={e => change({ [key]: e.target.value })} /></label>)}
       <AuthorIndentModeControl mode={fields.authorIndentMode} onChange={v => change({ authorIndentMode: v })} name="draft-indent" note="本文は原文のまま保存します。" />
       {!preview && <AnnotationTools area={area} apply={apply} hint={hint} setHint={setHint}>
-        <ManuscriptEditor ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
+        <ManuscriptEditor baseline={baseline} ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
           <textarea ref={area} aria-label="本文" maxLength={100000} value={fields.body} onChange={e => change({ body: e.target.value })} />
         </ManuscriptEditor></AnnotationTools>}
       {preview && <FootnoteRenderer content={fields.body} preview indentMode="author" authorIndentMode={fields.authorIndentMode}

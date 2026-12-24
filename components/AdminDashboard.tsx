@@ -234,12 +234,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (busy || !canLeaveEdit()) return;
     resetEdit(); setMenuId(null); setSelectedIds(new Set()); setRowNotice(null); setSelectionNotice(''); setPage(1); change();
   };
-  const startEdit = (n: Novel) => {
+  const startEdit = (n: Novel, fromAudit = false) => {
     if (busy || (editingId !== n.id && !canLeaveEdit())) { closeMenu(); return; }
     if (editingId === n.id) { setMenuId(null); titleInput.current?.focus(); return; }
-    setQuery('');
-    setFilterTab('all');
-    setPage(Math.floor(novels.findIndex(item => item.id === n.id) / PAGE_SIZE) + 1);
+    if (fromAudit && !visible.some(item => item.id === n.id)) {
+      setQuery('');
+      setFilterTab('all');
+      setSelectedIds(new Set());
+      setPage(Math.floor(novels.findIndex(item => item.id === n.id) / PAGE_SIZE) + 1);
+    }
+    setPreview(false); setHint('');
     const value = { title: n.title, description: n.description || '', authorMessage: n.authorMessage || '', author: n.author, body: n.body };
     setMenuId(null); setFields(value); setOriginal(value); setError(''); setNotice(''); setRowNotice(null);
     setEditingId(n.id);
@@ -317,6 +321,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
   const editForm = editingId && <div className="admin-edit-box">
     <h2>投稿を編集</h2>
+    {audit && <button type="button" onClick={() => {
+      const target = document.getElementById(rowControl(editingId, 'audit'))?.querySelector('button') ?? document.getElementById('audit-heading');
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'center' });
+    }}>点検結果に戻る</button>}
     <fieldset className="admin-edit-fields" disabled={busy} aria-label="投稿の編集">
       <div ref={editActions} className={'admin-edit-actions' + (actionsFloating ? ' is-floating' : '')}>
         <div className="admin-edit-buttons">
@@ -337,7 +346,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         onPreviewEdit={directEdit ? returnToEdit : undefined}
         footnoteMode={footnoteMode} onEditNote={target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />
         : <AnnotationTools area={area} apply={apply} hint={hint} setHint={setHint}>
-          <ManuscriptEditor ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
+          <ManuscriptEditor key={editingId} baseline={original.body} ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
             <textarea id="admin-edit-body" aria-label="本文" maxLength={100000} ref={area} value={fields.body}
               onChange={e => { setFields({ ...fields, body: e.target.value }); setHint(''); }} />
           </ManuscriptEditor>
@@ -356,13 +365,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     <button type="button" disabled={busy} onClick={() => {
       setAudit(true);
     }}>読み込み済み記事の照応を点検</button>
-    {audit && <section aria-label="照応点検結果">
-      <p>指摘のある記事 {auditResults.length}件。点検による記事の変更はありません。</p>
-      <ul>{auditResults.map(n => <li key={n.id}>{n.title}　{n.count}件{' '}
+    {audit && <section aria-label="照応点検結果" id="audit-heading" tabIndex={-1}>
+      <p>保存済み {novels.length}件を点検。指摘のある記事 {auditResults.length}件。点検による記事の変更はありません。</p>
+      <ul>{auditResults.map(n => <li key={n.id} id={rowControl(n.id, 'audit')}>{hiddenSet.has(n.id) ? '非表示' : '公開中'}　{n.title}　{n.count}件{' '}
         <button type="button" disabled={busy} onClick={() => {
           const novel = novels.find(item => item.id === n.id);
-          if (novel) startEdit(novel);
-        }}>編集して確認</button></li>)}</ul>
+          if (novel) startEdit(novel, true);
+        }}>{editingId === n.id ? '編集中の原稿へ' : '編集して確認'}</button></li>)}</ul>
       <button type="button" onClick={() => setAudit(false)}>閉じる</button>
     </section>}
     <label className="admin-search">作品名・投稿者を検索
