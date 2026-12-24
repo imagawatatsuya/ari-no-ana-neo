@@ -6,7 +6,7 @@
 
 ## 同期方式
 
-同期は **preview-editor 側からの pull** で行う。
+[同期ワークフロー](https://github.com/imagawatatsuya/ari-preview-editor/blob/main/.github/workflows/sync-from-neo.yml) が本体の既定ブランチからファイルを取得する。同期対象はプログラムと表示用の素材だけで、利用者の原稿は転送されない。
 
 - workflow: `ari-preview-editor/.github/workflows/sync-from-neo.yml`
 - 定期実行: 毎時17分
@@ -20,6 +20,10 @@
 
 | 本番（正） | 執筆ツール |
 |---|---|
+| `components/AnnotationTools.tsx` | `components/AnnotationTools.tsx` |
+| `components/ManuscriptEditor.tsx` | `components/ManuscriptEditor.tsx` |
+| `components/ManuscriptEditor.css` | `components/ManuscriptEditor.css` |
+| `components/usePreviewReturn.ts` | `components/usePreviewReturn.ts` |
 | `components/FootnoteRenderer.tsx` | `components/FootnoteRenderer.tsx` |
 | `styles/footnote-renderer.css` | `styles/footnote-renderer.css` |
 | `shared/editorIndentation.ts` | `lib/editorIndentation.ts` |
@@ -28,6 +32,8 @@
 | `lib/formatLint.ts` | `lib/formatLint.ts` |
 | `assets/fonts/*.woff2` | `assets/fonts/*.woff2` |
 | `public/licenses/OFL-Noto-Serif-JP.txt` | `public/licenses/OFL-Noto-Serif-JP.txt` |
+
+React 19 に合わせ、同期時に `AnnotationTools.tsx` と `ManuscriptEditor.tsx` のテキストエリアの参照型に `null` を加える。新しい依存ファイルを追加したら、コピー処理と `git add` の両方を見直す。
 
 同期されないものは preview-editor 独自領域として管理する。
 
@@ -38,18 +44,18 @@
 ## 日常の運用
 
 ```text
-ari-no-ana-neo でレンダラー・組版CSS・字下げ規則を変更
+本体で編集・点検・組版の共通処理を変更して検証
   ↓
 main にマージ
   ↓
 ari-preview-editor が定期取得
   ↓
-差分があれば bot commit
+ビルド成功後、差分があれば bot がコミット
   ↓
 preview-editor の Pages デプロイ
 ```
 
-緊急に反映したい場合は preview-editor の Actions から **Sync editor assets from ari-no-ana-neo** を手動実行する。
+緊急に反映したい場合は preview-editor の Actions から **Sync editor assets from ari-no-ana-neo** を手動実行する。差分がなければ同期ジョブの配信はスキップされる。差分があるときは Pages への配信結果も確認し、同じサンプル原稿で注釈、校正候補、組版を比較する。
 
 ## 字下げ
 

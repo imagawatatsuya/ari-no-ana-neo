@@ -38,7 +38,7 @@
 
 - `authorIndentMode` がない既存投稿は `raw` として扱う。本文データの一括移行はしない。
 - `jisage-core` は `package.json` で特定コミットに固定する。
-- `services/jisageAdapter.ts` にサイト固有の除外規則と読者・作者モードの優先順位を集約する。`jisage-core` 更新時はこのアダプターのテストを先に確認する。
+- `shared/editorIndentation.ts` に除外規則と読者・作者モードの優先順位を集約し、`services/jisageAdapter.ts` から再公開する。変更時は[執筆用エディタとの同期](SYNC_EDITOR.md)も確認する。
 - Supabase では `supabase/migrations/20260812_author_indent_mode.sql` を先に適用する。未適用の旧DBでは投稿自体を継続できるが、`jisage` の投稿者設定は保存できず、投稿後に警告する。
 
 ## 検証項目

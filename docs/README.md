@@ -1,80 +1,28 @@
-# ドキュメント一覧
+# 目的別ガイド
 
-`docs/` は開発・保守・運用のための恒久的な資料を置く場所です。
+読む・書く・投稿する基本操作は [文章アリの穴NEOの使い方](../README.md) にまとめています。
 
-一般利用者向けの説明はルート [README.md](../README.md) を参照してください。
+## 執筆と校正
 
-## 開発を始める
+| やりたいこと | 開く文書 |
+|---|---|
+| 見出し、強調、引用と出典を指定する | [原稿の組版](MANUSCRIPT_FORMAT.md) |
+| ルビのある言葉に注釈を付ける、本文に戻る | [傍注と脚注](MARGIN_NOTE_PLAN.md) |
+| 点検の指摘を直す、公開済み記事を校正・復元する | [原稿の点検と校正](NOTE_LINT.md) |
+| 管理者だけが読める原稿を保存して公開する | [管理者の下書き](ADMIN_DRAFTS.md) |
+| 作者と読者の字下げ設定の関係を確認する | [字下げ仕様](INDENTATION_SPEC.md) |
 
-- [原稿の組版](MANUSCRIPT_FORMAT.md)
-  新しい書式と既存原稿の互換性。
+## 開発と運用
 
-- [DEVELOPMENT.md](DEVELOPMENT.md)  
-  ローカル環境、Supabase初期設定、テスト、ルーティング、デプロイ概要。
+| やりたいこと | 開く文書 |
+|---|---|
+| 手元で動かす、テストする | [開発環境](DEVELOPMENT.md) |
+| 本番に配信する、障害に対応する | [検証・リリース・復旧](OPERATIONS.md) |
+| DBの適用履歴と移行順を確認する | [Supabaseマイグレーション](SUPABASE_MIGRATIONS.md) |
+| アクセス権、配信設定、保全範囲を確認する | [セキュリティ](SECURITY.md) |
+| 管理者ログインや暗号化データを復旧する | [管理者の復旧手順](ADMIN_RECOVERY.md) |
+| 執筆用エディタと共通機能を同期する | [エディタ同期](SYNC_EDITOR.md) |
+| ホームの先行表示を検証する | [作品一覧の先行表示](FAST-HOME-PREVIEW.md) |
+| 組版CSSとフォントの背景を調べる | [日本語組版の参考資料](../ezdog-typography.md)・[同梱フォント](../assets/fonts/README.md) |
 
-## 運用
-
-- [OPERATIONS.md](OPERATIONS.md)  
-  本番デプロイ、必須チェック、Cloudflare Workers / GitHub Pages、障害時の切り戻し。
-
-- [SUPABASE_MIGRATIONS.md](SUPABASE_MIGRATIONS.md)  
-  Supabase DBのmigration適用手順。
-
-## セキュリティ
-
-- [ADMIN_RECOVERY.md](ADMIN_RECOVERY.md)
-  本番の認証経路、管理者IDの確認、パスワードの手動復旧。
-
-- [SECURITY.md](SECURITY.md)  
-  認証、RLS、管理機能、公開データの扱いなどのセキュリティ方針。
-
-## 表示・組版
-
-- [INDENTATION_SPEC.md](INDENTATION_SPEC.md)  
-  投稿者の字下げ指定、読者表示設定、手動空白の扱い。
-
-- [FAST-HOME-PREVIEW.md](FAST-HOME-PREVIEW.md)  
-  公開トップを先行表示する仕組みと無効化方法。
-
-- [SYNC_EDITOR.md](SYNC_EDITOR.md)  
-  `ari-preview-editor` と共有するレンダラー・CSS・字下げポリシーの同期仕様。
-
-- [MARGIN_NOTE_PLAN.md](MARGIN_NOTE_PLAN.md)  
-  傍注機能のPC組版、スマホの行間表示、脚注との役割分担、preview-editor連携、受入基準。
-
-## ルートにある補足資料
-
-- [../ezdog-typography.md](../ezdog-typography.md)  
-  日本語組版CSSの背景・ノウハウ。
-
-## 文書の置き場所
-
-### READMEに書く
-
-- このソフトが何か
-- 利用者が何をできるか
-- 基本操作
-- 利用時の注意
-- 詳細文書への入口
-
-### docsに書く
-
-- 恒久的な技術仕様
-- 開発環境
-- 運用手順
-- セキュリティ方針
-- DB migration
-- 他リポジトリとの連携仕様
-
-### README / docsに残さない
-
-次のような履歴情報はIssue、PR、Git履歴で管理します。
-
-- 今回の改修内容
-- 作業途中の判断メモ
-- 一時的な障害調査
-- 解決済みCIエラーの経緯
-- 日付付きの作業記録
-- 雑多な将来TODO
-
-READMEとdocsは「現在どう使うか」「現在どう保守するか」を読むための資料として維持します。
+画面の名称や操作が変わったら利用手順も更新します。変更の経緯はPRとGit履歴で管理し、記事本文、下書き、認証情報は記載しません。

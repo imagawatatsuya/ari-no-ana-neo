@@ -31,30 +31,16 @@ cd ari-no-ana-neo
 npm ci
 ```
 
-### 3. 環境変数を用意
+### 3. 接続先を決めて起動する
 
-```bash
-cp .env.example .env.local
-```
+最初に画面を試すなら `npm run dev:ryuseigai` で起動し、[ローカルのトップ](http://127.0.0.1:5190/)を開きます。このモードは本番の接続設定を読み込みません。[管理操作を試す手順](OPERATIONS.md#流星垓のローカル開発)も参照してください。
 
-必要に応じて次を設定します。
+通常の開発は `npm run dev` で起動し、端末に表示されたURLを開きます。接続先は起動前に確認します。
 
-```env
-VITE_SUPABASE_URL=your_supabase_project_url
-VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
-```
+- **ローカル保存**　`VITE_SUPABASE_URL` と `VITE_SUPABASE_ANON_KEY` を両方未設定にします。保存先はブラウザです。オンライン環境の通信障害時に自動でこのモードへ移ることはありません。
+- **オンライン検証**　[設定例](../.env.example)を参考に、開発用プロジェクトのURLと公開キーを `.env.local` に設定します。既存ファイルを上書きせず、例示用の文字列を残さないでください。ローカル起動でも接続先のDBに書き込めます。
 
-Supabase未使用のローカル運用で管理画面用パスワードを使う場合のみ、必要に応じて `VITE_ADMIN_PASSWORD` を設定します。
-
-機密情報はリポジトリへコミットしないでください。
-
-### 4. 開発サーバーを起動
-
-```bash
-npm run dev
-```
-
-通常は http://localhost:5173 で確認できます。
+`VITE_` 変数は配信コードに含まれ得ます。秘密キーや本番管理者パスワードは指定しません。`VITE_ADMIN_PASSWORD` はオフラインの動作確認専用です。管理者の暗号化下書き、校正反映、権限の検証にはオンライン用のテスト環境を使います。
 
 ## Supabaseの初期設定
 
@@ -62,7 +48,7 @@ npm run dev
 
 1. Supabaseプロジェクトを作成
 2. `supabase_schema_v2.sql` をSQL Editorで実行
-3. 必要なmigrationを適用
+3. [新規DBの移行順](SUPABASE_MIGRATIONS.md)に従い、公開制御と校正機能まで適用
 4. Supabase Authに管理者ユーザーを作成
 5. 管理者ユーザーIDを `admin_users` に登録
 
@@ -114,7 +100,7 @@ History APIベースです。
 
 旧hash形式は互換変換します。
 
-GitHub Pagesのdeep linkは `public/404.html` からアプリへ引き渡します。
+本番のCloudflare Workersは作品の直リンクにアプリのHTMLを返します。切り戻し用のGitHub Pagesでは直リンクを `public/404.html` からアプリへ引き渡します。
 
 ## デプロイ
 
@@ -134,7 +120,8 @@ canonical、OG URL、sitemap、robotsのSitemap URLもこのURLを正としま�
 
 preview-editorへ共有する主なもの:
 
-- FootnoteRenderer
+- 本文と注釈の表示・入力支援・プレビューからの復帰
+- 照応と書式の点検、校正候補と取り消し
 - 日本語組版CSS
 - 字下げポリシー
 - 組版用フォント
