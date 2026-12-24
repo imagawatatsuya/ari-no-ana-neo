@@ -147,7 +147,7 @@ test('oversized source uses in-flow note and closes from its end', async ({ page
 test('reading and fragment mode keep the source attached through resize and reduced motion', async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await preview(page, '冒頭。\n\n[~人物|' + '旅人の見た景色。'.repeat(24) + ']\n\n続き。\n\n[~人物]: 旅について。');
+  await preview(page, '冒頭。\n\n｜人物[@] ' + '旅人の見た景色。'.repeat(24) + '\n\n続き。\n\n[@人物]: 旅について。');
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: '投稿する' }).click();
   await page.locator('.entry-title-link').filter({ hasText: '傍注のある作品' }).click();
@@ -195,10 +195,10 @@ test('CRLF notes in Ryuseigai keep the reader scrollable and clean up on navigat
 
 test('ruby, footnotes and margin notes coexist in preview and fragmented reading', async ({ page }) => {
   const body = Array.from({ length: 5 }, (_, i) =>
-    '山道を歩く。'.repeat(25) + '｜夏目漱石《なつめそうせき》[@' + i + ']の｜作品［＾' + i + '］。'
+    '山道を歩く。'.repeat(25) + '｜夏目漱石《なつめそうせき》[@夏目漱石]の｜作品' + i + '［＾］。'
   ).join('\n\n') + '\n\n' + Array.from({ length: 5 }, (_, i) =>
-    '[~' + i + ']: 傍注の内容\n[^' + i + ']: 脚注の内容'
-  ).join('\n');
+    '[^作品' + i + ']: 脚注の内容'
+  ).join('\n') + '\n[@夏目漱石]: 傍注の内容';
   await preview(page, body);
   const verify = async () => {
     await expect(page.locator('.article-paragraphs ruby rt')).toHaveText(Array(5).fill('なつめそうせき'));
@@ -333,9 +333,9 @@ test.describe('mobile annotations', () => {
 
   test('inline notes stay within a containing block and navigation highlights last one second', async ({ page }) => {
     const body = Array.from({ length: 5 }, (_, i) =>
-      '駅の夜。'.repeat(50) + '\n｜樋口一葉《ひぐちいちよう》の水仙[~' + i + ']。｜出典[^' + i + ']。'
+      '駅の夜。'.repeat(50) + '\n｜樋口一葉《ひぐちいちよう》の｜水仙' + i + '[@]。｜出典' + i + '[^]。'
     ).join('\n\n') + '\n\n' + Array.from({ length: 5 }, (_, i) =>
-      '[~' + i + ']: 水仙の説明。\n[^' + i + ']: たけくらべ。'
+      '[@水仙' + i + ']: 水仙の説明。\n[^出典' + i + ']: たけくらべ。'
     ).join('\n');
     await preview(page, body);
     page.once('dialog', d => d.accept());

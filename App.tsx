@@ -1104,6 +1104,7 @@ const App: React.FC = () => {
             {showAdminDrafts && isSupabaseMode && authUserId ? <AdminDrafts key={authUserId} userId={authUserId} leaveGuard={draftLeaveGuard}
               onPublished={() => { clearNovelListCache(); clearNovelReadCache(); void fetchAllForAdmin(); }} /> : (
             <AdminDashboard
+              onCorrected={isSupabaseMode ? async () => { clearNovelListCache(); clearNovelReadCache(); await fetchAllForAdmin(); } : undefined}
               novels={isSupabaseMode ? adminNovels : novels}
               comments={isSupabaseMode ? adminComments : comments}
               hiddenNovelIds={hiddenNovelIds}

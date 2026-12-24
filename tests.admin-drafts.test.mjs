@@ -33,6 +33,8 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
   await db.exec(await file('./supabase/migrations/20261121055457_ryuseigai_read_only.sql'));
   await db.exec(await file('./supabase/migrations/20261222000000_admin_drafts.sql'));
   await db.exec(await file('./supabase/migrations/20261223000000_safe_admin_mutations.sql'));
+  await db.exec(await file('./supabase/migrations/20261225000000_safe_corrections.sql'));
+  await db.exec(await file('./supabase/migrations/20261226000000_publication_lint.sql'));
   const owner = '00000000-0000-0000-0000-000000000001';
   const other = '00000000-0000-0000-0000-000000000002';
   const sid = '00000000-0000-0000-0000-000000000003';
@@ -73,8 +75,39 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
   assert.equal((await mutate('edit', initial, { ...initial, title: '更新' })).rows[0].ok, true);
   assert.equal((await mutate('hide', { value: true })).rows[0].ok, true);
   assert.equal((await mutate('hide', { value: false })).rows[0].ok, true);
+  const valid = async body => (await db.query('select private.note_publication_valid($1) as ok', [body])).rows[0].ok;
+  await db.exec('reset role');
+  for (const body of ['｜甲[^]。\n[^甲]: 説明', '［甲］[@]。\n[@甲]: 説明', '｜漢字《かんじ》[^漢字]\n[^漢字]: 説明', '普通の本文']) assert.equal(await valid(body), true, body);
+  for (const body of ['｜甲[^乙]\n[^乙]: 説明', '｜甲[@乙]\n[@乙]: 説明', '｜甲[^]', '｜甲[^]\n[^甲]: ', '｜甲[^]\n[^甲]: A\n[^甲]: B']) assert.equal(await valid(body), false, body);
+  const formatValid = async body => (await db.query('select private.format_publication_valid($1) as ok', [body])).rows[0].ok;
+  const header = '［＃ari:組版V1］\n';
+  assert.equal(await formatValid(header + '［＃ari:引用］引用［＃ari:引用終わり］\n［＃ari:出典］資料［＃ari:出典終わり］'), true);
+  assert.equal(await formatValid(header + '［＃ari:出典］資料［＃ari:出典終わり］'), false);
+  assert.equal(await formatValid(header + '［＃太字］本文'), false);
+  await db.exec('set role authenticated');
+  const snapshot = { title: '公開テスト', body: '本文', author: '作者', description: '', authorMessage: '',
+    authorIndentMode: 'none', isHidden: false, isRyuseigai: false };
+  const correct = (expected, patch, operation = op, action = 'apply') => db.query(
+    'select public.admin_correct_novel($1,$2::jsonb,$3::jsonb,$4,$5::uuid,$6) as value',
+    [published.novelId, JSON.stringify(expected), JSON.stringify(patch), 'encrypted-backup-0123456789', operation, action]);
+  await assert.rejects(correct({ ...snapshot, title: '古い' }, snapshot), /publication_conflict/);
+  const correctionOp = '00000000-0000-0000-0000-000000000006';
+  assert.equal((await correct(snapshot, { ...snapshot, title: '校正' }, correctionOp)).rows[0].value.done, true);
+  assert.equal((await correct(snapshot, snapshot, correctionOp, 'result')).rows[0].value.done, true);
+  const listing = await db.query("select public.admin_correct_novel('0','{}','{}','',$1::uuid,'list') as value", [correctionOp]);
+  assert.equal(listing.rows[0].value[0].op, correctionOp);
+  assert.equal((await correct(snapshot, snapshot, correctionOp, 'restore')).rows[0].value.ciphertext, 'encrypted-backup-0123456789');
+  assert.equal((await correct(snapshot, snapshot, correctionOp)).rows[0].value.done, true);
+  await assert.rejects(correct({ ...snapshot, title: '校正' }, { ...snapshot, body: '｜甲[^乙]\n[^乙]: 説明' },
+    '00000000-0000-0000-0000-000000000007'), /note_publication_invalid/);
+  await assert.rejects(db.exec('select * from draft_internal.correction_backups'), /permission denied/);
+  await db.exec(`select set_config('request.jwt.claims','{"session_id":"${sid}"}',false)`);
+  await assert.rejects(correct(snapshot, snapshot, correctionOp, 'restore'), /reauth_required/);
   await assert.rejects(db.exec('set role anon; select public.admin_novel_mutate(null,\'delete\')'), /permission denied/);
-  await db.exec('reset role; set role authenticated');
+  await db.exec(`reset role; update public.novels set title='公開テスト' where id='${published.novelId}';
+    set role authenticated;
+    select set_config('request.jwt.claims',jsonb_build_object('session_id','${sid}',
+      'amr',jsonb_build_array(jsonb_build_object('method','password','timestamp',extract(epoch from now())::bigint)))::text,false);`);
   const update = () => rpc(`'publish','${d.id}',2,null,null,'00000000-0000-0000-0000-000000000006',null,'${publication}'::jsonb`);
   assert.equal((await update()).novelId, published.novelId);
   await db.exec(`reset role; update public.novels set title='別の編集' where id='${published.novelId}'; set role authenticated;`);
@@ -92,4 +125,13 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
   await assert.rejects(rpc("'get','"+d.id+"'"), /permission denied|insufficient_privilege/);
   await db.exec('reset role; set role anon');
   await assert.rejects(rpc("'list'"), /permission denied/);
+  await db.exec('reset role');
+  await db.exec(await file('./supabase/migrations/20261227000000_require_correction_backup.sql'));
+  assert.equal((await db.query('select public.correction_schema_ready() as ok')).rows[0].ok, true);
+  await db.exec('set role authenticated');
+  await assert.rejects(mutate('edit', initial, initial), /insufficient_privilege|permission denied/);
+  await db.exec(`select set_config('request.jwt.claim.sub','${owner}',false);
+    select set_config('request.jwt.claims',jsonb_build_object('session_id','${sid}',
+      'amr',jsonb_build_array(jsonb_build_object('method','password','timestamp',extract(epoch from now())::bigint)))::text,false);`);
+  await assert.rejects(rpc(`'publish','${d.id}',3,null,null,'00000000-0000-0000-0000-000000000008',null,'${publication}'::jsonb`), /correction_editor_required/);
 });

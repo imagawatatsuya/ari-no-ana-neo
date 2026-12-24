@@ -23,6 +23,9 @@
 | `components/FootnoteRenderer.tsx` | `components/FootnoteRenderer.tsx` |
 | `styles/footnote-renderer.css` | `styles/footnote-renderer.css` |
 | `shared/editorIndentation.ts` | `lib/editorIndentation.ts` |
+| `lib/manuscriptLint.ts` | `lib/manuscriptLint.ts` |
+| `lib/noteCorrection.ts` | `lib/noteCorrection.ts` |
+| `lib/formatLint.ts` | `lib/formatLint.ts` |
 | `assets/fonts/*.woff2` | `assets/fonts/*.woff2` |
 | `public/licenses/OFL-Noto-Serif-JP.txt` | `public/licenses/OFL-Noto-Serif-JP.txt` |
 

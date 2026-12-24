@@ -3,6 +3,7 @@ import { Comment, Novel } from '../types';
 import { formatDate } from '../utils';
 import { FootnoteMode, FootnoteRenderer } from './FootnoteRenderer';
 import { lintNotes } from '../lib/manuscriptLint';
+import { SafeCorrection, CorrectionRecovery } from './SafeCorrection';
 import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { formatReaderBody } from '../services/jisageAdapter';
@@ -18,6 +19,7 @@ const MAX_AUTHOR_MESSAGE = 500;
 const rowControl = (id: string, control: string) => 'admin-' + control + '-' + encodeURIComponent(id);
 
 interface AdminDashboardProps {
+  onCorrected?: (id: string) => Promise<void>;
   novels: Novel[];
   comments: Comment[];
   hiddenNovelIds: string[];
@@ -32,6 +34,7 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
+  onCorrected,
   novels, comments, hiddenNovelIds, onEditNovel, onDeleteNovel, onToggleHideNovel,
   onBulkToggleHide, onToggleRyuseigai, footnoteMode, onChangeFootnoteMode,
 }) => {
@@ -42,6 +45,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     : [], [audit, novels]);
   const [fields, setFields] = useState<EditFields>({ title: '', author: '', body: '' });
   const [original, setOriginal] = useState<EditFields>(fields);
+  const [editNovel, setEditNovel] = useState<Novel | null>(null);
   const [busy, setBusy] = useState(false);
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -229,7 +233,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setMenuId(null);
   };
   const canLeaveEdit = () => !editingId || !dirty || window.confirm('未保存の変更を破棄しますか？');
-  const resetEdit = () => { setEditingId(null); setError(''); setPreview(false); setHint(''); };
+  const resetEdit = () => { setEditingId(null); setEditNovel(null); setError(''); setPreview(false); setHint(''); };
   const changeView = (change: () => void) => {
     if (busy || !canLeaveEdit()) return;
     resetEdit(); setMenuId(null); setSelectedIds(new Set()); setRowNotice(null); setSelectionNotice(''); setPage(1); change();
@@ -245,6 +249,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
     setPreview(false); setHint('');
     const value = { title: n.title, description: n.description || '', authorMessage: n.authorMessage || '', author: n.author, body: n.body };
+    setEditNovel({ ...n });
     setMenuId(null); setFields(value); setOriginal(value); setError(''); setNotice(''); setRowNotice(null);
     setEditingId(n.id);
   };
@@ -333,7 +338,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             if (preview) returnToEdit();
             else { previewReturn.capture(); setPreview(true); }
           }}>{preview ? '← 編集に戻る' : 'プレビュー'}</button>
-          <button type="button" className="admin-primary" disabled={busy} onClick={save}>{busy ? '保存中...' : '保存'}</button>
+          {!onCorrected && <button type="button" className="admin-primary" disabled={busy} onClick={save}>{busy ? '保存中...' : '保存'}</button>}
           <button type="button" disabled={busy} onClick={cancelEdit}>キャンセル</button>
         </div>
       </div>
@@ -354,6 +359,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {!preview && <NearbyPreview area={area} disabled={busy} onPreview={() => { previewReturn.capture(); setPreview(true); }} />}
       {preview && <PreviewReturnButton footer disabled={busy} onReturn={() => returnToEdit()} />}
     </fieldset>
+    {onCorrected && editNovel && editingId && (() => {
+      return <SafeCorrection key={editingId} novel={editNovel} patch={{
+        title: fields.title, body: fields.body, author: fields.author,
+        description: fields.description || '', authorMessage: fields.authorMessage || '',
+      }} onDone={async () => { await onCorrected(editingId); resetEdit(); }} />;
+    })()}
   </div>;
   const changePage = (next: number) => {
     if (busy || !canLeaveEdit()) return;
@@ -362,6 +373,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
   return <section className="admin-dashboard">
     <h1 id="admin-list-heading" tabIndex={-1}>作品管理</h1>
+    {onCorrected && <CorrectionRecovery onOpen={(id, snapshot) => {
+      const n = novels.find(item => item.id === id);
+      if (!n || busy || !canLeaveEdit()) return;
+      if (editingId !== id) startEdit(n, true);
+      else { setEditNovel({ ...n }); setOriginal({ title: n.title, body: n.body, author: n.author,
+        description: n.description || '', authorMessage: n.authorMessage || '' }); }
+      setFields({ title: snapshot.title, body: snapshot.body, author: snapshot.author,
+        description: snapshot.description, authorMessage: snapshot.authorMessage });
+    }} />}
     <button type="button" disabled={busy} onClick={() => {
       setAudit(true);
     }}>読み込み済み記事の照応を点検</button>
