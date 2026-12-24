@@ -166,6 +166,11 @@ test('failed admin save and state change retain the current data', async ({ page
       await route.fulfill({ json: { access_token: token, refresh_token: 'test-refresh', expires_in: 3600, token_type: 'bearer', user: { id, email: 'admin@example.test', aud: 'authenticated', role: 'authenticated' } } });
     } else if (url.pathname.endsWith('/admin_users')) {
       await route.fulfill({ json: { user_id: id } });
+    } else if (url.pathname.endsWith('/rpc/admin_correct_novel') && method !== 'GET') {
+      const payload = route.request().postDataJSON();
+      if (payload.action === 'result') { await route.fulfill({ json: { done: false } }); return; }
+      writes++;
+      await route.fulfill({ status: 500, json: { message: 'test failure', code: 'TEST' } });
     } else if (url.pathname.endsWith('/rpc/admin_novel_mutate') && method !== 'GET') {
       writes++;
       await route.fulfill({ status: 500, json: { message: 'test failure', code: 'TEST' } });
@@ -179,15 +184,19 @@ test('failed admin save and state change retain the current data', async ({ page
   await page.getByRole('button', { name: 'ログイン', exact: true }).click();
   await page.getByRole('button', { name: '対象作品 を編集' }).click();
   await page.getByRole('textbox', { name: 'タイトル', exact: true }).fill('保持する変更');
-  await page.getByRole('button', { name: '保存' }).click();
-  await expect(page.getByRole('alert')).toContainText('処理結果を確認できませんでした');
-  await expect(page.getByRole('alert')).toBeFocused();
+  await page.getByRole('button', { name: '変更差分を確認' }).click();
+  await page.getByLabel('復元用の暗号化パスフレーズ').fill('test-only-backup-passphrase');
+  await page.getByRole('button', { name: '暗号化バックアップを作成して反映' }).click();
+  const correction = page.getByRole('region', { name: '安全な校正反映' });
+  await expect(correction.getByRole('status')).toContainText('結果を確認できません');
   await expect(page.getByRole('textbox', { name: 'タイトル', exact: true })).toHaveValue('保持する変更');
+  await page.getByRole('button', { name: '反映結果を確認' }).click();
+  await expect(correction.getByRole('status')).toContainText('結果を確認できません');
   await page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'キャンセル' }).click();
   await page.getByRole('button', { name: '対象作品 の操作' }).click();
   await page.getByRole('button', { name: '非表示にする' }).click();
   await expect(page.getByRole('alert')).toContainText('処理結果を確認できませんでした');
   await expect(page.locator('.admin-table tbody')).toContainText('対象作品');
-  expect(writes).toBe(2);
+  expect(writes).toBe(3);
 });

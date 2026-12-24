@@ -3,7 +3,7 @@ import { noteFields, noteReferences } from '../components/FootnoteRenderer';
 export type NoteDiagnostic = {
   rule: string;
   severity: 'エラー' | '要確認' | '警告';
-  kind: '脚注' | '傍注';
+  kind: '脚注' | '傍注' | '書式';
   message: string;
   start: number;
   end: number;

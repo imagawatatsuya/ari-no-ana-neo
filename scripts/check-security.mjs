@@ -5,7 +5,7 @@ export async function checkSecurity({ url, anonKey, fetchImpl = fetch }) {
   try {
     const base = new URL(url);
     if (base.protocol !== 'https:' || base.username || base.password || !anonKey?.trim()) throw new Error();
-    endpoint = new URL('/rest/v1/rpc/security_health', base.origin);
+    endpoint = new URL('/rest/v1/rpc/correction_schema_ready', base.origin);
   } catch { throw new Error('A valid HTTPS Supabase URL and public API key are required.'); }
   let response;
   try {

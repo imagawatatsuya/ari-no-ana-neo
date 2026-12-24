@@ -9,6 +9,7 @@ import { formatReaderBody } from '../services/jisageAdapter';
 import { usePreviewReturn } from './usePreviewReturn';
 import { NearbyPreview } from './NearbyPreview';
 import { PreviewReturnButton } from './PreviewReturnButton';
+import { publicationErrors } from '../lib/manuscriptValidation';
 
 type Entry = { id: string; revision: number; label: string; updatedAt: string; trashedAt: string | null; publishedId: string | null };
 type Current = { id: string; revision: number; publishedId: string | null };
@@ -217,6 +218,8 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   });
   const publish = () => void run(async valid => {
     if (!current || dirty || !confirm) return;
+      if (current.publishedId) throw new Error('公開済み記事の更新は作品管理の校正画面から行ってください。');
+    if (publicationErrors(fields.body).length) throw new Error('原稿の点検エラーを修正してから公開してください。');
     op.current ??= crypto.randomUUID();
     sessionStorage.setItem(operationKey, JSON.stringify({ operation: op.current, current }));
     setUncertain(true);
@@ -293,8 +296,8 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       <button type="button" disabled={busy || uncertain} onClick={saveClick}>保存</button>
       {!confirm && <button type="button" disabled={busy || uncertain} onClick={prepare}>公開内容を確認</button>}
       {confirm && <>
-        <span>{uncertain ? '公開結果を確認してください。確認が終わるまで編集を停止しています。' : '一般公開するとコピーは回収できません。'}</span>
-        <button type="button" disabled={busy} onClick={publish}>{uncertain ? '公開結果を確認・再試行' : current?.publishedId ? '公開中の記事を更新する' : '一般公開する'}</button>
+          <span>{uncertain ? '公開結果を確認してください。確認が終わるまで編集を停止しています。' : current?.publishedId ? '公開済み記事の更新は作品管理の校正画面から行ってください。' : '一般公開するとコピーは回収できません。'}</span>
+          {(!current?.publishedId || uncertain) && <button type="button" disabled={busy} onClick={publish}>{uncertain ? '公開結果を確認・再試行' : '一般公開する'}</button>}
         {!uncertain && <button type="button" disabled={busy} onClick={() => setConfirm(false)}>戻る</button>}
       </>}
     </div>

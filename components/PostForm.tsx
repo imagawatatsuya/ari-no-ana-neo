@@ -12,6 +12,7 @@ import { clearPostDraft, readPostDraft, writePostDraft } from '../lib/draftStora
 import { usePreviewReturn } from './usePreviewReturn';
 import { NearbyPreview } from './NearbyPreview';
 import { PreviewReturnButton } from './PreviewReturnButton';
+import { publicationErrors } from '../lib/manuscriptValidation';
 
 interface PostFormProps {
   onPost: (novel: Novel) => Promise<SubmitResult>;
@@ -114,6 +115,11 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
 
   const handleSubmit = async () => {
     if (isSubmitting) return;
+    if (publicationErrors(body).length) {
+      setFormMessage({ type: 'error', text: '原稿の点検にエラーがあります。編集画面で確認してください。' });
+      setMode('input');
+      return;
+    }
 
     const remainSec = getCooldownRemainSec(LAST_POST_KEY);
     if (remainSec > 0) {
