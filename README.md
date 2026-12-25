@@ -42,6 +42,10 @@
 
 [書式の記入例](docs/MANUSCRIPT_FORMAT.md) · [複数のルビと注釈の書き方](docs/MARGIN_NOTE_PLAN.md) · [原稿の点検と校正](docs/NOTE_LINT.md)
 
+### AIエージェントで組版検証用サンプルを作る
+
+[ARI専用の自動生成サンプルSkill](.agents/skills/ari-sample-generator/SKILL.md) に、原稿生成、適切なルビ、脚注・傍注の照応、全書式の自動点検、安全な投稿・校正手順を収録しています。Codexでは `$ari-sample-generator` を指定できます。投稿や公開原稿の変更は、明示的に依頼したときだけ行います。
+
 ## 作品を読む
 
 [作品一覧](https://ari.denmei.org/)でタイトルを選びます。作品名や作者名で検索もできます。
