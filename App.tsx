@@ -1,3 +1,4 @@
+import { collectArticles } from './lib/articlePages';
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Novel, ViewMode, Comment, NovelListState, SubmitResult, ReaderIndentMode, normalizeAuthorIndentMode } from './types';
 import { SEED_NOVELS, SEED_COMMENTS } from './seedData';
@@ -132,6 +133,7 @@ const App: React.FC = () => {
   const [readComments, setReadComments] = useState<Comment[]>([]);
   const [adminNovels, setAdminNovels] = useState<Novel[]>([]);
   const [adminComments, setAdminComments] = useState<Comment[]>([]);
+  const [adminComplete, setAdminComplete] = useState(false);
   const adminFetchGeneration = useRef(0);
   const [readerIndentMode, setReaderIndentMode] = useState<ReaderIndentMode>(() => loadReaderIndentMode());
   const [isLocalDataLoaded, setIsLocalDataLoaded] = useState(isSupabaseMode);
@@ -396,19 +398,26 @@ const App: React.FC = () => {
 
   // --- Supabase: 全件取得（管理画面用） ---
   const fetchAllForAdmin = async () => {
-    if (!supabase) return;
+    if (!supabase) return false;
+    const client = supabase;
+    setAdminComplete(false);
     const generation = ++adminFetchGeneration.current;
     setIsLoading(true);
     try {
-      const { data: novelsData, error: novelsError } = await supabase
-        .from('novels')
-        .select('*')
-        .order('date', { ascending: false });
-      if (novelsError) throw novelsError;
+      const novelsData = await collectArticles(async offset => {
+        const { data, count, error } = await client.from('novels')
+          .select('id,title,author,trip,body,date,view_count,is_hidden,is_ryuseigai,description,author_message,author_indent_mode', { count: 'exact' })
+          .order('date', { ascending: false }).order('id').range(offset, offset + 499);
+        if (error || generation !== adminFetchGeneration.current) throw new Error('incomplete');
+        return { data, count };
+      }, async offset => {
+        const { data, count, error } = await client.from('novels').select('id', { count: 'exact' })
+          .order('date', { ascending: false }).order('id').range(offset, offset + 999);
+        if (error || generation !== adminFetchGeneration.current) throw new Error('incomplete');
+        return { data, count };
+      });
 
-      const { data: commentsData, error: commentsError } = await supabase
-        .from('comments')
-        .select('*');
+      const { data: commentsData, error: commentsError } = await client.from('comments').select('*');
       if (commentsError) throw commentsError;
 
       const mappedNovels: Novel[] = (novelsData || []).map((n: any) => ({
@@ -438,16 +447,18 @@ const App: React.FC = () => {
         vote: c.vote,
       }));
 
-      if (generation !== adminFetchGeneration.current) return;
+      if (generation !== adminFetchGeneration.current) return false;
+      setAdminComplete(true);
       setAdminNovels(mappedNovels);
       setAdminComments(mappedComments);
       const serverHiddenIds = mappedNovels.filter((n) => n.isHidden).map((n) => n.id);
       setHiddenNovelIds(serverHiddenIds);
-    } catch (err: any) {
-      console.error('Supabase Error (admin):', err);
-      setErrorMsg('管理データの取得に失敗しました。');
+      return true;
+    } catch {
+      if (generation === adminFetchGeneration.current) setErrorMsg('管理データの取得に失敗しました。');
+      return false;
     } finally {
-      setIsLoading(false);
+      if (generation === adminFetchGeneration.current) setIsLoading(false);
     }
   };
 
@@ -1097,14 +1108,15 @@ const App: React.FC = () => {
         {view === 'admin' && isAdminAuthenticated && (
           <Suspense fallback={<ViewFallback />}>
             <div className="admin-layout"><aside className="admin-sidebar">
-            <button className="admin-primary" type="button" disabled={!isSupabaseMode || !authUserId} onClick={() => setShowAdminDrafts(true)}>＋ 自分の原稿</button>
+            <button className="admin-primary" type="button" disabled={!isSupabaseMode || !authUserId} onClick={() => void leaveDrafts(() => setShowAdminDrafts(true))}>＋ 自分の原稿</button>
             <button type="button" className="classic-button"
               onClick={() => void leaveDrafts(() => setShowAdminDrafts(false))} aria-current={!showAdminDrafts ? 'page' : undefined}>作品管理</button>
             </aside><div className="admin-content">
             {showAdminDrafts && isSupabaseMode && authUserId ? <AdminDrafts key={authUserId} userId={authUserId} leaveGuard={draftLeaveGuard}
               onPublished={() => { clearNovelListCache(); clearNovelReadCache(); void fetchAllForAdmin(); }} /> : (
-            <AdminDashboard
-              onCorrected={isSupabaseMode ? async () => { clearNovelListCache(); clearNovelReadCache(); await fetchAllForAdmin(); } : undefined}
+            <AdminDashboard key={authUserId ?? 'local'} owner={authUserId ?? ''} leaveGuard={draftLeaveGuard}
+              complete={!isSupabaseMode || adminComplete}
+              onCorrected={isSupabaseMode ? async () => { clearNovelListCache(); clearNovelReadCache(); return fetchAllForAdmin(); } : undefined}
               novels={isSupabaseMode ? adminNovels : novels}
               comments={isSupabaseMode ? adminComments : comments}
               hiddenNovelIds={hiddenNovelIds}

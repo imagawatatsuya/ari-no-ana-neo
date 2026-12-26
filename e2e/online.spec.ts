@@ -175,7 +175,7 @@ test('failed admin save and state change retain the current data', async ({ page
       writes++;
       await route.fulfill({ status: 500, json: { message: 'test failure', code: 'TEST' } });
     } else if (url.pathname.endsWith('/novels')) {
-      await route.fulfill({ json: [{ id: 'n1', title: '対象作品', author: '作者', body: '本文', date: '2026-01-01T00:00:00Z', view_count: 0, is_hidden: false, is_ryuseigai: false }] });
+      await route.fulfill({ headers: { 'Content-Range': '0-0/1', 'Access-Control-Expose-Headers': 'Content-Range' }, json: [{ id: 'n1', title: '対象作品', author: '作者', body: '本文', date: '2026-01-01T00:00:00Z', view_count: 0, is_hidden: false, is_ryuseigai: false }] });
     } else await route.fulfill({ json: [] });
   });
   await page.goto('/admin');
@@ -199,4 +199,78 @@ test('failed admin save and state change retain the current data', async ({ page
   await expect(page.getByRole('alert')).toContainText('処理結果を確認できませんでした');
   await expect(page.locator('.admin-table tbody')).toContainText('対象作品');
   expect(writes).toBe(3);
+});
+
+for (const width of [390,1366]) test('delayed correction and failed refresh ' + width, async ({ page }) => {
+  await page.setViewportSize({width,height:800});
+  let unblock!: () => void;
+  const paused = new Promise<void>(resolve => { unblock = resolve; });
+  let fail = true;
+  let backup = '', operation = '';
+  let writes = 0;
+  await page.context().route('http://127.0.0.1:54329/**', async route => {
+    const url = new URL(route.request().url());
+    const method = route.request().method();
+    const id = '00000000-0000-0000-0000-000000000001';
+    if (url.pathname.endsWith('/token')) {
+      const exp = Math.floor(Date.now() / 1000) + 3600;
+      const token = [btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' })), btoa(JSON.stringify({ sub: id, exp, role: 'authenticated' })), 'test-signature'].join('.');
+      await route.fulfill({ json: { access_token: token, refresh_token: 'test-refresh', expires_in: 3600, token_type: 'bearer', user: { id, email: 'admin@example.test', aud: 'authenticated', role: 'authenticated' } } });
+    } else if (url.pathname.endsWith('/admin_users')) {
+      await route.fulfill({ json: { user_id: id } });
+    } else if (url.pathname.endsWith('/rpc/admin_correct_novel') && method !== 'GET') {
+      const payload = route.request().postDataJSON();
+      if (payload.action === 'restore') { await route.fulfill({ json: { ciphertext: backup } }); return; }
+      if (payload.action === 'result') { await route.fulfill({ json: { done: false } }); return; }
+      writes++; backup = payload.backup; operation = payload.operation_id;
+      await paused;
+      await route.fulfill({ json: { done: true } });
+    } else if (url.pathname.endsWith('/rpc/admin_novel_mutate') && method !== 'GET') {
+      writes++;
+      await route.fulfill({ status: 500, json: { message: 'test failure', code: 'TEST' } });
+    } else if (url.pathname.endsWith('/novels')) {
+      if (writes && fail) { fail = false; await route.fulfill({ status:403, json:{} }); return; }
+      await route.fulfill({ headers: { 'Content-Range': '0-0/1', 'Access-Control-Expose-Headers': 'Content-Range' }, json: [{ id: 'n1', title: writes ? '保持する変更' : '対象作品', author: '作者', body: '本文', date: '2026-01-01T00:00:00Z', view_count: 0, is_hidden: false, is_ryuseigai: false }] });
+    } else await route.fulfill({ json: [] });
+  });
+  await page.goto('/admin');
+  await page.locator('input[type=email]').fill('admin@example.test');
+  await page.locator('input[type=password]').fill('test-password');
+  await page.getByRole('button', { name: 'ログイン', exact: true }).click();
+  if (width <= 760) {
+    await page.getByRole('button', { name: '対象作品 の操作' }).click();
+    await page.getByRole('button', { name: '編集', exact:true }).click();
+  } else await page.getByRole('button', { name: '対象作品 を編集' }).click();
+  await page.getByRole('textbox', { name: 'タイトル', exact: true }).fill('保持する変更');
+  await page.getByRole('button', { name: '変更差分を確認' }).click();
+  await page.getByLabel('復元用の暗号化パスフレーズ').fill('test-only-backup-passphrase');
+  await page.getByRole('button', { name: '暗号化バックアップを作成して反映' }).click();
+  await expect.poll(() => writes).toBe(1);
+  await expect(page.locator('#admin-edit-body')).toBeDisabled();
+  await expect(page.getByRole('button',{name:'キャンセル'})).toBeDisabled();
+  await page.getByRole('button',{name:'＋ 自分の原稿'}).click();
+  await expect(page.locator('#admin-edit-body')).toBeVisible();
+  unblock();
+  await expect(page.getByText(/反映済みです/)).toBeVisible();
+  await expect(page.locator('#admin-edit-body')).toBeDisabled();
+  await page.getByRole('button',{name:'一覧を再取得'}).click();
+  await expect(page.locator('#admin-edit-body')).toHaveCount(0);
+  expect(writes).toBe(1);
+  if (width <= 760) {
+    await page.getByRole('button', { name: '保持する変更 の操作' }).click();
+    await page.getByRole('button', { name: '編集', exact:true }).click();
+  } else await page.getByRole('button', { name: '保持する変更 を編集' }).click();
+  await page.locator('#admin-edit-body').fill('消さない');
+  await page.getByText('校正前のバックアップを開く').click();
+  await page.getByLabel('記事 ID').fill('n1');
+  await page.getByLabel('操作番号').fill(operation);
+  await page.getByLabel('復元用パスフレーズ',{exact:true}).fill('test-only-backup-passphrase');
+  page.once('dialog', d => d.dismiss());
+  await page.getByRole('button',{name:'復元候補を開く'}).click();
+  await expect(page.getByText('現在の編集内容を保持しました。')).toBeVisible();
+  await expect(page.locator('#admin-edit-body')).toHaveValue('消さない');
+  page.once('dialog', d => d.accept());
+  await page.getByRole('button',{name:'復元候補を開く'}).click();
+  await expect(page.locator('#admin-edit-body')).toHaveValue('本文');
+  expect(writes).toBe(1);
 });

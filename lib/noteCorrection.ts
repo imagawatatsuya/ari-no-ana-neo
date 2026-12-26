@@ -14,14 +14,19 @@ export function proposeNoteCorrection(source: string, start: number): Correction
   if (matches.length !== 1 || (key !== ref.key && fields.some(f => f.key === key))) return null;
   const related = refs.filter(r => r.key === ref.key);
   if (related.some(r => !r.hasTarget || r.label !== ref.label)) return null;
-  if (key === ref.key) return null;
-  const markers = related.map(r => source.slice(r.start, r.end).match(/[\[［][@＠^＾][^\[\]［］\r\n]*[\]］]$/u));
-  if (markers.some(m => !m)) return null;
-  // Change only the marker, retaining the original target and ruby notation.
-  return [
-    ...related.map((r, i) => ({ start: r.end - markers[i]![0].length, end: r.end, replacement: '[' + key + ']' })),
-    { start: matches[0].start, end: matches[0].end, replacement: '[' + key + ']: ' },
-  ];
+  const edits: Correction[] = [];
+  for (const r of related) {
+    const original = source.slice(r.start, r.end);
+    const marker = original.match(/[\[［][@＠^＾][^\[\]［］\r\n]*[\]］]$/u);
+    if (marker) {
+      if (marker[0].length > 3) edits.push({ start: r.end - marker[0].length, end: r.end, replacement: '[' + key[0] + ']' });
+    } else if (/^[\[［]~/u.test(original) && key === ref.key && !/[｜|《》]/u.test(original.slice(original.indexOf('|')+1))) {
+      edits.push({ start: r.start, end: r.end, replacement: '｜' + ref.label + '[@]' });
+    } else return null;
+  }
+  if (key !== ref.key || source[matches[0].start + 1] === '~')
+    edits.push({ start: matches[0].start, end: matches[0].end, replacement: '[' + key + ']: ' });
+  return edits.length ? edits : null;
 }
 
 export function applyCorrections(source: string, edits: Correction[]): string {

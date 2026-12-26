@@ -2,9 +2,8 @@ import React, { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRe
 import { noteFields, noteReferences } from './FootnoteRenderer';
 import { editNote, type Revision } from './AnnotationTools';
 import './ManuscriptEditor.css';
-import { changedNoteReferences, lintNotes } from '../lib/manuscriptLint';
+import { changedNoteReferences, manuscriptIssues } from '../lib/manuscriptLint';
 import { correctionPreview } from '../lib/noteCorrection';
-import { lintFormat } from '../lib/formatLint';
 
 type Location = { key: string; start: number; end: number };
 type Origin = Location & { scroll: number };
@@ -16,7 +15,7 @@ type Props = {
   setHint: (hint: string) => void;
   children: React.ReactNode;
 };
-export type EditorHandle = { reveal: (revision: Revision, scroll: number) => void };
+export type EditorHandle = { firstIssue: () => void; reveal: (revision: Revision, scroll: number) => void };
 
 function indexManuscript(text: string) {
   const fields = noteFields(text);
@@ -135,7 +134,7 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
   }, [text, composing]);
   const changes = useMemo(() => changedNoteReferences(baseline ?? '', lintText), [baseline, lintText]);
   const changeKey = JSON.stringify(changes);
-  const issues = useMemo(() => [...lintNotes(lintText), ...lintFormat(lintText)].sort((a,b) => a.start-b.start), [lintText]);
+  const issues = useMemo(() => manuscriptIssues(lintText), [lintText]);
   const issue = issues[issueIndex];
   const [proposal, setProposal] = useState<{ before: string; after: string; edits: { start: number; end: number; replacement: string }[] } | null>(null);
   const [undo, setUndo] = useState<{ before: string; after: string } | null>(null);
@@ -249,6 +248,12 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
   };
 
   useImperativeHandle(handle, () => ({
+    firstIssue() {
+      if (!issues.length || text !== lintText) { area.current?.focus(); return; }
+      setIssueIndex(0);
+      move(issues[0].start, issues[0].end);
+      area.current?.scrollIntoView({ block: 'center' });
+    },
     reveal(change, scroll) {
       const source = refs.find(r => r.start === change.origin);
       const field = fields.find(f => f.end === change.start || f.start === change.start);
@@ -308,7 +313,7 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
       {issue.target && <span>本文「{issue.target}」</span>}
       {issue.name && <span>注釈名「{issue.name}」</span>}
       <div>
-        {issue.rule === 'NOTE_MATCH' && <button type="button" onClick={() => {
+        {(issue.rule === 'NOTE_MATCH' || issue.rule === 'NOTE_LEGACY') && <button type="button" onClick={() => {
           const candidate = correctionPreview(text, issue.start);
           setProposal(candidate ? { before: text, ...candidate } : null);
         }}>校正候補を確認</button>}

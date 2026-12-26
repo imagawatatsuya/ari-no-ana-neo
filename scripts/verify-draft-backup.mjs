@@ -4,8 +4,9 @@ import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import assert from 'node:assert/strict';
 
-const tables = ['drafts', 'revisions', 'operations', 'key_checks'];
+const tables = ['drafts', 'revisions', 'operations', 'key_checks', 'correction_backups'];
 if (!process.argv[2]) throw new Error('Usage: node scripts/verify-draft-backup.mjs <encrypted-export.json>');
+async function verify() {
 const backup = JSON.parse(await readFile(process.argv[2], 'utf8'));
 for (const table of tables) assert.ok(Array.isArray(backup[table]), 'Missing ' + table);
 const db = new PGlite();
@@ -20,6 +21,9 @@ try {
     create table draft_internal.operations(owner_id uuid, operation_id uuid, draft_id uuid not null,
       novel_id text not null, primary key(owner_id,operation_id));
     create table draft_internal.key_checks(owner_id uuid primary key, ciphertext text not null);
+    create table draft_internal.correction_backups(owner_id uuid not null, operation_id uuid not null,
+      novel_id text not null, ciphertext text not null, created_at timestamptz not null, primary key(owner_id,operation_id));
+    alter table draft_internal.correction_backups enable row level security;
     alter table draft_internal.drafts enable row level security;
     alter table draft_internal.revisions enable row level security;
     alter table draft_internal.operations enable row level security;
@@ -42,3 +46,6 @@ try {
   assert.equal(missing.rows[0].n, 0, 'Missing owner key check');
   console.log('Encrypted draft rows and references verified. Decryption and production permissions require separate checks.');
 } finally { await db.close(); }
+
+}
+verify().catch(() => { console.error('隔離復元に失敗しました。ファイル形式・権限・整合性を確認してください。'); process.exitCode = 1; });

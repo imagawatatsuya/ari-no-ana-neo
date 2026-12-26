@@ -37,10 +37,12 @@ for (const width of [390, 1440]) {
     const before = await saved();
     await page.getByRole('searchbox').fill('作品5');
     const press = (name: string) => page.getByRole('button',{name,exact:true}).click();
-    await press('読み込み済み記事の照応を点検');
+    await press('全記事を点検');
     await press('編集して確認');
     const body = page.locator('#admin-edit-body');
     await expect(body).toHaveValue('｜甲[^乙]\n[^乙]: 説明');
+    await expect(body).toBeFocused();
+    await expect(page.getByRole('region',{name:'原稿の点検結果'})).toContainText('60件を点検');
     const edit = '｜甲[^]\n[^甲]: 説明';
     await body.fill(edit);
     const changes = page.getByRole('region',{name:'照応変更の確認'});

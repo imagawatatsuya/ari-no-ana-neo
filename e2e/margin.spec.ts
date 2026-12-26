@@ -195,7 +195,7 @@ test('CRLF notes in Ryuseigai keep the reader scrollable and clean up on navigat
 
 test('ruby, footnotes and margin notes coexist in preview and fragmented reading', async ({ page }) => {
   const body = Array.from({ length: 5 }, (_, i) =>
-    '山道を歩く。'.repeat(25) + '｜夏目漱石《なつめそうせき》[@夏目漱石]の｜作品' + i + '［＾］。'
+    '山道を歩く。'.repeat(25) + '｜夏目漱石《なつめそうせき》[@]の｜作品' + i + '［＾］。'
   ).join('\n\n') + '\n\n' + Array.from({ length: 5 }, (_, i) =>
     '[^作品' + i + ']: 脚注の内容'
   ).join('\n') + '\n[@夏目漱石]: 傍注の内容';

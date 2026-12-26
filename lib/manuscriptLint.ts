@@ -1,3 +1,4 @@
+import { lintFormat } from './formatLint';
 import { noteFields, noteReferences } from '../components/FootnoteRenderer';
 
 export type NoteDiagnostic = {
@@ -33,8 +34,10 @@ export function lintNotes(source: string): NoteDiagnostic[] {
     used.add(ref.key);
     const common = { kind, target: ref.hasTarget ? ref.label : '', name,
       start: ref.start, end: ref.end, definition: field };
-    if (!ref.hasTarget) issues.push({ ...common, severity: '要確認', rule: 'NOTE_TARGET', message: '本文の対象語を確認してください。' });
+    if (!ref.hasTarget) issues.push({ ...common, severity: 'エラー', rule: 'NOTE_TARGET', message: '本文で対象語を選び、注釈を付け直してください。' });
     else if (ref.label !== name) issues.push({ ...common, severity: 'エラー', rule: 'NOTE_MATCH', message: '本文の対象語と説明欄名が一致しません。' });
+    else if (!/[\[［][@＠^＾][\]］]$/u.test(body.slice(ref.start, ref.end)))
+      issues.push({ ...common, severity: 'エラー', rule: 'NOTE_LEGACY', message: '旧記法です。本文の対象語から見出しを決める記法に移行してください。' });
     if (!field) issues.push({ ...common, severity: 'エラー', rule: 'NOTE_MISSING', message: '対応する説明欄がありません。' });
   }
   fields.forEach((field, i) => {
@@ -45,6 +48,8 @@ export function lintNotes(source: string): NoteDiagnostic[] {
       issues.push({ ...common, severity: 'エラー', rule: 'NOTE_NAME', message: '説明欄の名前が空です。' });
       return;
     }
+    if (source[field.start + 1] === '~')
+      issues.push({ ...common, severity: 'エラー', rule: 'NOTE_LEGACY_FIELD', message: '傍注の説明欄を [@対象語]: に変更してください。' });
     if (firstFields.get(field.key) !== field)
       issues.push({ ...common, severity: 'エラー', rule: 'NOTE_DUPLICATE', message: '説明欄が重複しています。' });
     if (!source.slice(field.end, fields[i + 1]?.start ?? source.length).trim())
@@ -52,6 +57,11 @@ export function lintNotes(source: string): NoteDiagnostic[] {
     if (!used.has(field.key))
       issues.push({ ...common, severity: '警告', rule: 'NOTE_UNUSED', message: '本文から参照されていません。' });
   });
+  for (const match of body.matchAll(/[\[［]~[^\[\]［］\r\n]*[\]］]/gu)) {
+    if (!/^[\[［]~[^\s\]|:］]+(?:\|[^\]\n］]+)?[\]］]$/u.test(match[0]))
+      issues.push({ kind: '傍注', name: '', target: '', start: match.index!, end: match.index! + match[0].length,
+        severity: 'エラー', rule: 'NOTE_RANGE', message: '旧傍注の対象語を確認してください。' });
+  }
   // The renderer skips incomplete markers. Keep literal brackets outside note syntax.
   for (const match of body.matchAll(/[\[［]([@＠^＾~])[^\[\]［］\r\n]*(?=$|[\r\n\[［])/gu)) {
     issues.push({ kind: /[\^＾]/u.test(match[1]) ? '脚注' : '傍注', name: '', target: '',
@@ -114,4 +124,16 @@ export function changedNoteReferences(before: string, after: string): string[] {
     }
   }
   return [...changes];
+}
+
+// Publication checks never modify the manuscript. Drafts may retain errors.
+export function manuscriptIssues(body: string) {
+  const issues = [...lintNotes(body), ...lintFormat(body)];
+  const chars = body.length > 100000 ? Array.from(body) : [];
+  if (chars.length > 100000) {
+    issues.push({ kind: '書式', name: '', target: '', severity: 'エラー', rule: 'BODY_LENGTH',
+      start: chars.slice(0,100000).join('').length, end: body.length,
+      message: '本文が10万文字を超えています。原文は保持されています。' });
+  }
+  return issues.sort((a,b) => a.start - b.start);
 }

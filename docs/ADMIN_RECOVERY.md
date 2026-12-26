@@ -83,4 +83,20 @@ left join auth.users u on u.id = a.user_id;
 DB のバックアップには `draft_internal` の drafts、revisions、operations、key_checks、correction_backups を含めます。公開作品と管理者登録、Auth のユーザー ID 対応、移行履歴と権限設定も保全してください。取得物はリポジトリ外のアクセス制限された保存先に置きます。
 
 隔離環境に復元し、件数と暗号文の一致、所有者の対応、`security_health()`、匿名アクセス拒否を確認します。専用テスト原稿で解除と履歴復元を確認してから復旧を判断してください。解除用パスフレーズは別途安全に保管し、紛失した場合は復号できません。実原稿や認証情報をログに出力しないでください。
-暗号化原稿の検証用には SQL Editor で `docs/export-encrypted-drafts.sql` を実行し、結果の JSON オブジェクトをアクセス制限されたファイルに保存します。`node scripts/verify-draft-backup.mjs <ファイル>` で隔離 DB に復元し、行と参照を検証できます。このSQLと検証スクリプトの対象は下書き関連の4表だけです。校正前の `correction_backups`、作品・感想、管理者登録、Auth は別途保全し、隔離環境で照合します。校正時のパスフレーズは下書きの解除情報と別に管理します。
+暗号化原稿の検証用には SQL Editor で `docs/export-encrypted-drafts.sql` を実行し、結果の JSON オブジェクトをアクセス制限されたファイルに保存します。`node scripts/verify-draft-backup.mjs <ファイル>` で隔離 DB に復元し、行と参照を検証できます。 下書き4表と校正前の correction_backups が対象です。旧4表のみの出力は不完全として停止します。認証IDと作品の照合は別途必要です。
+
+### 旧保管物を保全する場合
+
+Windows で旧保管物が残っている場合は、PowerShell 7 でリポジトリのルートから `./scripts/preserve-backup.ps1` を実行します。暗号文は `%LOCALAPPDATA%/AriSnapshots`、鍵は `%LOCALAPPDATA%/AriRecoveryKeys` の同じ世代名に複製し、アクセス権とファイルの一致を確認します。旧ファイルは削除しません。
+
+同じユーザーで動くソフトは両方を読み取れます。端末故障やフルアクセスからの保護には、別の信頼できる環境で復旧可能な鍵の保全と、切り離せる媒体への退避が必要です。DPAPI で保護した鍵だけを他の端末にコピーしても復号できません。
+
+### 暗号化された全記事スナップショットの照合
+
+Windows の元の保管ユーザーで、信頼できる作業コピーのルートから次を実行します。
+
+~~~powershell
+node --import tsx scripts/verify-protected-snapshot.mjs <DPAPI保護済み鍵ファイルのパス> <暗号文のパス>
+~~~
+
+この検証はサイト運営用の OpenPGP スナップショット専用です。作品・感想・管理者、暗号化下書き4表、校正履歴、管理者と認証IDの対応、適用履歴、セキュリティ検査結果を含めます。隔離したメモリ内DBでは旧記事を保持するために一部の文字数制約を外し、移行前後を照合します。本番の制約は変更しません。認証パスワードやセッション、外部サービスの設定を復元する機能はありません。

@@ -137,3 +137,12 @@
   .admin-table td:nth-child(4) { grid-column: 2; text-align: left !important; }
   .admin-workspace .form-table, .admin-workspace .form-table tbody, .admin-workspace .form-table tr, .admin-workspace .form-table td { display: block; width: 100%; }
 }
+
+.article-audit { margin-block: 12px 20px; padding: 12px; border: 1px solid #8886; border-radius: 12px; }
+.article-audit ul { padding: 0; list-style: none; }
+.article-audit li, .audit-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.article-audit li { padding: 12px 0; border-bottom: 1px solid #8885; scroll-margin-block: 80px; }
+.article-audit li > div { flex: 1 1 220px; overflow-wrap: anywhere; }
+.article-audit strong { display: block; margin-block: 4px; }
+.article-audit select { font: inherit; min-height: 44px; border-radius: 8px; max-width: 100%; }
+.article-audit li:focus-within { outline: 2px solid #1474ca; outline-offset: 3px; }
