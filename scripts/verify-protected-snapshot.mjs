@@ -11,14 +11,25 @@ import { spawnSync } from 'node:child_process';
 import * as pgp from 'openpgp';
 
 
-async function readProtectedBackup() {
+async function readKey() {
+  if (process.argv[4] === '--portable') {
+    const chunks = [];
+    if (process.stdin.isTTY) throw Error();
+    for await (const chunk of process.stdin) chunks.push(chunk);
+    const privateKey = await pgp.readPrivateKey({armoredKey:await readFile(process.argv[2],'utf8')});
+    return pgp.decryptKey({privateKey,passphrase:Buffer.concat(chunks).toString().replace(/\r?\n$/,'')});
+  }
   if (process.platform !== 'win32' || !process.argv[2] || !process.argv[3]) throw new Error();
   const key = JSON.parse(await readFile(process.argv[2], 'utf8'));
   const unprotect = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command',
     '$v=[Console]::In.ReadToEnd(); $s=ConvertTo-SecureString $v; [System.Net.NetworkCredential]::new("",$s).Password'],
     { input: key.password, encoding: 'utf8', windowsHide: true });
   assert.equal(unprotect.status, 0, 'DPAPI decryption failed');
-  const privateKey = await pgp.decryptKey({ privateKey: await pgp.readPrivateKey({ armoredKey: key.privateKey }), passphrase: unprotect.stdout.trim() });
+  return pgp.decryptKey({ privateKey: await pgp.readPrivateKey({ armoredKey: key.privateKey }), passphrase: unprotect.stdout.trim() });
+}
+
+async function readProtectedBackup() {
+  const privateKey = await readKey();
   const message = await pgp.readMessage({ binaryMessage: new Uint8Array(await readFile(process.argv[3])) });
   const { data } = await pgp.decrypt({ message, decryptionKeys: privateKey, format: 'utf8' });
   const backup = JSON.parse(data);
@@ -67,10 +78,10 @@ async function verify() {
     stage = 'fingerprint';
     const before = await fingerprint();
     stage = 'migration';
-    for (const path of ['20261225000000_safe_corrections','20261226000000_publication_lint','20261227000000_require_correction_backup','20261228000000_canonical_notes'])
+    for (const path of ['20261225000000_safe_corrections','20261226000000_publication_lint','20261227000000_require_correction_backup','20261228000000_canonical_notes','20261229000000_compatible_edits'])
       await db.exec(await file('supabase/migrations/'+path+'.sql'));
     assert.deepEqual(await fingerprint(),before);
-    assert.equal((await db.query('select public.correction_schema_ready() as ok')).rows[0].ok,true);
+    assert.equal((await db.query('select public.editorial_schema_ready_v14() as ok')).rows[0].ok,true);
     stage = 'history';
     assert.ok(backup.history.includes('20261227000000_require_correction_backup'));
     assert.deepEqual(backup.auth_ids.sort(),backup.admin_users.map(x=>x.user_id).sort());
