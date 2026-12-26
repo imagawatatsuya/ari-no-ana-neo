@@ -3,7 +3,7 @@ import { Comment, Novel } from '../types';
 import { formatDate } from '../utils';
 import { FootnoteMode, FootnoteRenderer } from './FootnoteRenderer';
 import { auditArticle } from '../lib/articleAudit';
-import { publicationErrors } from '../lib/manuscriptValidation';
+import { compatibleEdit, bodyLimit } from '../lib/compatibleEdit';
 import { SafeCorrection, CorrectionRecovery } from './SafeCorrection';
 import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
@@ -14,6 +14,9 @@ import { PreviewReturnButton } from './PreviewReturnButton';
 
 type FilterTab = 'all' | 'published' | 'hidden';
 type EditFields = Pick<Novel, 'title' | 'description' | 'authorMessage' | 'author' | 'body'>;
+// Only in this tab's memory, never in web storage. Release on explicit discard.
+type Interrupted = { original: Novel; fields: EditFields };
+const interrupted = new Map<string, Interrupted>();
 const PAGE_SIZE = 25;
 const MAX_DESCRIPTION = 500;
 const MAX_AUTHOR_MESSAGE = 500;
@@ -42,6 +45,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   novels, comments, hiddenNovelIds, onEditNovel, onDeleteNovel, onToggleHideNovel,
   onBulkToggleHide, onToggleRyuseigai, footnoteMode, onChangeFootnoteMode,
 }) => {
+  const [resume, setResume] = useState(() => owner ? interrupted.get(owner) : undefined);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [audit, setAudit] = useState(false);
   const [scope, setScope] = useState('');
@@ -72,7 +76,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const previewReturn = usePreviewReturn(area, preview, () => setPreview(true));
   const returnToEdit = (position?: number, index?: number) => { previewReturn.returnAt(position, index); setPreview(false); };
   const apply = (revision: Revision) => {
-    if (revision.text.length > 100000) { setHint('本文は100000文字以内にしてください。'); return; }
+    if (revision.text.length > 100000 && Array.from(revision.text).length > bodyLimit(original.body)) { setHint('本文が保存可能な長さを超えています。'); return; }
     const scroll = area.current?.scrollTop ?? 0;
     setFields(current => ({ ...current, body: revision.text }));
     setHint(revision.hint ?? '');
@@ -110,6 +114,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const allSelected = visible.length > 0 && visible.every(n => selectedIds.has(n.id));
   const someSelected = visible.some(n => selectedIds.has(n.id));
   const dirty = JSON.stringify(fields) !== JSON.stringify(original);
+  const preserveOnExit = useRef(false);
+  useLayoutEffect(() => {
+    preserveOnExit.current = !!owner && dirty && !awaitingRefresh;
+  }, [owner, dirty, awaitingRefresh]);
+  useLayoutEffect(() => () => {
+    const { fields: input, editNovel: base } = latest.current;
+    if (preserveOnExit.current && base) interrupted.set(owner, { fields: input, original: base });
+  }, [owner]);
   useLayoutEffect(() => {
     if (selectAll.current) selectAll.current.indeterminate = someSelected && !allSelected;
     if (selectedRow.current) {
@@ -201,7 +213,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, [menuId]);
   useLayoutEffect(() => {
     if (!busy && (!editingId || !dirty)) return;
-    leaveGuard.current = async () => !running.current && canLeaveEdit();
+    leaveGuard.current = async () => {
+      if (running.current || !canLeaveEdit()) return false;
+      preserveOnExit.current = false;
+      return true;
+    };
     const unload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', unload);
     return () => { leaveGuard.current = null; window.removeEventListener('beforeunload', unload); };
@@ -280,15 +296,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
   const save = () => {
     if (!editingId) return;
-    if (fields.body !== original.body && publicationErrors(fields.body).length) {
-      setError('原稿の点検エラーを修正してください。'); return;
+    if (!compatibleEdit(original.body, fields.body)) {
+      setError('上限を超える加筆や、新しい点検エラーがないか確認してください。'); return;
     }
     if (!fields.title.trim() || !fields.body.trim()) {
       setError('タイトルと本文は必須です。');
-      if (fields.body !== original.body && publicationErrors(fields.body).length) {
-      setError('原稿の点検エラーを修正してください。'); return;
-    }
-    if (!fields.title.trim()) titleInput.current?.focus();
+      if (!fields.title.trim()) titleInput.current?.focus();
       else document.getElementById('admin-edit-body')?.focus();
       return;
     }
@@ -340,6 +353,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
   const editForm = editingId && <div className="admin-edit-box">
     <h2>投稿を編集</h2>
+    {bodyLimit(original.body) > 100000 && <p>長文の既存記事です。元の長さ（{bodyLimit(original.body)}文字）まで保存できます。</p>}
+    {audit && <small>既存の指摘を残して誤字を直せます。注釈の対象語・順序・説明欄を変える場合は対応を確認してください。</small>}
     {audit && <button type="button" onClick={() => {
       const target = document.getElementById(rowControl(editingId, 'audit'))?.querySelector('button') ?? document.getElementById('audit-heading');
       target?.focus({ preventScroll: true });
@@ -366,7 +381,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         footnoteMode={footnoteMode} onEditNote={target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />
         : <AnnotationTools area={area} apply={apply} hint={hint} setHint={setHint}>
           <ManuscriptEditor key={editingId} baseline={original.body} ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
-            <textarea id="admin-edit-body" aria-label="本文" maxLength={100000} ref={area} value={fields.body}
+            <textarea id="admin-edit-body" aria-label="本文" ref={area} value={fields.body}
               onChange={e => { setFields({ ...fields, body: e.target.value }); setHint(''); }} />
           </ManuscriptEditor>
         </AnnotationTools>}
@@ -402,6 +417,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
   return <section className="admin-dashboard">
     <h1 id="admin-list-heading" tabIndex={-1}>作品管理</h1>
+    {resume && <section aria-label="未保存の校正">
+      <p>このタブに未保存の校正があります。元の記事との競合は反映時に確認します。</p>
+      <button disabled={busy || !complete} onClick={() => {
+        const n = novels.find(row => row.id === resume.original.id);
+        if (!n) { setError('元の記事を確認できません。入力は保持しています。'); return; }
+        if (!canLeaveEdit()) return;
+        startEdit(n, true, true); setPreview(false); setAwaitingRefresh(false);
+        const b = resume.original;
+        setEditNovel(b);
+        setOriginal({ title:b.title, description:b.description || '', authorMessage:b.authorMessage || '', author:b.author, body:b.body });
+        setFields(resume.fields); setRecoveryGeneration(v => v + 1);
+        interrupted.delete(owner); setResume(undefined);
+      }}>未保存の校正を再開</button>
+      <button disabled={busy} onClick={() => {
+        if (window.confirm('未保存の校正を破棄しますか？')) { interrupted.delete(owner); setResume(undefined); }
+      }}>未保存の校正を破棄</button>
+    </section>}
+    <fieldset disabled={!!resume} style={{border:0, padding:0, margin:0, minWidth:0}}>
     {onCorrected && <CorrectionRecovery blocked={busy || awaitingRefresh} onOpen={(id, snapshot) => {
       const n = novels.find(item => item.id === id);
       if (!n) return '対象記事を確認できません。';
@@ -523,5 +556,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <span aria-current="page">{currentPage} / {pageCount} ページ</span>
       <button type="button" disabled={currentPage === pageCount || busy} onClick={() => changePage(currentPage + 1)}>次へ</button>
     </nav>}
+    </fieldset>
   </section>;
 };

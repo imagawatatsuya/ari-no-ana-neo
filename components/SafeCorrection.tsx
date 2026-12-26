@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
 import { sealDraft, unsealDraft } from '../lib/adminDraftCrypto';
 import type { Novel } from '../types';
-import { publicationErrors } from '../lib/manuscriptValidation';
+import { compatibleEdit } from '../lib/compatibleEdit';
 
 type Snapshot = { title: string; body: string; author: string; description: string;
   authorMessage: string; authorIndentMode: string; isHidden: boolean; isRyuseigai: boolean };
@@ -18,6 +18,8 @@ export function SafeCorrection({ novel, patch, onDone, busy, lock, unlock, owner
   novel: Novel; patch: Pick<Snapshot, 'title'|'body'|'author'|'description'|'authorMessage'>;
   onDone: () => Promise<boolean>; busy: boolean; lock: () => boolean; unlock: () => void; owner: string;
 }) {
+  const live = useRef(false);
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
   const [saved, setSaved] = useState<string | null>(null);
@@ -31,7 +33,7 @@ export function SafeCorrection({ novel, patch, onDone, busy, lock, unlock, owner
   const changed = (Object.keys(patch) as (keyof typeof patch)[]).filter(k => patch[k] !== expected[k]);
   const submit = async () => {
     if (!supabase || busy || (!saved && !password)) return;
-    if (!saved && patch.body !== novel.body && publicationErrors(patch.body).length) { setMessage('原稿の点検エラーを修正してください。'); return; }
+    if (!saved && !compatibleEdit(novel.body, patch.body)) { setMessage('新しい指摘、注釈の対応変更、文字数超過を確認してください。'); return; }
     if (!lock()) return;
     if (saved && saved !== JSON.stringify(patch)) {
       unlock(); setMessage('反映後に入力が変わりました。原稿を保持しました。最新の作品と照合してください。'); return;
@@ -47,10 +49,10 @@ export function SafeCorrection({ novel, patch, onDone, busy, lock, unlock, owner
       pendingPatch.current ??= JSON.stringify(patch);
       const context = contextFor(novel.id, op);
       const { data: { session } } = await supabase.auth.getSession();
-      if (!session || session.user.id !== owner) { setMessage('同じ管理者でログインしてください。'); return; }
+      if (!live.current || !session || session.user.id !== owner) { setMessage('同じ管理者でログインしてください。'); return; }
       const prior = await supabase.rpc('admin_correct_novel', {
         target_id: novel.id, expected: {}, patch: {}, backup: '', operation_id: op, action: 'result',
-      });
+      }).setHeader('Authorization', 'Bearer ' + session.access_token);
       if (prior.error || typeof prior.data?.done !== 'boolean') throw new Error('connection');
       if (pendingPatch.current !== JSON.stringify(patch)) {
         if (prior.data?.done) {
@@ -65,15 +67,22 @@ export function SafeCorrection({ novel, patch, onDone, busy, lock, unlock, owner
         const backup = await sealDraft(expected, password, context);
         const check = await unsealDraft<Snapshot>(backup, password, context);
         if (JSON.stringify(check) !== JSON.stringify(expected)) throw new Error('backup');
+        const { data: active } = await supabase.auth.getSession();
+        if (!live.current || active.session?.user.id !== owner) return;
         const result = await supabase.rpc('admin_correct_novel', {
           target_id: novel.id, expected, patch: { ...expected, ...patch }, backup, operation_id: op,
-        });
+        }).setHeader('Authorization', 'Bearer ' + active.session.access_token);
+        if (result.error?.code === '23514' || result.error?.code === '22023') {
+          pending.current = null; pendingPatch.current = null;
+          setMessage('保存条件を満たしていません。文字数や注釈の対応を確認してください。入力は保持しています。'); return;
+        }
         if (result.error?.code === '40001') { pending.current = null; pendingPatch.current = null; setMessage('他の更新と競合しました。原稿を保持しています。'); return; }
         if (result.error?.message === 'reauth_required') {
           pending.current = null; pendingPatch.current = null; setReauth(true); setMessage('管理者の本人確認が必要です。'); return;
         }
         if (result.error || result.data?.done !== true) throw new Error('update');
       }
+      if (!live.current) return;
       setPassword(''); pending.current = null; pendingPatch.current = null;
       setSaved(JSON.stringify(patch));
       if (!await onDone()) setMessage('反映済みです。一覧の更新に失敗しました。再取得してください。');
@@ -126,6 +135,8 @@ export function CorrectionRecovery({ onOpen, blocked }: { blocked: boolean;
   onOpen: (id: string, snapshot: Snapshot) => string | null }) {
   const [id, setId] = useState('');
   const [op, setOp] = useState('');
+  const live = useRef(false);
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -154,6 +165,7 @@ export function CorrectionRecovery({ onOpen, blocked }: { blocked: boolean;
       if (error || !data?.ciphertext) throw new Error();
       const snapshot = await unsealDraft<Snapshot>(data.ciphertext, password, contextFor(id, op));
       if (!snapshot.title || typeof snapshot.body !== 'string' || typeof snapshot.author !== 'string') throw new Error();
+      if (!live.current) return;
       const failure = current.current(id, snapshot);
       if (failure) { setMessage(failure); return; } setPassword(''); setMessage('復元候補を編集画面に開きました。');
     } catch { setMessage('復元できません。操作番号、パスフレーズ、管理者の再ログインを確認してください。'); }

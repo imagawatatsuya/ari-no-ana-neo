@@ -16,6 +16,9 @@ type Current = { id: string; revision: number; publishedId: string | null };
 type Reply = { id: string; revision: number; body: string; label: string; novelId?: string; publishedId: string | null };
 type Props = { userId: string; onPublished: () => void; leaveGuard: React.MutableRefObject<(() => Promise<boolean>) | null> };
 
+type LockedEdit = { ciphertext: Promise<string>; current: Current | null };
+// Scoped to this page, surviving a transient sign-out without writing plaintext.
+const lockedEdits = new Map<string, LockedEdit>();
 export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const [password, setPassword] = useState('');
   const [unlocked, setUnlocked] = useState(false);
@@ -46,24 +49,34 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const op = useRef<string | null>(null);
   const operationKey = 'ari-draft-publication:' + userId;
   const passwordRef = useRef('');
-  const recovery = useRef<{ ciphertext: Promise<string>; current: Current | null } | null>(null);
+  const recovery = useRef<LockedEdit | null>(lockedEdits.get(userId) ?? null);
   const context = (id: string, kind: string) => JSON.stringify(['ari-draft-v1', userId, id, kind]);
   async function call(action: string, args: Record<string, unknown> = {}) {
     if (!supabase) throw new Error('offline');
-    const { data, error } = await supabase.rpc('admin_draft_action', { action, ...args });
+    const g = generation.current;
+    const { data: {session} } = await supabase.auth.getSession();
+    if (generation.current !== g || session?.user.id !== userId) throw new Error('同じ管理者でログインしてください。');
+    const { data, error } = await supabase.rpc('admin_draft_action', { action, ...args })
+      .setHeader('Authorization', 'Bearer ' + session.access_token);
+    if (generation.current !== g) throw new Error('再確認してください。');
     if (error?.message === 'reauth_required') setReauth(true);
     if (error) throw new Error(error.code === '40001' ? '他の端末で更新されています。原稿を保持して一覧から確認してください。'
       : error.message === 'reauth_required' ? '公開には管理者の再ログインが必要です。原稿は保持されています。'
       : '処理できませんでした。権限と接続を確認してください。');
     return data;
   }
-  const lock = () => {
+  const preserve = () => {
     if ((dirtyRef.current || op.current) && passwordRef.current) {
       const ciphertext = sealDraft(fieldsRef.current, passwordRef.current, context('recovery', 'body'));
       void ciphertext.catch(() => {});
       recovery.current = { ciphertext, current: currentRef.current };
+      lockedEdits.set(userId, recovery.current);
     }
+  };
+  const lock = () => {
+    preserve();
     generation.current++;
+    setLoginEmail(''); setLoginPassword(''); setReauth(false);
     passwordRef.current = '';
     setPassword(''); setUnlocked(false); setEntries([]); setCurrent(null); setBaseline(''); setFields(emptyDraft());
     setPreview(false); setConfirm(false); setHistory(null); setDirty(false); setMessage('原稿を施錠しました。');
@@ -79,7 +92,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     const pagehide = () => lock();
     document.addEventListener('visibilitychange', hide);
     window.addEventListener('pagehide', pagehide);
-    return () => { generation.current++; passwordRef.current = ''; document.removeEventListener('visibilitychange', hide); window.removeEventListener('pagehide', pagehide); };
+    return () => { preserve(); generation.current++; passwordRef.current = ''; document.removeEventListener('visibilitychange', hide); window.removeEventListener('pagehide', pagehide); };
   }, []);
   useEffect(() => {
     if (!unlocked || !supabase) return;
@@ -88,7 +101,8 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       const { data: session } = await supabase!.auth.getSession();
       if (!active) return;
       if (session.session?.user.id !== userId) { lock(); return; }
-      const { error } = await supabase!.rpc('admin_draft_action', { action: 'key_check' });
+      const { error } = await supabase!.rpc('admin_draft_action', { action: 'key_check' })
+        .setHeader('Authorization', 'Bearer ' + session.session.access_token);
       if (active && error) lock();
     };
     const timer = window.setInterval(() => void check().catch(() => { if (active) lock(); }), 60000);
@@ -116,11 +130,17 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
         setMessage('公開結果を確認してから移動してください。');
         return false;
       }
-      if (recovery.current && !unlocked) return window.confirm('施錠中の未保存原稿を破棄して移動しますか？');
+      if (recovery.current && !unlocked) {
+        if (!window.confirm('施錠中の未保存原稿を破棄して移動しますか？')) return false;
+        lockedEdits.delete(userId); recovery.current = null;
+        return true;
+      }
       if (!dirtyRef.current) return true;
       let saved = false;
       await run(async valid => { saved = !!(await save(valid)); });
-      return saved || window.confirm('保存できませんでした。未保存の変更を破棄して移動しますか？');
+      if (!saved && !window.confirm('保存できませんでした。未保存の変更を破棄して移動しますか？')) return false;
+      dirtyRef.current = false;
+      return true;
     };
     return () => { leaveGuard.current = null; };
   });
@@ -150,13 +170,17 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       if (!valid()) return;
       setBaseline(value.body); setFields(value); setCurrent(saved.current); setDirty(!op.current);
       if (op.current) { setConfirm(true); setPreview(true); }
-      recovery.current = null; setMessage('このタブの未保存原稿を復元しました。');
+      setMessage('このタブの未保存原稿を復元しました。');
     } else setMessage('');
     const pending = sessionStorage.getItem(operationKey);
     if (pending) {
-      const saved = JSON.parse(pending) as { operation: string; current: Current };
+      type Pending = { operation: string; current: Current };
+      const saved = pending.startsWith('{') ? JSON.parse(pending) as Pending
+        : await unsealDraft<Pending>(pending, password, context('pending','operation'));
+      if (!valid()) return;
       op.current = saved.operation;
       const result = await call('result', { operation_id: saved.operation });
+      if (!valid()) return;
       if (result) {
         sessionStorage.removeItem(operationKey); op.current = null;
         setBaseline(''); setFields(emptyDraft()); setCurrent(null); setDirty(false); setConfirm(false); setPreview(false); setUncertain(false);
@@ -169,6 +193,8 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       }
     }
     if (op.current) { setUncertain(true); setMessage('公開結果を確認してください。'); }
+    if (!valid()) return;
+    lockedEdits.delete(userId); recovery.current = null;
     passwordRef.current = password; setPassword(''); setUnlocked(true);
   });
   const change = (patch: Partial<DraftFields>) => { setFields(f => ({ ...f, ...patch })); setDirty(true); setConfirm(false); };
@@ -221,10 +247,13 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       if (current.publishedId) throw new Error('公開済み記事の更新は作品管理の校正画面から行ってください。');
     if (publicationErrors(fields.body).length) throw new Error('原稿の点検エラーを修正してから公開してください。');
     op.current ??= crypto.randomUUID();
-    sessionStorage.setItem(operationKey, JSON.stringify({ operation: op.current, current }));
+    const encrypted = await sealDraft({ operation: op.current, current }, passwordRef.current, context('pending','operation'));
+    if (!valid()) return;
+    sessionStorage.setItem(operationKey, encrypted);
     setUncertain(true);
     // An uncertain response is resolved with the same operation ID before retrying.
     let result = await call('result', { operation_id: op.current }) as Reply | null;
+    if (!valid()) return;
     if (!result) result = await call('publish', {
       draft_id: current.id, expected_revision: current.revision, operation_id: op.current, publication: fields,
     }) as Reply;
@@ -255,6 +284,10 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   });
   const renewLogin = () => void run(async valid => {
     if (!supabase) return;
+    const { data: before } = await supabase.auth.getUser();
+    if (!valid() || before.user?.id !== userId || before.user.email?.toLowerCase() !== loginEmail.trim().toLowerCase()) {
+      setLoginPassword(''); throw new Error('同じ管理者アカウントで再ログインしてください。');
+    }
     const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail, password: loginPassword });
     setLoginPassword('');
     if (error || data.user?.id !== userId) {

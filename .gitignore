@@ -52,3 +52,9 @@ index.BAK
 
 # Typography reference sources (do not publish)
 typography-references.md
+
+# Operator recovery material
+*.pgp
+*.asc
+backup-key.json
+ari-recovery.html

@@ -154,6 +154,52 @@ test('the home exposes an early work link before React and reuses the RPC result
   expect(reads).toBe(1);
 });
 
+test('only the original administrator can resume an interrupted correction', async ({ page }) => {
+  let account = 1;
+  await page.context().route('http://127.0.0.1:54329/**', async route => {
+    const url = new URL(route.request().url());
+    const id = '00000000-0000-0000-0000-00000000000' + account;
+    if (url.pathname.endsWith('/token')) {
+      const exp = Math.floor(Date.now() / 1000) + 3600;
+      const token = [btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' })), btoa(JSON.stringify({ sub: id, exp, role: 'authenticated' })), 'test-signature'].join('.');
+      await route.fulfill({ json: { access_token: token, refresh_token: 'test-refresh', expires_in: 3600, token_type: 'bearer', user: { id, email: 'admin@example.test', aud: 'authenticated', role: 'authenticated' } } });
+    } else if (url.pathname.endsWith('/admin_users')) {
+      await route.fulfill({ json: { user_id: id } });
+    } else if (url.pathname.endsWith('/logout')) {
+      await route.fulfill({ status: 204 });
+    } else if (url.pathname.endsWith('/novels')) {
+      await route.fulfill({ headers: { 'Content-Range': '0-0/1', 'Access-Control-Expose-Headers': 'Content-Range' }, json: [{ id: 'n1', title: '対象作品', author: '作者', body: '本文', date: '2026-01-01T00:00:00Z', view_count: 0, is_hidden: false, is_ryuseigai: false }] });
+    } else await route.fulfill({ json: [] });
+  });
+
+  await page.goto('/admin');
+  const login = async () => {
+    await page.locator('input[type=email]').fill('admin@example.test');
+    await page.locator('input[type=password]').fill('test-password');
+    await page.getByRole('button', { name: 'ログイン', exact: true }).click();
+    await expect(page.locator('.admin-table')).toBeVisible();
+  };
+  await login();
+  const other = await page.context().newPage();
+  await other.goto('/admin');
+  const logout = async () => {
+    await other.getByRole('button', {name:'ログアウト'}).click();
+    await expect(page.locator('input[type=email]')).toBeVisible();
+    await expect(page.locator('#admin-edit-body')).toHaveCount(0);
+  };
+  await page.getByRole('button', {name:'対象作品 を編集'}).click();
+  await page.locator('#admin-edit-body').fill('未保存の入力');
+  await logout();
+  account = 2;
+  await login();
+  await expect(page.getByText('未保存の校正を再開')).toHaveCount(0);
+  await logout();
+  account = 1;
+  await login();
+  await page.getByText('未保存の校正を再開').click();
+  await expect(page.locator('#admin-edit-body')).toHaveValue('未保存の入力');
+});
+
 test('failed admin save and state change retain the current data', async ({ page }) => {
   let writes = 0;
   await page.context().route('http://127.0.0.1:54329/**', async route => {
