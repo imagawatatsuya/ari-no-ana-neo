@@ -11,7 +11,7 @@ for (const width of [375, 1366]) {
     await panel.getByRole('button', { name: '校正候補を確認' }).click();
     await expect(panel.locator('del')).toHaveCount(2);
     await panel.getByRole('button', { name: '編集中の原稿に適用' }).click();
-    await expect(body).toHaveValue('｜情報アーキテクチャ[^情報アーキテクチャ]。\n[^情報アーキテクチャ]: 説明');
+    await expect(body).toHaveValue('｜情報アーキテクチャ[^]。\n[^情報アーキテクチャ]: 説明');
     await page.getByRole('button', { name: '直前の校正を取り消す' }).click();
     await expect(body).toHaveValue(original);
   });

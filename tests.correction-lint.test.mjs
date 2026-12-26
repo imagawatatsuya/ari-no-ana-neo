@@ -10,7 +10,7 @@ test('proposals preserve target notation and change both kinds together', () => 
       const body = target + '[' + kind + '別名]。\n[' + kind + '別名]: 説明';
       const proposal = correctionPreview(body, 0);
       assert.ok(proposal);
-      assert.equal(proposal.after, target + '[' + kind + '漢字]。\n[' + kind + '漢字]: 説明');
+      assert.equal(proposal.after, target + '[' + kind + ']。\n[' + kind + '漢字]: 説明');
       assert.deepEqual(publicationErrors(proposal.after), []);
     }
   }

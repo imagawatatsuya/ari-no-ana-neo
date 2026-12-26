@@ -1,3 +1,4 @@
+import { publicationErrors } from './lib/manuscriptValidation.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -127,6 +128,31 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
   await assert.rejects(rpc("'list'"), /permission denied/);
   await db.exec('reset role');
   await db.exec(await file('./supabase/migrations/20261227000000_require_correction_backup.sql'));
+  const beforeLint = (await db.query('select * from public.novels order by id')).rows;
+  await db.exec(await file('./supabase/migrations/20261228000000_canonical_notes.sql'));
+  assert.deepEqual((await db.query('select * from public.novels order by id')).rows, beforeLint);
+  const cases = [
+    ['文'.repeat(100001),false], ['文'.repeat(99999)+'🌸',true],
+    ['[~乙|甲]\n[~乙]: 説明',false], ['[~甲|甲]\n[~甲]: 説明',false],
+    ['［｜夏目《なつめ》｜漱石《そうせき》］［＠］\r\n［＠夏目漱石］：説明',true],
+    ['｜甲[^][@乙]\n[^甲]: A\n[@乙]: B',false], ['［｜甲《あ］[^]\n[^甲]: A',false],
+    ['｜甲[^]\n[^甲]: A\n[^甲]: B',false], ['［＃太字］未閉じ',true],
+    [header+'［＃太字］文［＃太字終わり］',true], [header+'［＃太字］［＃傍点］文［＃太字終わり］',false],
+    ['｜語[^]。'.repeat(12000)+'\n[^語]: 説明',true],
+  ];
+  for (const kind of ['@','^']) {
+    for (const term of ['｜甲','｜甲《こう》','［甲］']) {
+      for (const name of ['','甲','乙']) cases.push([term+'['+kind+name+']\n['+kind+'甲]: 説明',!name]);
+    }
+    for (const space of ['', '\n','\t\r\n　','\u00a0','\ufeff']) {
+      cases.push(['｜甲['+kind+']\n['+kind+'甲]: '+space,false],
+        [header+'［＃太字］'+space+'［＃太字終わり］',false]);
+    }
+  }
+  for (const [body, expected] of cases) {
+    assert.equal(!publicationErrors(body).length, expected, body.slice(0,50));
+    assert.equal(await valid(body) && await formatValid(body), expected, body.slice(0,50));
+  }
   assert.equal((await db.query('select public.correction_schema_ready() as ok')).rows[0].ok, true);
   await db.exec('set role authenticated');
   await assert.rejects(mutate('edit', initial, initial), /insufficient_privilege|permission denied/);

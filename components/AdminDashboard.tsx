@@ -2,7 +2,8 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { Comment, Novel } from '../types';
 import { formatDate } from '../utils';
 import { FootnoteMode, FootnoteRenderer } from './FootnoteRenderer';
-import { lintNotes } from '../lib/manuscriptLint';
+import { auditArticle } from '../lib/articleAudit';
+import { publicationErrors } from '../lib/manuscriptValidation';
 import { SafeCorrection, CorrectionRecovery } from './SafeCorrection';
 import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
@@ -19,7 +20,10 @@ const MAX_AUTHOR_MESSAGE = 500;
 const rowControl = (id: string, control: string) => 'admin-' + control + '-' + encodeURIComponent(id);
 
 interface AdminDashboardProps {
-  onCorrected?: (id: string) => Promise<void>;
+  onCorrected?: (id: string) => Promise<boolean>;
+  owner: string;
+  complete: boolean;
+  leaveGuard: React.MutableRefObject<(() => Promise<boolean>) | null>;
   novels: Novel[];
   comments: Comment[];
   hiddenNovelIds: string[];
@@ -34,18 +38,22 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
-  onCorrected,
+  onCorrected, owner, complete, leaveGuard,
   novels, comments, hiddenNovelIds, onEditNovel, onDeleteNovel, onToggleHideNovel,
   onBulkToggleHide, onToggleRyuseigai, footnoteMode, onChangeFootnoteMode,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [audit, setAudit] = useState(false);
-  const auditResults = useMemo(() => audit
-    ? novels.map(n => ({ id: n.id, title: n.title, count: lintNotes(n.body).length })).filter(n => n.count > 0)
-    : [], [audit, novels]);
+  const [scope, setScope] = useState('');
+  const [kind, setKind] = useState('');
+  const auditResults = useMemo(() => audit && complete
+    ? novels.map(n => ({ novel: n, ...auditArticle(n.body) })).filter(n => n.count)
+    : [], [audit, novels, complete]);
   const [fields, setFields] = useState<EditFields>({ title: '', author: '', body: '' });
   const [original, setOriginal] = useState<EditFields>(fields);
   const [editNovel, setEditNovel] = useState<Novel | null>(null);
+  const [recoveryGeneration, setRecoveryGeneration] = useState(0);
+  const [awaitingRefresh, setAwaitingRefresh] = useState(false);
   const [busy, setBusy] = useState(false);
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -79,8 +87,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const pendingFocus = useRef<string | null>(null);
   const focusRow = useRef<string | null>(null);
   const selectedRow = useRef<string | null>(null);
+  const latest = useRef({ fields, editNovel });
+  useLayoutEffect(() => { latest.current = { fields, editNovel }; });
   const running = useRef(false);
   const hiddenSet = useMemo(() => new Set(hiddenNovelIds), [hiddenNovelIds]);
+  const visibility = (n: Novel) => n.isRyuseigai ? '流星垓' : hiddenSet.has(n.id) ? '非表示' : '公開中';
+  const findings = auditResults.filter(n => (!scope || visibility(n.novel) === scope)
+    && (!kind || (kind === 'エラー' ? n.errors > 0 : kind === '移行候補' ? n.category.startsWith('B') : n.kinds.some(k => k === kind))));
   const commentCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const comment of comments) counts.set(comment.novelId, (counts.get(comment.novelId) || 0) + 1);
@@ -186,17 +199,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       first?.focus();
     }
   }, [menuId]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!busy && (!editingId || !dirty)) return;
-    const leave = (event: MouseEvent) => {
-      if (!(event.target instanceof Element) || !event.target.closest('.admin-sidebar button:not([aria-current="page"]), .admin-topbar a, .admin-topbar button')) return;
-      if (busy) { event.preventDefault(); event.stopPropagation(); return; }
-      if (!window.confirm('未保存の変更を破棄しますか？')) { event.preventDefault(); event.stopPropagation(); }
-    };
+    leaveGuard.current = async () => !running.current && canLeaveEdit();
     const unload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
-    document.addEventListener('click', leave, true);
     window.addEventListener('beforeunload', unload);
-    return () => { document.removeEventListener('click', leave, true); window.removeEventListener('beforeunload', unload); };
+    return () => { leaveGuard.current = null; window.removeEventListener('beforeunload', unload); };
   }, [editingId, dirty, busy]);
   const editControl = (id: string) => {
     const button = document.getElementById(rowControl(id, 'edit'));
@@ -233,13 +241,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setMenuId(null);
   };
   const canLeaveEdit = () => !editingId || !dirty || window.confirm('未保存の変更を破棄しますか？');
-  const resetEdit = () => { setEditingId(null); setEditNovel(null); setError(''); setPreview(false); setHint(''); };
+  const resetEdit = () => { setAwaitingRefresh(false); setEditingId(null); setEditNovel(null); setError(''); setPreview(false); setHint(''); };
   const changeView = (change: () => void) => {
     if (busy || !canLeaveEdit()) return;
     resetEdit(); setMenuId(null); setSelectedIds(new Set()); setRowNotice(null); setSelectionNotice(''); setPage(1); change();
   };
-  const startEdit = (n: Novel, fromAudit = false) => {
-    if (busy || (editingId !== n.id && !canLeaveEdit())) { closeMenu(); return; }
+  const startEdit = (n: Novel, fromAudit = false, confirmed = false) => {
+    if (busy || (!confirmed && editingId !== n.id && !canLeaveEdit())) { closeMenu(); return; }
     if (editingId === n.id) { setMenuId(null); titleInput.current?.focus(); return; }
     if (fromAudit && !visible.some(item => item.id === n.id)) {
       setQuery('');
@@ -249,7 +257,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
     setPreview(false); setHint('');
     const value = { title: n.title, description: n.description || '', authorMessage: n.authorMessage || '', author: n.author, body: n.body };
-    setEditNovel({ ...n });
+    setAwaitingRefresh(false); setEditNovel({ ...n });
     setMenuId(null); setFields(value); setOriginal(value); setError(''); setNotice(''); setRowNotice(null);
     setEditingId(n.id);
   };
@@ -272,9 +280,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
   const save = () => {
     if (!editingId) return;
+    if (fields.body !== original.body && publicationErrors(fields.body).length) {
+      setError('原稿の点検エラーを修正してください。'); return;
+    }
     if (!fields.title.trim() || !fields.body.trim()) {
       setError('タイトルと本文は必須です。');
-      if (!fields.title.trim()) titleInput.current?.focus();
+      if (fields.body !== original.body && publicationErrors(fields.body).length) {
+      setError('原稿の点検エラーを修正してください。'); return;
+    }
+    if (!fields.title.trim()) titleInput.current?.focus();
       else document.getElementById('admin-edit-body')?.focus();
       return;
     }
@@ -331,7 +345,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: 'center' });
     }}>点検結果に戻る</button>}
-    <fieldset className="admin-edit-fields" disabled={busy} aria-label="投稿の編集">
+    <fieldset className="admin-edit-fields" disabled={busy || awaitingRefresh} aria-label="投稿の編集">
       <div ref={editActions} className={'admin-edit-actions' + (actionsFloating ? ' is-floating' : '')}>
         <div className="admin-edit-buttons">
           <button type="button" disabled={busy} onClick={() => {
@@ -359,11 +373,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {!preview && <NearbyPreview area={area} disabled={busy} onPreview={() => { previewReturn.capture(); setPreview(true); }} />}
       {preview && <PreviewReturnButton footer disabled={busy} onReturn={() => returnToEdit()} />}
     </fieldset>
+    {awaitingRefresh && !busy && <button type="button" onClick={cancelEdit}>反映済みの編集を閉じる</button>}
     {onCorrected && editNovel && editingId && (() => {
-      return <SafeCorrection key={editingId} novel={editNovel} patch={{
+      return <SafeCorrection key={JSON.stringify([editingId,recoveryGeneration])} owner={owner} busy={busy}
+        lock={() => {
+          if (running.current) return false;
+          running.current = true; setBusy(true); return true;
+        }}
+        unlock={() => { running.current = false; setBusy(false); }} novel={editNovel} patch={{
         title: fields.title, body: fields.body, author: fields.author,
         description: fields.description || '', authorMessage: fields.authorMessage || '',
-      }} onDone={async () => { await onCorrected(editingId); resetEdit(); }} />;
+      }} onDone={async () => {
+        setAwaitingRefresh(true);
+        if (!await onCorrected(editingId)) return false;
+        if (latest.current.fields !== fields || latest.current.editNovel !== editNovel) {
+          setError('反映後の入力を保持しました。最新の原稿と照合してください。');
+          return true;
+        }
+        resetEdit(); showRowNotice(editingId, '変更を反映しました');
+        return true;
+      }} />;
     })()}
   </div>;
   const changePage = (next: number) => {
@@ -373,26 +402,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
   return <section className="admin-dashboard">
     <h1 id="admin-list-heading" tabIndex={-1}>作品管理</h1>
-    {onCorrected && <CorrectionRecovery onOpen={(id, snapshot) => {
+    {onCorrected && <CorrectionRecovery blocked={busy || awaitingRefresh} onOpen={(id, snapshot) => {
       const n = novels.find(item => item.id === id);
-      if (!n || busy || !canLeaveEdit()) return;
-      if (editingId !== id) startEdit(n, true);
+      if (!n) return '対象記事を確認できません。';
+      if (running.current || awaitingRefresh) return '別の処理が進行中です。';
+      if (!canLeaveEdit()) return '現在の編集内容を保持しました。';
+      setPreview(false); setHint('');
+      if (editingId !== id) startEdit(n, true, true);
       else { setEditNovel({ ...n }); setOriginal({ title: n.title, body: n.body, author: n.author,
         description: n.description || '', authorMessage: n.authorMessage || '' }); }
+      setRecoveryGeneration(v => v+1);
       setFields({ title: snapshot.title, body: snapshot.body, author: snapshot.author,
         description: snapshot.description, authorMessage: snapshot.authorMessage });
+      requestAnimationFrame(() => titleInput.current?.focus());
+      return null;
     }} />}
-    <button type="button" disabled={busy} onClick={() => {
-      setAudit(true);
-    }}>読み込み済み記事の照応を点検</button>
-    {audit && <section aria-label="照応点検結果" id="audit-heading" tabIndex={-1}>
-      <p>保存済み {novels.length}件を点検。指摘のある記事 {auditResults.length}件。点検による記事の変更はありません。</p>
-      <ul>{auditResults.map(n => <li key={n.id} id={rowControl(n.id, 'audit')}>{hiddenSet.has(n.id) ? '非表示' : '公開中'}　{n.title}　{n.count}件{' '}
-        <button type="button" disabled={busy} onClick={() => {
-          const novel = novels.find(item => item.id === n.id);
-          if (novel) startEdit(novel, true);
-        }}>{editingId === n.id ? '編集中の原稿へ' : '編集して確認'}</button></li>)}</ul>
-      <button type="button" onClick={() => setAudit(false)}>閉じる</button>
+    <button type="button" aria-expanded={audit} disabled={busy} onClick={() => setAudit(!audit)}>全記事を点検</button>
+    {audit && <section className="article-audit" aria-label="原稿の点検結果" id="audit-heading" tabIndex={-1}>
+      {!complete ? <p role="status">全件の取得を確認できません。点検は未完了です。</p> : <>
+        <p role="status">保存済み {novels.length}件を点検　正常 {novels.length - auditResults.length}件　
+          エラー {auditResults.filter(n => n.errors).length}件　警告のみ {auditResults.filter(n => !n.errors).length}件</p>
+        <div className="audit-filters">
+          <select aria-label="公開状態" value={scope} onChange={e => setScope(e.target.value)}>
+            <option value="">すべての状態</option>
+            {['公開中','非表示','流星垓'].map(v => <option key={v}>{v}</option>)}
+          </select>
+          <select aria-label="指摘の種類" value={kind} onChange={e => setKind(e.target.value)}>
+            <option value="">すべての指摘</option>
+            {['エラー','脚注','傍注','書式','移行候補'].map(v => <option key={v}>{v}</option>)}
+          </select>
+          <span>{findings.length}件を表示</span>
+        </div>
+        <ul>{findings.map(({ novel: n, category, count, kinds, first }) =>
+          <li key={n.id} id={rowControl(n.id, 'audit')}>
+            <div><small>{visibility(n)}　{category}　{kinds.join('・')} {count}件</small>
+              <strong>{n.title}</strong>{first}</div>
+            <button type="button" disabled={busy} onClick={() => {
+              startEdit(n, true);
+              requestAnimationFrame(() => {
+                if (latest.current.editNovel?.id === n.id) editor.current?.firstIssue();
+              });
+            }}>{editingId === n.id ? '編集中の原稿へ' : '編集して確認'}</button>
+          </li>)}</ul>
+        <small>点検による変更はありません。暗号化下書きは対象外です。</small>
+      </>}
     </section>}
     <label className="admin-search">作品名・投稿者を検索
       <input ref={search} type="search" value={query} placeholder="作品名・投稿者を検索"

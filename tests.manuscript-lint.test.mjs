@@ -30,7 +30,7 @@ test('invalid ranges, empty names and broken markers survive lint parsing', () =
     for (const body of ['['+kind+']','［｜夏目《なつめ］['+kind+']','｜語['+kind+'未完','['+kind+']: 説明'])
       assert.ok(lintNotes(body).some(issue => issue.severity === 'エラー'));
   }
-  assert.equal(lintNotes('[~1]\n[~1]: 説明')[0].severity,'要確認');
+  assert.equal(lintNotes('[~1]\n[~1]: 説明')[0].severity,'エラー');
   assert.equal(lintNotes('[^語]: 未使用')[0].severity,'警告');
   assert.deepEqual(lintNotes('［｜夏目《なつめ》｜漱石《そうせき》］［＠］\r\n［＠夏目漱石］：説明'), []);
 });

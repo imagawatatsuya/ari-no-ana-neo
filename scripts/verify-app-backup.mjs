@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 
+async function verify() {
 const backup = JSON.parse(await readFile(process.argv[2], 'utf8'));
 const db = new PGlite();
 const quote = name => '"' + name.replaceAll('"','""') + '"';
@@ -43,3 +44,6 @@ try {
   assert.equal((await db.query('select count(*)::int as n from public.novels where is_hidden')).rows[0].n,0);
   console.log('Both migrations passed; all application rows unchanged; anonymous hidden reads denied.');
 } finally { await db.close(); }
+
+}
+verify().catch(() => { console.error('隔離復元に失敗しました。ファイル形式・権限・整合性を確認してください。'); process.exitCode = 1; });
