@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src __HASHES__; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>アリの穴NEO　復旧鍵の準備</title>
+<style>body{font:17px/1.7 system-ui;margin:3em auto;max-width:40em;padding:1em;color:#183040}h1{font-size:1.6em}h2{font-size:1.15em}label,a,output{display:block;margin:1em 0}button,input{font:inherit;padding:.45em}output{overflow-wrap:anywhere}</style>
+<h1>復旧鍵の準備</h1>
+<p>ネットを切った信頼できる別端末で開きます。同期やブラウザのパスワード保存を切り、保存先を確認してください。操作後はタブを閉じます。</p>
+<label>専用パスフレーズ（16文字以上） <input id="pass" type="password" autocomplete="off"></label>
+<h2>新しい鍵を作る</h2>
+<label>もう一度入力 <input id="again" type="password" autocomplete="off"></label>
+<button id="create">鍵を作って復号を試す</button>
+<div id="files"></div>
+<h2>保存した鍵で確認する</h2>
+<label>秘密鍵 <input id="key" type="file" accept=".asc"></label>
+<label>暗号化バックアップ（省略すると鍵だけを確認） <input id="backup" type="file" accept=".pgp"></label>
+<button id="check">復号を確認</button>
+<output id="result" role="status">準備中</output>
+__SCRIPTS__
+</html>

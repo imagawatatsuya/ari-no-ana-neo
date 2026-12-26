@@ -1,3 +1,4 @@
+import { compatibleEdit } from './lib/compatibleEdit.ts';
 import { publicationErrors } from './lib/manuscriptValidation.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,6 +30,10 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
   `);
   const file = async path => readFile(new URL(path, import.meta.url), 'utf8');
   await db.exec((await file('./supabase_schema_v2.sql')).replace('create extension if not exists pgcrypto;', ''));
+  // Seed a historic row in the isolated database only.
+  await db.exec('alter table public.novels drop constraint novels_body_length');
+  const historical = '旧文'.repeat(50001) + '[~1]\n[~1]: 説明';
+  await db.query("insert into public.novels(id,title,author,body) values ('historic','旧作','作者',$1)",[historical]);
   await db.exec(await file('./supabase/migrations/20261022_public_access_hardening.sql'));
   await db.exec(await file('./supabase/migrations/20261022_security_attestation.sql'));
   await db.exec(await file('./supabase/migrations/20261121055457_ryuseigai_read_only.sql'));
@@ -130,7 +135,7 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
   await db.exec(await file('./supabase/migrations/20261227000000_require_correction_backup.sql'));
   const beforeLint = (await db.query('select * from public.novels order by id')).rows;
   await db.exec(await file('./supabase/migrations/20261228000000_canonical_notes.sql'));
-  assert.deepEqual((await db.query('select * from public.novels order by id')).rows, beforeLint);
+  assert.deepEqual((await db.query("select * from public.novels order by id")).rows, beforeLint);
   const cases = [
     ['文'.repeat(100001),false], ['文'.repeat(99999)+'🌸',true],
     ['[~乙|甲]\n[~乙]: 説明',false], ['[~甲|甲]\n[~甲]: 説明',false],
@@ -154,10 +159,56 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
     assert.equal(await valid(body) && await formatValid(body), expected, body.slice(0,50));
   }
   assert.equal((await db.query('select public.correction_schema_ready() as ok')).rows[0].ok, true);
+  await db.exec(await file('./supabase/migrations/20261229000000_compatible_edits.sql'));
+  const ready = async () => (await db.query('select public.editorial_schema_ready_v14() as ok')).rows[0].ok;
+  assert.ok(await ready());
+  assert.deepEqual((await db.query("select * from public.novels order by id")).rows, beforeLint);
+  await db.exec('begin; alter table public.novels disable trigger guard_note_publication');
+  assert.equal(await ready(),false);
+  await db.exec('rollback; begin; alter table draft_internal.correction_backups disable row level security');
+  assert.equal(await ready(),false);
+  await db.exec('rollback');
+  const old = '誤字｜甲[^乙]。\n[^乙]: 説明';
+  const badFormat = '［＃ari:組版V1］\n誤字［＃太字］文［＃太字終わり］［＃傍点］';
+  const long = '文'.repeat(100001);
+  for(const [a,b,ok] of [
+    [badFormat,badFormat.replace('誤字','校正'),true],
+    [badFormat,badFormat.replace('文',''),false],
+    [badFormat,badFormat+'［＃太字］',false],
+    ['水[~1]\n[~1]: 水','川[~1]\n[~1]: 水',false],
+    ['前。水[^1]','後。水[^1]',true],
+    [old,old.replace('誤字','訂正'),true], [old,old.replace('甲','丙'),false],
+    [old,old.replace('説明',''),false],[old,'｜甲[^]\n[^甲]: 説明',true],
+    ['本文',old,false],['水[~1]\n[~1]: 水','水[~1]。\n[~1]: 水',true],
+    ['｜水[@]\n[@水]: 水','｜水[@水]\n[@水]: 水',false],
+    [long,long+'続',false],[long,'章'+long.slice(1),true],[long,long.slice(1),true],
+    [long,long.slice(1)+'[^]',false],[old,old.replace('。','。[@]'),false],
+    [old,old.replace('誤字','訂正').replaceAll('\n','\r\n'),true],
+    [old,old.replace('誤字','訂正').replace('乙','丙'),false],
+  ]) {
+    assert.equal(compatibleEdit(a,b),ok);
+    assert.equal((await db.query('select private.compatible_edit($1,$2) ok',[a,b])).rows[0].ok,ok);
+  }
+  await assert.rejects(db.query("insert into public.novels(id,title,author,body) values ('too-long','x','y',$1)",[long]),/body_length/);
+  await db.exec('set role anon');
+  assert.equal(await ready(),true);
+  await assert.rejects(db.query("select private.compatible_edit('a','b')"),/permission denied/);
+  await db.exec('reset role');
   await db.exec('set role authenticated');
   await assert.rejects(mutate('edit', initial, initial), /insufficient_privilege|permission denied/);
   await db.exec(`select set_config('request.jwt.claim.sub','${owner}',false);
     select set_config('request.jwt.claims',jsonb_build_object('session_id','${sid}',
       'amr',jsonb_build_array(jsonb_build_object('method','password','timestamp',extract(epoch from now())::bigint)))::text,false);`);
   await assert.rejects(rpc(`'publish','${d.id}',3,null,null,'00000000-0000-0000-0000-000000000008',null,'${publication}'::jsonb`), /correction_editor_required/);
+  const prior = {...snapshot, title: '旧作', body: historical, authorIndentMode: 'raw'};
+  const revised = {...prior, body: historical.replace('旧文','校正')};
+  const change = (a,b) => db.query("select public.admin_correct_novel('historic',$1::jsonb,$2::jsonb,'encrypted-test-backup-value',gen_random_uuid(),'apply') as response",
+    [JSON.stringify(a),JSON.stringify(b)]);
+  assert.equal((await change(prior,revised)).rows[0].response.done,true);
+  await assert.rejects(change(revised,{...revised,body:revised.body+'追加'}),/note_publication_invalid/);
+  await assert.rejects(change(revised,{...revised,body:revised.body.replace('[~1]','[~2]')}),/note_publication_invalid/);
+  await db.exec('reset role');
+  assert.equal((await db.query("select count(*)::int n from draft_internal.correction_backups where novel_id='historic'")).rows[0].n,1);
+  assert.equal((await db.query("select body from public.novels where id='historic'")).rows[0].body,revised.body);
+
 });

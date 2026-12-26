@@ -140,7 +140,7 @@ const App: React.FC = () => {
   const readRequestIdRef = useRef(0);
   const readNovelIdRef = useRef<string | null>(null);
   const readNovelRef = useRef<Novel | null>(null);
-  const cacheAuthUserIdRef = useRef<string | null>(null);
+  const activeOwner = useRef<string | null>(null);
   const prefetchTimersRef = useRef<Map<string, number>>(new Map());
   const [readCommentsLoadFailed, setReadCommentsLoadFailed] = useState(false);
 
@@ -206,12 +206,19 @@ const App: React.FC = () => {
     }
 
     if (isSupabaseMode && supabase) {
-      supabase.auth.getSession().then(({ data }) => {
-        setAuthUserId(data.session?.user.id ?? null);
-      });
-
+      // INITIAL_SESSION and subsequent changes use one ordered source.
       const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-        setAuthUserId(session?.user.id ?? null);
+        const next = session?.user.id ?? null;
+        if (activeOwner.current === next) return;
+        activeOwner.current = next;
+        adminFetchGeneration.current++;
+        readRequestIdRef.current++;
+        clearNovelReadCache(); clearNovelListCache();
+        setAdminComplete(false); setIsAdminAuthenticated(false);
+        setAdminNovels([]); setAdminComments([]); setHiddenNovelIds([]);
+        setReadNovel(null); setReadComments([]); setErrorMsg(null);
+        setAdminEmailInput(''); setAdminPassInput('');
+        setAuthUserId(next);
       });
 
       return () => {
@@ -231,20 +238,11 @@ const App: React.FC = () => {
     if (!isSupabaseMode || !supabase) return;
     let cancelled = false;
     adminFetchGeneration.current++;
-    if (cacheAuthUserIdRef.current !== authUserId) {
-      cacheAuthUserIdRef.current = authUserId;
-      clearNovelReadCache();
-      clearNovelListCache();
-      setReadNovel(null);
-      setReadComments([]);
-      setAdminNovels([]);
-      setAdminComments([]);
-    }
     setIsAdminAuthenticated(false);
     if (authUserId) {
       void supabase.from('admin_users').select('user_id').eq('user_id', authUserId).maybeSingle()
         .then(({ data, error }) => {
-          if (cancelled) return;
+          if (cancelled || activeOwner.current !== authUserId) return;
           setIsAdminAuthenticated(!error && !!data);
           if (error || !data) setErrorMsg('管理者権限を確認できませんでした。このアカウントの登録を管理者に確認してください。');
           else setErrorMsg(null);
@@ -398,7 +396,7 @@ const App: React.FC = () => {
 
   // --- Supabase: 全件取得（管理画面用） ---
   const fetchAllForAdmin = async () => {
-    if (!supabase) return false;
+    if (!supabase || !authUserId || authUserId !== activeOwner.current) return false;
     const client = supabase;
     setAdminComplete(false);
     const generation = ++adminFetchGeneration.current;
@@ -563,7 +561,13 @@ const App: React.FC = () => {
 
   type EditorialFields = Pick<Novel, 'title' | 'description' | 'authorMessage' | 'author' | 'body'>;
   const mutateNovel = async (id: string, operation: string, patch: unknown = null, expected: unknown = null) => {
-    const { data, error } = await supabase!.rpc('admin_novel_mutate', { target_id: id, operation, expected, patch });
+    const generation = adminFetchGeneration.current;
+    if (!authUserId || activeOwner.current !== authUserId) throw new Error('本人確認が必要です。');
+    const { data: {session} } = await supabase!.auth.getSession();
+    if (session?.user.id !== authUserId || generation !== adminFetchGeneration.current) throw new Error('本人確認が必要です。');
+    const { data, error } = await supabase!.rpc('admin_novel_mutate', { target_id: id, operation, expected, patch })
+      .setHeader('Authorization', 'Bearer ' + session.access_token);
+    if (generation !== adminFetchGeneration.current || activeOwner.current !== authUserId) throw new Error('管理者を再確認してください。');
     if (error || data !== true) throw new Error(error?.code === '40001'
       ? '作品が更新または削除されています。入力を保持して最新版を確認してください。'
       : '処理結果を確認できませんでした。一覧を再取得してください。');
@@ -942,7 +946,7 @@ const App: React.FC = () => {
         password: adminPassInput,
       });
       if (error) {
-        alert(`管理ログインに失敗しました: ${error.message}`);
+        setAdminPassInput(''); alert('管理ログインに失敗しました。');
         return;
       }
 
@@ -967,10 +971,19 @@ const App: React.FC = () => {
 
   const handleAdminLogout = async () => {
     adminFetchGeneration.current++;
+    activeOwner.current = null; setAuthUserId(null);
+    readRequestIdRef.current++; clearNovelReadCache(); clearNovelListCache();
+    setReadNovel(null); setReadComments([]); setHiddenNovelIds([]);
+    setIsAdminAuthenticated(false); setAdminComplete(false);
     setAdminNovels([]);
     setAdminComments([]);
     if (isSupabaseMode && supabase) {
-      await supabase.auth.signOut();
+      try {
+        const { error } = await supabase.auth.signOut();
+        if (error) throw error;
+      } catch {
+        setErrorMsg('ログアウトを確認できません。接続を確認して再ログインし、ログアウトしてください。');
+      }
     }
     sessionStorage.removeItem(ADMIN_AUTH_STORAGE_KEY);
     setIsAdminAuthenticated(false);

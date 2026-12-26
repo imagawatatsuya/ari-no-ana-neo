@@ -6,7 +6,7 @@ import { contentSecurityPolicy } from './scripts/security-policy.mjs';
 const config = { url: 'https://project.example.test', anonKey: 'public-test-key' };
 test('security probe accepts only an explicit healthy baseline and never reads records', async () => {
   assert.equal(await checkSecurity({ ...config, fetchImpl: async (url, options) => {
-    assert.equal(url.href, `${config.url}/rest/v1/rpc/correction_schema_ready`);
+    assert.equal(url.href, `${config.url}/rest/v1/rpc/editorial_schema_ready_v14`);
     assert.equal(options.body, '{}');
     assert.equal(options.method, 'POST');
     return Response.json(true);
