@@ -116,11 +116,6 @@
   overflow-wrap: anywhere;
 }
 .footnote-list .note-caption { margin-inline-end: .35em; }
-.note-source-active, .margin-source.margin-related .note-term {
-  background: rgba(245, 185, 36, .30);
-  text-decoration: underline;
-  text-underline-offset: .2em;
-}
 .note-return {
   display: inline-block;
   color: var(--footnote-heading);
@@ -139,12 +134,6 @@
   text-decoration: underline;
   text-decoration-color: currentColor;
   text-underline-offset: .2em;
-}
-.note-return-heading {
-  color: var(--body-link);
-}
-.note-return-heading:hover, .note-return-heading:focus-visible {
-  color: var(--footnote-ref);
 }
 .note-edit-control {
   display: inline-flex;
@@ -172,12 +161,8 @@
   margin-top: .35em;
   font-size: .86em;
 }
-.note-current .note-return-tail, .margin-rail aside:hover .note-return-tail, .margin-rail aside:focus-within .note-return-tail {
+.note-current .note-return-tail, .margin-rail aside:focus-within .note-return-tail {
   display: inline-block;
-}
-.footnote-list .note-current, .margin-rail aside:focus-within {
-  box-shadow: inset 2px 0 var(--footnote-border);
-  background: rgba(245, 185, 36, .12);
 }
 .margin-layer .margin-close {
   float: none;
@@ -339,10 +324,6 @@ main:has(.overflow-y-auto .has-margins) {
   text-underline-offset: .18em;
   vertical-align: baseline;
 }
-.margin-anchor:focus-visible, .margin-rail aside:focus {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
 .margin-rail aside, .margin-layer {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -410,15 +391,93 @@ main:has(.overflow-y-auto .has-margins) {
   --footnote-text: #ded6c9;
   --table-bg: #191618;
 }
-.note-highlight {
-  animation: note-highlight 1s ease-out;
+/* IBM Carbon Cool Gray 20 / 80, Blue 70 / 30 and Red 70 / 30.
+   The host supplies the dark palette when its reading surface is dark. */
+:root {
+  --note-surface: #dde1e6;
+  --note-rule: #0043ce;
+  --note-number: #a2191f;
+  --note-caption: #800000;
+  --note-ink: #444;
 }
-.margin-source.margin-related, .margin-rail aside.margin-related {
-  background-color: rgba(245, 185, 36, .48);
+.ryuseigai-shell, .footnote-tooltip.note-dark {
+  --note-surface: #343a3f;
+  --note-rule: #a6c8ff;
+  --note-number: #ffb3b8;
+  --note-caption: #ffb3b8;
+  --note-ink: #ded6c9;
 }
+
+.footnote-container :is(.note-return, .note-edit-control),
+.footnote-container .note-text .body-link, .footnote-tooltip .body-link {
+  color: var(--note-rule);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.footnote-container .margin-close { color: var(--note-rule); }
+.footnote-container .note-caption { color: var(--note-caption); }
+.footnote-container :is(.note-return-heading, .margin-anchor, .footnote-ref-link),
+.ryuseigai-shell .footnote-container .footnote-ref-link {
+  color: var(--note-number);
+}
+.footnote-container :is(.note-return, .note-edit-control, .margin-anchor, .margin-close) {
+  background: transparent;
+}
+
+/* Establish the inline box before hover so painting ruby never shifts its baseline. */
+.note-term:has(ruby) { position: relative; }
+.note-term:is(.note-source-active, .note-highlight),
+.margin-source:is(.margin-related, .note-open) > .note-term,
+.note-term:has(+ sup .footnote-ref-link:focus-visible),
+.margin-source:is(.margin-related, .note-open) > .margin-anchor,
+.footnote-ref-link.note-source-active,
+.footnote-container :is(.footnote-ref-link, .margin-anchor):focus-visible,
+.footnote-container sup.note-highlight {
+  background: var(--note-surface);
+  text-decoration: underline 2px var(--note-rule);
+  text-underline-offset: .2em;
+}
+.footnote-list li:is(.note-current, .note-highlight, :focus-within),
+.margin-rail aside:is(.margin-related, .note-current, .note-highlight, :focus-within),
+.footnote-container .margin-layer,
+.footnote-tooltip .footnote-tooltip-body {
+  background: var(--note-surface);
+  color: var(--note-ink);
+  box-shadow: inset 3px 0 var(--note-rule);
+}
+.footnote-tooltip .footnote-tooltip-header {
+  color: var(--note-caption);
+  background: var(--note-surface);
+  box-shadow: inset 3px 0 var(--note-rule);
+}
+.footnote-tooltip .footnote-tooltip-header button { color: var(--note-rule); }
+.footnote-container :is(.footnote-ref-link, .margin-anchor, .note-return, .margin-close, .note-edit-control, .margin-rail aside, .margin-layer, .note-text a):focus-visible,
+.footnote-tooltip :is(button, a):focus-visible {
+  outline: 2px solid var(--note-rule);
+  outline-offset: 2px;
+}
+.footnote-container .margin-layer:focus-visible { outline-offset: -3px; }
+
+.note-highlight { animation: note-highlight 1s ease-out; }
 @keyframes note-highlight {
-  0%, 65% { background-color: rgba(245, 185, 36, .48); }
-  100% { background-color: transparent; }
+  0%, 65% { background-color: var(--note-surface); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .footnote-tooltip { animation: none; }
+  /* Keep animationend for clearing the one-second return marker. */
+  .note-highlight { animation-timing-function: step-end; }
+}
+@media (forced-colors: active) {
+  .footnote-container, .footnote-tooltip {
+    --note-rule: Highlight;
+    --note-surface: Canvas;
+  }
+  .footnote-list li:is(.note-current, .note-highlight, :focus-within),
+  .margin-rail aside:is(.margin-related, .note-current, .note-highlight, :focus-within),
+  .margin-layer, .footnote-tooltip {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 @container annotated (min-width: 60rem) {
   .margin-rail {

@@ -268,7 +268,7 @@ function noteEditPosition(content: string, key: string, element?: HTMLElement, x
   }
   return field.end + (value.match(/^\s*/)?.[0].length ?? 0);
 }
-type OpenNote = { note: MarginNote; anchor: HTMLButtonElement; slot: HTMLElement };
+type OpenNote = { note: MarginNote; anchor: HTMLButtonElement; slot: HTMLElement; sourceTop: number };
 
 // Parse only the delimiters of annotations. Full-width punctuation elsewhere
 // (including in URLs and prose) must survive unchanged.
@@ -596,11 +596,9 @@ function MarginLayer({ current, dismiss, close, switching, onEdit, formatted }: 
       switching.current = null;
     }
     const viewport = window.visualViewport;
-    const original = area.scrollTop;
     const source = anchor.parentElement!;
-    const relativeTop = anchor.getBoundingClientRect().top - (page ? 0 : area.getBoundingClientRect().top);
+    const relativeTop = current.sourceTop;
     const container = anchor.closest('.footnote-container')!;
-    let resized = false;
     let initial = true;
     let closing = false;
     let animation: Animation | undefined;
@@ -669,10 +667,7 @@ function MarginLayer({ current, dismiss, close, switching, onEdit, formatted }: 
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close.current();
     };
-    const resize = () => {
-      resized = true;
-      place();
-    };
+    const resize = place;
     place();
     slide(false);
     highlightSource(source);
@@ -702,7 +697,7 @@ function MarginLayer({ current, dismiss, close, switching, onEdit, formatted }: 
       element.style.display = 'none';
       if (!switching.current && anchor.isConnected && anchor.getClientRects().length) {
         const delta = anchor.getBoundingClientRect().top - (page ? 0 : area.getBoundingClientRect().top) - relativeTop;
-        area.scrollTo({ top: resized ? area.scrollTop + delta : original, behavior: 'instant' });
+        area.scrollTo({ top: area.scrollTop + delta, behavior: 'instant' });
         // Restore focus after React removes the portal and finishes its own focus handling.
         if (closing) queueMicrotask(() => {
           anchor.focus({ preventScroll: true });
@@ -802,7 +797,9 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   React.useLayoutEffect(() => {
     const tip = tooltipRef.current;
     if (!tip || !activeTooltip) return;
-    const source = activeTooltip.anchor.parentElement?.previousElementSibling;
+    const previous = activeTooltip.anchor.parentElement?.previousElementSibling;
+    const source = previous?.matches('.note-term') ? previous : null;
+    activeTooltip.anchor.classList.add('note-source-active');
     if (!activeTooltip.hover || matchMedia('(hover: hover) and (pointer: fine)').matches) {
       source?.classList.add('note-source-active');
     }
@@ -826,6 +823,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     viewport?.addEventListener('resize', place);
     return () => {
       source?.classList.remove('note-source-active');
+      activeTooltip.anchor.classList.remove('note-source-active');
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
       viewport?.removeEventListener('resize', place);
@@ -862,7 +860,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     footnoteOrigins.current.set(footnoteIndex, origin);
     const area = readingArea(origin);
     footnotePositions.current.set(footnoteIndex, { area, scrollTop: area.scrollTop });
-    setActiveFootnote(footnoteIndex);
+    setActiveFootnote(footnoteMode === 'tooltip' ? null : footnoteIndex);
     if (footnoteMode === 'tooltip') {
       highlightSource(e.currentTarget.parentElement!);
       setActiveTooltip({
@@ -996,7 +994,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
         const note = margins[marginIndex];
         if (note && key === note.id) {
           marginIndex++;
-          nodes.push(<span className="margin-source" key={nodes.length} data-margin-index={note.index}
+          nodes.push(<span className={open?.note === note ? 'margin-source note-open' : 'margin-source'} key={nodes.length} data-margin-index={note.index}
             onClick={event => {
               if (!(event.target as Element).closest('.note-term') || !window.getSelection()?.isCollapsed) return;
               event.currentTarget.querySelector('button')?.click();
@@ -1030,7 +1028,11 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
                   const slot = anchor.closest('p,h1,h2,h3')?.nextElementSibling as HTMLElement | null;
                   if (!slot?.classList.contains('margin-slot')) return;
                   if (open) switching.current = { anchor, top: anchor.getBoundingClientRect().top };
-                  setOpen({ note, anchor, slot });
+                  // Measure before opening: expanding a line with ruby can change its baseline.
+                  const area = readingArea(anchor);
+                  const sourceTop = anchor.getBoundingClientRect().top -
+                    (area === document.scrollingElement ? 0 : area.getBoundingClientRect().top);
+                  setOpen({ note, anchor, slot, sourceTop });
                 }
               }}>※{note.index}</button>
           </span>);
@@ -1380,7 +1382,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
       {activeTooltip && createPortal(
         <div
           ref={tooltipRef}
-          className="footnote-tooltip"
+          className={activeTooltip.anchor.closest('.ryuseigai-shell') ? 'footnote-tooltip note-dark' : 'footnote-tooltip'}
           role="region" aria-label={'脚注 ' + activeTooltip.index + ' ' + (footnotes.find(n => n.index === activeTooltip.index)?.label ?? '')}
           onPointerEnter={e => { if (e.pointerType === 'mouse') clearHover(); }}
           onPointerLeave={e => { if (e.pointerType === 'mouse') closeHover(); }}

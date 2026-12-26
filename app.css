@@ -1296,6 +1296,11 @@ select:focus-visible {
     --score-pos: #6aaa6a;
     --score-neg: #cc7777;
 
+    --note-surface: #343a3f;
+    --note-rule: #a6c8ff;
+    --note-number: #ffb3b8;
+    --note-caption: #ffb3b8;
+    --note-ink: #b0aca4;
     --footnote-ref: #d07070;
     --footnote-heading: #c08080;
     --footnote-text: #b0aca4;
