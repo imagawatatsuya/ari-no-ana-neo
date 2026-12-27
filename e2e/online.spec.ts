@@ -615,3 +615,27 @@ test('通信失敗時は作品を隠し、再取得後に未送信の感想を�
   await retry.click();
   await expect(area).toHaveValue('未送信の感想');
 });
+
+test('ブラウザで戻るときに保存を確認し、キャンセル後も再試行できる',async({page})=>{
+  await page.route('http://127.0.0.1:54329/**',route=>route.fulfill({json:[]}));
+  await page.goto('/');
+  const post = page.locator('#root').getByRole('link',{name:/新規投稿/}).first();
+  await post.click();
+  const area = page.locator('textarea[maxlength="100000"]');
+  await area.fill('保存した架空の原稿');
+  await expect(page.getByText(/この端末に保存済み/)).toBeVisible();
+  await page.goBack();
+  await expect(post).toBeVisible();
+  await post.click();
+  await expect(area).toHaveValue('保存した架空の原稿');
+  await page.getByLabel('この端末に保存しない').check();
+  await area.fill('保存しない架空の原稿');
+  const prompt = page.waitForEvent('dialog');
+  await page.evaluate(()=>history.back());
+  await (await prompt).dismiss();
+  await expect(area).toHaveValue('保存しない架空の原稿');
+  await expect(page).toHaveURL(/post$/);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.goBack();
+  await expect(post).toBeVisible();
+});

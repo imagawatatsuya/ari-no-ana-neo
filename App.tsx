@@ -110,23 +110,43 @@ const App: React.FC = () => {
   useEffect(() => {
     if (window.history.state?.ariIndex == null) window.history.replaceState({ ...window.history.state, ariIndex: 0 }, '');
     let index = window.history.state.ariIndex as number;
-    let restoring = false;
+    let restoring: number | null = null;
+    let generation = 0;
     let approved: number | null = null;
     const protect = (event: PopStateEvent) => {
-      if (!event.isTrusted) { index = window.history.state?.ariIndex ?? index; return; }
+      if (!event.isTrusted) {
+        generation++;
+        restoring = approved = null;
+        index = window.history.state?.ariIndex ?? index;
+        return;
+      }
       const destination = event.state?.ariIndex;
       if (typeof destination !== 'number') return;
-      if (restoring) { restoring = false; event.stopImmediatePropagation(); return; }
+      if (restoring !== null) {
+        event.stopImmediatePropagation();
+        if (destination !== index) { window.history.go(index - destination); return; }
+        // Wait for the browser to restore the original entry before replaying navigation.
+        const target = restoring;
+        restoring = null;
+        const ticket = ++generation;
+        void leaveDrafts(() => {
+          if (ticket !== generation || window.history.state?.ariIndex !== index) return;
+          approved = target;
+          window.history.go(target - index);
+        });
+        return;
+      }
       if (approved === destination) { approved = null; index = destination; return; }
       if (!draftLeaveGuard.current || destination === index) { index = destination; return; }
       const delta = destination - index;
       event.stopImmediatePropagation();
-      restoring = true;
+      generation++;
+      approved = null;
+      restoring = destination;
       window.history.go(-delta);
-      void leaveDrafts(() => { approved = destination; window.history.go(delta); });
     };
     window.addEventListener('popstate', protect, true);
-    return () => window.removeEventListener('popstate', protect, true);
+    return () => { generation++; window.removeEventListener('popstate', protect, true); };
   }, []);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
   useEffect(() => { setShowAdminDrafts(false); }, [authUserId, view]);
