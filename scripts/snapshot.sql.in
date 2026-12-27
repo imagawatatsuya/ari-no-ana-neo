@@ -16,6 +16,7 @@ select encode(extensions.pgp_pub_encrypt(jsonb_build_object(
  'operations',coalesce((select jsonb_agg(to_jsonb(t)) from draft_internal.operations t),'[]'::jsonb),
  'key_checks',coalesce((select jsonb_agg(to_jsonb(t)) from draft_internal.key_checks t),'[]'::jsonb),
  'correction_backups',coalesce((select jsonb_agg(to_jsonb(t)) from draft_internal.correction_backups t),'[]'::jsonb),
+ 'article_events',coalesce((select jsonb_agg(to_jsonb(t)) from draft_internal.article_events t),'[]'::jsonb),
  'auth_ids',coalesce((select jsonb_agg(u.id) from auth.users u join public.admin_users a on a.user_id=u.id),'[]'::jsonb),
  'history',coalesce((select jsonb_agg(version) from private.app_migrations),'[]'::jsonb),
  'security_health',public.security_health()

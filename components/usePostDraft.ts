@@ -3,7 +3,7 @@ import { loadLocalDrafts, postWriter, preference, privateMode, rememberPrivate, 
 import { StaleVersion, StorageTimeout } from '../lib/draftJournal';
 
 type Status = 'loading' | 'empty' | 'saving' | 'saved' | 'failed' | 'conflict' | 'private';
-export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => void,
+export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft, sending?:string) => void,
   guard: MutableRefObject<(() => Promise<boolean>) | null> | undefined, submitting: boolean) {
   const [writer] = useState(postWriter);
   const [damaged,setDamaged] = useState<(PostDraft|null)[]>([]);
@@ -49,7 +49,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     setStatus(row ? 'saved' : 'empty');
     if (row) {
       last.current = saved.current = JSON.stringify(row.fields);
-      restore(row.fields);
+      restore(row.fields,row.sending);
     }
   };
   useEffect(() => {
@@ -218,6 +218,14 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     }
     setSwitching(false);
   }
+  async function rejected() {
+    if (!submitted.current) return;
+    await writer.rejectSending(submitted.current);
+    const row = writer.current()!;
+    setRows(items=>[row,...items.filter(r=>r.id!==row.id)]);
+    submitted.current=undefined;
+    channel.current?.postMessage(null);
+  }
   async function submissionId() {
     await writer.flush();
     const row = writer.current();
@@ -232,8 +240,12 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
       setStatus('conflict'); unsaved.current = true;
       throw new StaleVersion();
     }
-    submitted.current = row;
-    return saved.current === serialized ? row.version : undefined;
+    if (disabled) return saved.current === serialized ? row.sending ?? row.version : undefined;
+    await writer.markSending();
+    const marked = writer.current()!;
+    submitted.current = marked;
+    setRows(items=>[marked,...items.filter(r=>r.id!==marked.id)]);
+    return marked.sending;
   }
   async function rescue(copy: PostDraft, reenabling = false) {
     const ticket = version.current;
@@ -252,7 +264,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     finally { setSwitching(false); }
   }
   const other = rows.find(r=>r.id===writer.current()?.id);
-  return { other,delayed,temporary,unknown,blocked: unknown || state.conflict || switching || submitting, damaged,rescue,submissionId, status, switching, notice, rows, disabled, save, clear, leave, toggle, current: writer.current(),
+  return { other,delayed,temporary,unknown,blocked: unknown || state.conflict || switching || submitting, damaged,rescue,rejected,submissionId, status, switching, notice, rows, disabled, save, clear, leave, toggle, current: writer.current(),
     choose: async (row: LocalDraft) => {
       const ticket = version.current;
       if (switching || !await leave() || ticket !== version.current) return;

@@ -33,6 +33,8 @@ export interface Comment {
 }
 
 export interface Novel extends NovelSummary {
+  revision?: number;
+  trashedAt?: string | null;
   description?: string; // 自由記述メッセージバー（作品ページ上部のグレー帯）
   authorMessage?: string; // 作者からのメッセージ本文
   body: string; // Raw text

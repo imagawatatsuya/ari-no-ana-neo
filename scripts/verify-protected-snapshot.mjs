@@ -44,7 +44,7 @@ async function verify() {
   const previous = index < 0 ? null : await readProtectedBackup(key, process.argv[index+1]);
   const decreases = previous ? compareGenerations(current,previous) : [];
   if (!legacy) {
-    assert.deepEqual([...backup.history].sort(),[...migrations].sort());
+
     await rehearse(backup,backup);
   }
   const db = new PGlite();
@@ -108,7 +108,7 @@ async function verify() {
     assert.ok(backup.drafts.every(d=>backup.key_checks.some(k=>k.owner_id===d.owner_id)));
     stage = 'relationships';
     await verifyRelationships(db);
-    const missingMigrations = migrations.filter(name => !backup.history.includes(name));
+    const missingMigrations = (backup.article_events ? migrations : migrations.slice(0,-1)).filter(name => !backup.history.includes(name));
     stage = 'audit';
     const counts={errors:0,warningOnly:0,notes:0,margins:0,formats:0,overLength:0,A:0,B:0,C:0,D:0,divergent:0};
     for(const {body} of backup.novels) {

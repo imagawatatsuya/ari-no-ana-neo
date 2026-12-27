@@ -168,8 +168,8 @@ test('only the original administrator can resume an interrupted correction', asy
       await route.fulfill({ json: { user_id: id } });
     } else if (url.pathname.endsWith('/logout')) {
       await route.fulfill({ status: 204 });
-    } else if (url.pathname.endsWith('/novels')) {
-      await route.fulfill({ headers: { 'Content-Range': '0-0/1', 'Access-Control-Expose-Headers': 'Content-Range' }, json: [{ id: 'n1', title: '対象作品', author: '作者', body: '本文', date: '2026-01-01T00:00:00Z', view_count: 0, is_hidden: false, is_ryuseigai: false }] });
+    } else if (url.pathname.endsWith('/rpc/admin_article_page')) {
+      await route.fulfill({ json: { total:1, items:[{ revision:1, comment_count:0, id: 'n1', title: '対象作品', author: '作者', body: '本文', date: '2026-01-01T00:00:00Z', view_count: 0, is_hidden: false, is_ryuseigai: false }] } });
     } else await route.fulfill({ json: [] });
   });
 
@@ -244,8 +244,8 @@ test('failed admin save and state change retain the current data', async ({ page
     } else if (url.pathname.endsWith('/rpc/admin_novel_mutate') && method !== 'GET') {
       writes++;
       await route.fulfill({ status: 500, json: { message: 'test failure', code: 'TEST' } });
-    } else if (url.pathname.endsWith('/novels')) {
-      await route.fulfill({ headers: { 'Content-Range': '0-0/1', 'Access-Control-Expose-Headers': 'Content-Range' }, json: [{ id: 'n1', title: '対象作品', author: '作者', body: '本文', date: '2026-01-01T00:00:00Z', view_count: 0, is_hidden: false, is_ryuseigai: false }] });
+    } else if (url.pathname.endsWith('/rpc/admin_article_page')) {
+      await route.fulfill({ json: { total:1, items:[{ revision:1, comment_count:0, id: 'n1', title: '対象作品', author: '作者', body: '本文', date: '2026-01-01T00:00:00Z', view_count: 0, is_hidden: false, is_ryuseigai: false }] } });
     } else await route.fulfill({ json: [] });
   });
   await page.goto('/admin');
@@ -298,9 +298,9 @@ for (const width of [390,1366]) test('delayed correction and failed refresh ' + 
     } else if (url.pathname.endsWith('/rpc/admin_novel_mutate') && method !== 'GET') {
       writes++;
       await route.fulfill({ status: 500, json: { message: 'test failure', code: 'TEST' } });
-    } else if (url.pathname.endsWith('/novels')) {
+    } else if (url.pathname.endsWith('/rpc/admin_article_page')) {
       if (writes && fail) { fail = false; await route.fulfill({ status:403, json:{} }); return; }
-      await route.fulfill({ headers: { 'Content-Range': '0-0/1', 'Access-Control-Expose-Headers': 'Content-Range' }, json: [{ id: 'n1', title: writes ? '保持する変更' : '対象作品', author: '作者', body: '本文', date: '2026-01-01T00:00:00Z', view_count: 0, is_hidden: false, is_ryuseigai: false }] });
+      await route.fulfill({ json: { total:1, items:[{ revision:1, comment_count:0, id: 'n1', title: writes ? '保持する変更' : '対象作品', author: '作者', body: '本文', date: '2026-01-01T00:00:00Z', view_count: 0, is_hidden: false, is_ryuseigai: false }] } });
     } else await route.fulfill({ json: [] });
   });
   await page.goto('/admin');
@@ -491,6 +491,10 @@ test('投稿応答が失われても再読み込み後に同じIDで照合する
       await expect(page.getByText(/投稿完了を確認できません/)).toBeVisible();
       await expect(page.getByText(/internal-secret-test/)).toHaveCount(0);
       await page.reload();
+      await expect(page.getByText(/前の投稿結果が未確認/)).toBeVisible();
+      await page.getByRole('button',{name:'再送せず公開を確認'}).click();
+      await expect(page.getByText(/投稿完了を確認できません/)).toBeVisible();
+      expect(ids).toHaveLength(1);
     }
   }
   await expect(page).toHaveURL(/\/$/);
@@ -592,6 +596,7 @@ test('明確な拒否では再照合せず原稿を保持する',async({page})=>
   expect(probes).toBe(0);
   await page.reload();
   await expect(body).toHaveValue('拒否時にも残す原稿');
+  await expect(page.getByText(/前の投稿結果が未確認/)).toHaveCount(0);
 });
 
 test('通信失敗時は作品を隠し、再取得後に未送信の感想を戻す',async({page})=>{
@@ -638,4 +643,46 @@ test('ブラウザで戻るときに保存を確認し、キャンセル後も�
   page.once('dialog',dialog=>dialog.accept());
   await page.goBack();
   await expect(post).toBeVisible();
+});
+
+for (const width of [390,1366]) test('ゴミ箱から非表示に復元 '+width,async({page})=>{
+  await page.setViewportSize({width,height:850});
+  const operations:string[]=[];
+  await page.context().route('http://127.0.0.1:54329/**', async route => {
+    const url = new URL(route.request().url());
+    const method = route.request().method();
+    const id = '00000000-0000-0000-0000-000000000001';
+    if (url.pathname.endsWith('/token')) {
+      const exp = Math.floor(Date.now() / 1000) + 3600;
+      const token = [btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' })), btoa(JSON.stringify({ sub: id, exp, role: 'authenticated' })), 'test-signature'].join('.');
+      await route.fulfill({ json: { access_token: token, refresh_token: 'test-refresh', expires_in: 3600, token_type: 'bearer', user: { id, email: 'admin@example.test', aud: 'authenticated', role: 'authenticated' } } });
+    } else if (url.pathname.endsWith('/admin_users')) {
+      await route.fulfill({ json: { user_id: id } });
+    } else if (url.pathname.endsWith('/rpc/admin_article_page')) {
+      const detail=route.request().postDataJSON().requested;
+      return route.fulfill({json:{total:1,items:[{revision:operations.length+1,comment_count:3,id:'n1',title:'対象作品',author:'作者',
+        body:detail?'保全した原稿':null,date:'2026-01-01T00:00:00Z',view_count:0,is_hidden:!!operations.length,
+        trashed_at:operations.length===1?'2026-02-01T00:00:00Z':null,is_ryuseigai:false}]}});
+    } else if (url.pathname.endsWith('/rpc/admin_novel_mutate') && method==='POST') {
+      const {expected,operation}=route.request().postDataJSON();
+      expect(expected).toEqual([{id:'n1',revision:operations.length+1,comments:3,archive:false,hidden:!!operations.length}]);
+      operations.push(operation);
+      return route.fulfill({json:true});
+    } else return route.fulfill({json:[]});
+  });
+  page.on('dialog',d=>d.accept());
+  await page.goto('/admin');
+  await page.locator('input[type=email]').fill('admin@example.test');
+  await page.locator('input[type=password]').fill('test-password');
+  const button=(name:string|RegExp)=>page.getByRole('button',{name,exact:true});
+  await button('ログイン').click();
+  await button('対象作品 の操作').click();
+  await button('ゴミ箱へ移動').click();
+  await button(/^ゴミ箱 .*1/).click();
+  await button('内容を確認').click();
+  await expect(page.getByText('保全した原稿')).toBeVisible();
+  await button('復元').click();
+  await button(/^非表示 .*1/).click();
+  await expect(page.locator('.admin-table tbody')).toContainText('対象作品');
+  expect(operations).toEqual(['trash','restore']);
 });

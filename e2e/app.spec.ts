@@ -241,6 +241,12 @@ test.describe('アリの穴NEO - 作品閲覧', () => {
     if (!fragmentIndex) throw new Error('断片番号を取得できませんでした');
 
     await fragmentBookmarks.nth(1).click();
+    await expect.poll(()=>page.evaluate(()=>{
+      const key=Object.keys(localStorage).find(k=>k.includes('reader_bookmarks'));
+      if (!key) return false;
+      const entries=Object.values(JSON.parse(localStorage.getItem(key)!)) as {version:number,digest:string,excerpt?:string}[];
+      return entries.some(b=>b.version===3 && /^[a-f0-9]{64}$/.test(b.digest) && !('excerpt' in b));
+    })).toBe(true);
     const resumeName = new RegExp(`断片 ${fragmentIndex} のしおりから再開`);
     await expect(page.getByRole('button', { name: resumeName })).toBeVisible();
 

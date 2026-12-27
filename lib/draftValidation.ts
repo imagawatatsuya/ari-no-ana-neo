@@ -17,12 +17,12 @@ export function classifyDrafts(rows: unknown[]) {
     const fields = Object.fromEntries(keys.map(k => [k,typeof f[k] === 'string' ? f[k] : ''])) as PostDraft;
     fields.authorIndentMode = known ? mode : 'none';
     if (known && keys.every(k => typeof f[k] === 'string') && Object.keys(f).length === 6 &&
-        Object.keys(row).length === 4 && typeof row.id === 'string' &&
+        (Object.prototype.hasOwnProperty.call(row,"sending") ? typeof row.sending === "string" && uuid.test(row.sending) && Object.keys(row).length === 5 : Object.keys(row).length === 4) && typeof row.id === 'string' &&
         (uuid.test(row.id) || /^legacy-[a-f0-9]{64}$/.test(row.id)) &&
         typeof row.version === 'string' && uuid.test(row.version) &&
         typeof row.updated === 'number' && Number.isSafeInteger(row.updated) &&
         row.updated > 0 && row.updated <= 8640000000000000) {
-      items.push({id:row.id,version:row.version,updated:row.updated,fields});
+      items.push({id:row.id,version:row.version,updated:row.updated,...(typeof row.sending==="string" ? {sending:row.sending}:{}),fields});
     } else damaged.push(keys.some(k => fields[k]) ? fields : null);
   }
   return {items:items.sort((a,b)=>b.updated-a.updated),damaged};

@@ -211,4 +211,37 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
   assert.equal((await db.query("select count(*)::int n from draft_internal.correction_backups where novel_id='historic'")).rows[0].n,1);
   assert.equal((await db.query("select body from public.novels where id='historic'")).rows[0].body,revised.body);
 
+
+  const before = (await db.query('select * from public.novels order by id')).rows;
+  await db.exec(await file('./supabase/migrations/20261230000000_editorial_guardrails.sql'));
+  assert.deepEqual((await db.query('select * from public.novels order by id')).rows.map(({revision,trashed_at,...r})=>r),before);
+  await db.exec("insert into public.comments(id,novel_id,name,text,date) values('keep','historic','N','保全',now()); set role authenticated");
+  const page = async () => (await db.query('select public.admin_article_page(0) as p')).rows[0].p.items;
+  assert.ok((await page()).every(x=>x.body===null));
+  const expected = {id:'historic',revision:1,comments:1,hidden:false,archive:false};
+  const state = (action,row=expected) => db.query("select public.admin_novel_mutate('historic',$1,$2::jsonb,$3::jsonb)",
+    [action,JSON.stringify(Array.isArray(row)?row:[row]),JSON.stringify({op:crypto.randomUUID(),value:true})]);
+  await assert.rejects(state('delete'));
+  await assert.rejects(state('trash',{...expected,comments:0}),/publication_conflict/);
+  await assert.rejects(state('bulk_hide',[expected,{...expected,id:'missing'}]),/publication_conflict/);
+  await assert.rejects(db.exec("delete from public.novels where id='historic'"),/permission denied/);
+  await assert.rejects(change(revised,revised),/publication_conflict/);
+  await assert.rejects(state('bulk_hide',[expected,expected]),/publication_conflict/);
+  await state('trash');
+  await assert.rejects(state('hide'),/publication_conflict/);
+  assert.ok((await page()).find(x=>x.id==='historic').trashed_at);
+  await db.exec('set role anon');
+  await assert.rejects(page(),/permission denied/);
+  assert.equal((await db.query("select * from public.comments where novel_id='historic'")).rows.length,0);
+  assert.equal((await db.query("select * from public.novels where id='historic'")).rows.length,0);
+  await db.exec('set role authenticated');
+  await state('restore',{...expected,revision:2,hidden:true});
+  const restored=(await page()).find(x=>x.id==='historic');
+  const latest={...revised,revision:3,isHidden:true};
+  assert.equal((await change(latest,{...latest,title:'新版'})).rows[0].response.done,true);
+  await assert.rejects(change(latest,latest),/publication_conflict/);
+  assert.ok(restored.is_hidden && !restored.trashed_at && restored.revision===3 && restored.comment_count===1);
+  await db.exec('reset role');
+  assert.equal((await db.query("select body from public.novels where id='historic'")).rows[0].body,revised.body);
+  assert.equal((await db.query('select count(*)::int n from draft_internal.article_events')).rows[0].n,2);
 });
