@@ -1,15 +1,16 @@
+import { latestArticle } from '../services/adminArticles';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
 import { sealDraft, unsealDraft } from '../lib/adminDraftCrypto';
 import type { Novel } from '../types';
 import { compatibleEdit } from '../lib/compatibleEdit';
 
-type Snapshot = { title: string; body: string; author: string; description: string;
+type Snapshot = { revision?: number; title: string; body: string; author: string; description: string;
   authorMessage: string; authorIndentMode: string; isHidden: boolean; isRyuseigai: boolean };
 type Recovery = { id: string; op: string };
 function contextFor(id: string, op: string) { return JSON.stringify(['ari-correction-v1', id, op]); }
 export function correctionSnapshot(n: Novel): Snapshot {
-  return { title: n.title, body: n.body, author: n.author, description: n.description || '',
+  return { revision:n.revision, title: n.title, body: n.body, author: n.author, description: n.description || '',
     authorMessage: n.authorMessage || '', authorIndentMode: n.authorIndentMode || 'raw',
     isHidden: !!n.isHidden, isRyuseigai: !!n.isRyuseigai };
 }
@@ -30,6 +31,8 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
   const [loginPassword, setLoginPassword] = useState('');
   const [reauth, setReauth] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [conflict,setConflict] = useState(false);
+  const [latest,setLatest] = useState<Snapshot>();
   const expected = correctionSnapshot(novel);
   const changed = (Object.keys(patch) as (keyof typeof patch)[]).filter(k => patch[k] !== expected[k]);
   const submit = async () => {
@@ -82,7 +85,7 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
           pending.current = null; pendingPatch.current = null;
           setMessage('保存条件を満たしていません。文字数や注釈の対応を確認してください。入力は保持しています。'); return;
         }
-        if (result.error?.code === '40001') { pending.current = null; pendingPatch.current = null; setMessage('他の更新と競合しました。原稿を保持しています。'); return; }
+        if (result.error?.code === '40001') { pending.current = null; pendingPatch.current = null; setConflict(true); setMessage('他の更新と競合しました。原稿を保持しています。'); return; }
         if (result.error?.message === 'reauth_required') {
           pending.current = null; pendingPatch.current = null; setReauth(true); setMessage('管理者の本人確認が必要です。'); return;
         }
@@ -97,6 +100,19 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
     } finally { unlock(); }
   };
   return <section aria-label="安全な校正反映">
+    {conflict && <>
+      <button type="button" disabled={busy} onClick={async()=>{
+        if (!lock()) return;
+        setLatest(undefined);
+        try { setLatest(correctionSnapshot(await latestArticle(owner,novel.id))); }
+        catch { setMessage('最新版を取得できません。入力は保持しています。'); }
+        finally { unlock(); }
+      }}>最新版と比較</button>
+      {latest && <div className="draft-diff">{[latest,patch].map((entry,i)=><div key={i}>
+        <strong>{i?'編集中の入力':'取得時の最新版（第'+latest.revision+'版）'}</strong>
+        <pre>{[entry.title,entry.author,entry.description,entry.authorMessage,entry.body].join('\n')}</pre>
+      </div>)}</div>}
+    </>}
     {saved ? <button type="button" disabled={busy} onClick={() => void submit()}>一覧を再取得</button> : !confirm ? <button type="button" onClick={() => setConfirm(true)}>変更差分を確認</button> : <>
       <p>変更項目　{changed.join('、') || 'なし'}</p>
       {changed.includes('body') && <details><summary>本文の変更を確認</summary>
@@ -138,7 +154,7 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
 
 // Recovery only opens a local editing proposal. It never writes to a publication.
 export function CorrectionRecovery({ onOpen, blocked }: { blocked: boolean;
-  onOpen: (id: string, snapshot: Snapshot) => string | null }) {
+  onOpen: (id: string, snapshot: Snapshot) => Promise<string | null> }) {
   const [id, setId] = useState('');
   const [op, setOp] = useState('');
   const live = useRef(false);
@@ -172,7 +188,7 @@ export function CorrectionRecovery({ onOpen, blocked }: { blocked: boolean;
       const snapshot = await unsealDraft<Snapshot>(data.ciphertext, password, contextFor(id, op));
       if (!snapshot.title || typeof snapshot.body !== 'string' || typeof snapshot.author !== 'string') throw new Error();
       if (!live.current) return;
-      const failure = current.current(id, snapshot);
+      const failure = await current.current(id, snapshot);
       if (failure) { setMessage(failure); return; } setPassword(''); setMessage('復元候補を編集画面に開きました。');
     } catch { setMessage('復元できません。操作番号、パスフレーズ、管理者の再ログインを確認してください。'); }
     finally { setBusy(false); }

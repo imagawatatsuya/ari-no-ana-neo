@@ -17,7 +17,7 @@ import { publicationErrors } from '../lib/manuscriptValidation';
 
 interface PostFormProps {
   onComplete: () => void;
-  onPost: (novel: Novel) => Promise<SubmitResult>;
+  onPost: (novel: Novel, checkOnly?:boolean) => Promise<SubmitResult>;
   leaveGuard?: React.MutableRefObject<(() => Promise<boolean>) | null>;
   initialAuthorIndentMode?: AuthorIndentMode;
   footnoteMode?: FootnoteMode;
@@ -65,7 +65,9 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
   };
 
   const fields = { title, description, authorMessage, name, body, authorIndentMode };
-  const local = usePostDraft(fields, draft => {
+  const local = usePostDraft(fields, (draft,sending) => {
+    pending.current = sending ? {content:JSON.stringify(draft),id:sending} : undefined;
+    setUncertain(!!sending);
     setTitle(draft.title); setDescription(draft.description); setAuthorMessage(draft.authorMessage);
     setName(draft.name); setBaseline(draft.body); setBody(draft.body); setMode('input');
     setAuthorIndentMode(draft.authorIndentMode);
@@ -102,7 +104,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
   const inFlight = useRef(false);
   const pending = useRef<{content:string; id:string}>();
   const [uncertain,setUncertain] = useState(false);
-  const handleSubmit = async () => {
+  const handleSubmit = async (checkOnly = false) => {
     if (local.blocked || inFlight.current) return;
     if (publicationErrors(body).length) {
       setFormMessage({ type: 'error', text: '原稿の点検にエラーがあります。編集画面で確認してください。' });
@@ -113,7 +115,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
     let remainSec: number;
     try { remainSec = getCooldownRemainSec(LAST_POST_KEY); }
     catch { setFormMessage({ type: 'error', text: '投稿間隔を確認できません。原稿を手元に保存してください。' }); return; }
-    if (remainSec > 0) {
+    if (!checkOnly && remainSec > 0) {
       setFormMessage({ type: 'error', text: cooldownErrorText(remainSec) });
       return;
     }
@@ -123,14 +125,14 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
     setIsSubmitting(true);
     try {
       let id: string | undefined;
-      try { id = await local.submissionId(); }
-      catch {
-        setFormMessage({type:'error',text:'端末の下書きの保存状態を確認してください。競合時は別の原稿として保存してください。'});
-        setIsSubmitting(false); return;
-      }
       const content = JSON.stringify(fields);
       if (pending.current && pending.current.content !== content) {
         setFormMessage({type:'error',text:'前の投稿結果を確認してください。変更した内容は自動で再送しません。'});
+        setIsSubmitting(false); return;
+      }
+      try { id = await local.submissionId(); }
+      catch {
+        setFormMessage({type:'error',text:'端末の下書きの保存状態を確認してください。競合時は別の原稿として保存してください。'});
         setIsSubmitting(false); return;
       }
       id = pending.current?.id ?? id ?? crypto.randomUUID();
@@ -148,10 +150,13 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
         commentCount: 0,
         voteCount: 0,
         voteSum: 0,
-      });
+      },checkOnly);
 
       if (!result.ok) {
-        if (result.rejected && !uncertain) pending.current = undefined;
+        if (result.rejected && !uncertain && !local.current?.sending) {
+          await local.rejected();
+          pending.current = undefined;
+        }
         setUncertain(!!pending.current);
         setFormMessage({ type: 'error', text: result.message });
         setIsSubmitting(false);
@@ -175,6 +180,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
   };
 
   const clearForm = () => {
+    pending.current=undefined; setUncertain(false);
 
     setTitle('');
     setDescription('');
@@ -243,6 +249,8 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
         }[local.status]}</span>
         {local.temporary && <p>一時編集中です。入力は画面を閉じると失われます。</p>}
         {uncertain && <p role="alert">前の投稿結果が未確認です。同じ内容だけ再試行できます。
+          <button type="button" className="classic-button" disabled={local.blocked || pending.current?.content!==JSON.stringify(fields)}
+            onClick={()=>void handleSubmit(true)}>再送せず公開を確認</button>
           <button type="button" className="classic-button" disabled={isSubmitting} onClick={()=>{
             if (window.confirm('公開済み作品を確認しましたか？変更した内容は別の投稿になります。')) {
               pending.current=undefined; setUncertain(false); setFormMessage(null);
@@ -274,7 +282,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
           {!local.disabled && local.rows.length > 0 && <details>
             <summary>端末の下書き（{local.rows.length}件）</summary>
             {local.rows.map(row => <button type="button" className="classic-button" key={row.id} onClick={() => void local.choose(row)}>
-              {row.fields.title || '無題'}　{new Date(row.updated).toLocaleString()}
+              {row.sending && '【投稿未確認】'}{row.fields.title || '無題'}　{new Date(row.updated).toLocaleString()}
             </button>)}
           </details>}
         </fieldset>

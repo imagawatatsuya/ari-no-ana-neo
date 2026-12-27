@@ -22,6 +22,9 @@ test('isolated restore preserves hidden articles, comments and private rows acro
   };
   await rehearse(app,encrypted);
   assert.deepEqual(await unsealDraft(ciphertext,password,id),{body:'架空原稿'});
+  Object.assign(app.novels[0],{revision:3,trashed_at:date});
+  encrypted.article_events=[{owner_id,operation_id:crypto.randomUUID(),novel_id:'old',previous_revision:2,previous_hidden:true,previous_archive:false,action:'trash',created_at:date}];
+  await rehearse(app,encrypted);
   encrypted.operations[0].owner_id=crypto.randomUUID();
   await assert.rejects(rehearse(app,encrypted));
 });

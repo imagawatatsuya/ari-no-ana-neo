@@ -35,7 +35,7 @@ export function readPostDraft(source?: string): PostDraft | null {
   }
 }
 
-export type LocalDraft = RecordVersion & { fields: PostDraft };
+export type LocalDraft = RecordVersion & { fields: PostDraft; sending?: string };
 const records = journal<LocalDraft>('ari-post-drafts-v2');
 export const preference = scopedStorageKey('ari-no-post-storage');
 export function privateMode() {
@@ -101,6 +101,24 @@ export function postWriter() {
     flush: () => queue,
     uncertain: () => !!uncertain,
     select(row?: LocalDraft) { current = row; uncertain = undefined; },
+    rejectSending(row:LocalDraft) {
+      return schedule(async()=>{
+        if (privateMode() || current!==row || !row.sending) throw new StaleVersion();
+        const next = {id:row.id,fields:row.fields,version:crypto.randomUUID(),updated:Date.now()};
+        await records.change(row.id,row.version,next);
+        current = next;
+      });
+    },
+    markSending() {
+      return schedule(async () => {
+        if (!current || privateMode() || uncertain) throw new StaleVersion();
+        if (current.sending) return;
+        const next = {...current, version: crypto.randomUUID(), sending: current.version, updated: Date.now()};
+        try { await records.change(next.id,current.version,next); }
+        catch (e) { if (e instanceof StorageTimeout) uncertain = next; throw e; }
+        current = next;
+      });
+    },
     save(fields: PostDraft) {
       const token = ++serial;
       return schedule(async () => {
@@ -110,9 +128,19 @@ export function postWriter() {
         if (token !== serial) return;
         if (privateMode()) throw new Error('storage disabled');
         if (current && JSON.stringify(current.fields) === JSON.stringify(fields)) return;
-        const row = { id: current?.id ?? crypto.randomUUID(), version: crypto.randomUUID(), updated: Date.now(), fields };
-        try { await records.change(row.id, current?.version ?? null, row); }
+        const base = current?.sending ? undefined : current;
+        const row = { id: base?.id ?? crypto.randomUUID(), version: crypto.randomUUID(), updated: Date.now(), fields };
+        try { await records.change(row.id, base?.version ?? null, row); }
         catch (error) {
+          if (error instanceof StaleVersion && current) {
+            const latest = classifyDrafts(await records.list()).items.find(r=>r.id===current?.id);
+            if (latest?.sending === current.version) {
+              const fork = {...row,id:crypto.randomUUID()};
+              await records.change(fork.id,null,fork);
+              current = fork;
+              return;
+            }
+          }
           if (error instanceof StorageTimeout) uncertain = row;
           throw error;
         }

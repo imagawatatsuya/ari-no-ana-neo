@@ -9,7 +9,7 @@ export const migrations = [
   '20261022_public_access_hardening','20261022_security_attestation','20261121055457_ryuseigai_read_only',
   '20261222000000_admin_drafts','20261223000000_safe_admin_mutations','20261225000000_safe_corrections',
   '20261226000000_publication_lint','20261227000000_require_correction_backup',
-  '20261228000000_canonical_notes','20261229000000_compatible_edits',
+  '20261228000000_canonical_notes','20261229000000_compatible_edits','20261230000000_editorial_guardrails',
 ];
 const appTables = ['admin_users','novels','comments'];
 const privateTables = ['key_checks','drafts','revisions','operations','correction_backups'];
@@ -17,7 +17,8 @@ const file = path => readFile(new URL('../'+path,import.meta.url),'utf8');
 
 export async function rehearse(app, encrypted) {
   if (app.auth_ids !== undefined) assert.deepEqual([...app.auth_ids].sort(),app.admin_users.map(r=>r.user_id).sort());
-  if (app.history !== undefined) assert.ok(migrations.every(name=>app.history.includes(name)));
+  const modern = Object.hasOwn(encrypted,'article_events');
+  if (app.history !== undefined) assert.deepEqual([...app.history].sort(),(modern ? migrations : migrations.slice(0,-1)).slice().sort());
   const db = new PGlite();
   const truth = async query => assert.equal((await db.query(query)).rows[0].ok,true);
   async function restore(table, rows, insert) {
@@ -41,15 +42,22 @@ export async function rehearse(app, encrypted) {
       grant execute on all functions in schema auth to anon,authenticated;`);
     await db.exec(await file('tests/fixtures/legacy-production-schema.sql'));
     for (const row of app.admin_users) await db.query('insert into auth.users values($1)',[row.user_id]);
-    for (const table of appTables) await restore('public.'+table,app[table],true);
+    for (const table of appTables) await restore('public.'+table,modern && table==='novels'
+      ? app.novels.map(({revision,trashed_at,...original})=>original) : app[table],true);
     for (const migration of migrations) await db.exec(await file('supabase/migrations/'+migration+'.sql'));
-    for (const table of appTables) await restore('public.'+table,app[table],false);
-    for (const table of privateTables) {
-      await restore('draft_internal.'+table,encrypted[table],true);
+    if (modern) {
+      await db.exec('alter table public.novels disable trigger user');
+      await db.query('update public.novels n set revision=x.revision,trashed_at=x.trashed_at from jsonb_populate_recordset(null::public.novels,$1::jsonb) x where x.id=n.id',[JSON.stringify(app.novels)]);
+      await db.exec('alter table public.novels enable trigger user');
+    }
+    for (const table of appTables) await restore('public.'+table,!modern && table==='novels'
+      ? app.novels.map(row=>({...row,revision:1,trashed_at:null})) : app[table],false);
+    for (const table of [...privateTables,'article_events']) {
+      await restore('draft_internal.'+table,!modern && table==='article_events' ? [] : encrypted[table],true);
       await truth("select not has_table_privilege('anon','draft_internal."+table+"','select') and not has_table_privilege('authenticated','draft_internal."+table+"','select') as ok");
     }
     await verifyRelationships(db);
-    await truth('select public.security_health() and public.editorial_schema_ready_v14() as ok');
+    await truth('select public.security_health() and public.editorial_schema_ready_v15() as ok');
     await db.exec('set role anon');
     await truth('select not exists(select 1 from public.novels where is_hidden) as ok');
     await truth('select not exists(select 1 from public.comments c where not exists(select 1 from public.novels n where n.id=c.novel_id)) as ok');

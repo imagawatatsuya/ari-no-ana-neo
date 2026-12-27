@@ -1,3 +1,4 @@
+import { adminDetail } from '../services/adminArticles';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { journal, type RecordVersion } from '../lib/draftJournal';
 import { recoveryWriter } from '../lib/adminRecovery';
@@ -108,7 +109,7 @@ export function CorrectionCopies({owner, novels, resume}: {
 }) {
   const [rows,setRows] = useState<Row[]>([]);
   const [password,setPassword] = useState('');
-  const [opened,setOpened] = useState<{row: Row; copy: Copy; done: boolean; password:string}>();
+  const [opened,setOpened] = useState<{article?:Novel; row: Row; copy: Copy; done: boolean; password:string}>();
   const [message,setMessage] = useState('');
   const [busy,setBusy] = useState(false);
   useEffect(() => {
@@ -152,11 +153,13 @@ export function CorrectionCopies({owner, novels, resume}: {
       }
       const active = await supabase.auth.getSession();
       if (!mounted.current || active.data.session?.user.id !== owner) return;
-      setOpened({row,copy,done,password});
+      const summary = novels.find(n=>n.id===copy.id);
+      const article = summary ? await adminDetail(owner,summary) : undefined;
+      if (mounted.current) setOpened({row,copy,done,password,article});
     } catch { setMessage('解除できません。管理者とパスフレーズを確認してください。'); }
     finally { setBusy(false); setPassword(''); }
   }
-  const current = novels.find(n => n.id === opened?.copy.id);
+  const current = opened?.article;
   const same = current && JSON.stringify(correctionSnapshot(current)) === JSON.stringify(opened?.copy.base);
   if (!rows.length) return message ? <p>{message}</p> : null;
   return <section className="correction-journal" aria-label="退避した校正">

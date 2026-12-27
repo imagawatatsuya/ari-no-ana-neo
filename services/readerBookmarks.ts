@@ -8,6 +8,7 @@ export interface ReaderBookmark {
   savedAt: string;
   version?: number;
   excerpt?: string;
+  digest?: string;
 }
 
 export type ReaderBookmarks = Record<string, ReaderBookmark>;
@@ -35,6 +36,12 @@ const normalizeBookmarkRecord = (
   const fragmentIndex = normalizeFragmentIndex(record.fragmentIndex);
   if (recordNovelId !== novelId || fragmentIndex === null) return null;
 
+  if (record.version === 3) {
+    if (typeof record.digest !== 'string' || !/^[a-f0-9]{64}$/.test(record.digest)) return null;
+    return {novelId,fragmentIndex,version:3,digest:record.digest,savedAt:record.savedAt ?? ''};
+  }
+  if (record.version !== undefined && record.version !== 1 && record.version !== 2) return null;
+  if (record.version === 2 && !record.excerpt) return null;
   return {
     novelId,
     fragmentIndex,
@@ -112,21 +119,28 @@ export const loadReaderBookmark = (novelId: string): ReaderBookmark | null => {
 export const saveReaderBookmark = (
   novelId: string,
   fragmentIndex: number | null,
-  excerpt?: string,
-): void => {
+  digest?: string,
+): boolean => {
   const normalizedNovelId = normalizeNovelId(novelId);
-  if (!normalizedNovelId || typeof window === 'undefined') return;
+  if (!normalizedNovelId || typeof window === 'undefined') return false;
 
   try {
     const current = parseReaderBookmarks(
       window.localStorage.getItem(READER_BOOKMARKS_STORAGE_KEY),
     );
     const next = updateReaderBookmarks(current, normalizedNovelId, fragmentIndex);
-    if (fragmentIndex !== null && excerpt && next[normalizedNovelId]) {
-      next[normalizedNovelId] = { ...next[normalizedNovelId], version: 2, excerpt: excerpt.slice(0, 80) };
+    if (fragmentIndex !== null && digest && next[normalizedNovelId]) {
+      next[normalizedNovelId] = { ...next[normalizedNovelId], version: 3, digest };
     }
     window.localStorage.setItem(READER_BOOKMARKS_STORAGE_KEY, JSON.stringify(next));
+    return true;
   } catch {
+    return false;
     // Private browsing or storage restrictions should not block reading.
   }
 };
+
+export async function bookmarkDigest(text:string) {
+  const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+}
