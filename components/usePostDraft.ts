@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useReducer, useRef, useState, type MutableRefObject } from 'react';
 import { loadLocalDrafts, postWriter, preference, privateMode, rememberPrivate, type PostDraft, type LocalDraft } from '../lib/draftStorage';
 import { StaleVersion } from '../lib/draftJournal';
 
@@ -8,7 +8,17 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
   const [writer] = useState(postWriter);
   const [damaged,setDamaged] = useState<(PostDraft|null)[]>([]);
   const [rows, setRows] = useState<LocalDraft[]>([]);
-  const [status, setStatus] = useState<Status>('loading');
+  // A storage preference or a completed write must never acknowledge a conflict.
+  const conflict = useRef(false);
+  const [state, dispatch] = useReducer((prev: {storage: Status; conflict:boolean}, action: Status | 'resolve') =>
+    action === 'conflict' ? {...prev,conflict:true} :
+    action === 'resolve' ? {...prev,conflict:false} : {...prev,storage:action},
+    {storage:'loading',conflict:false});
+  const status = state.conflict ? 'conflict' : state.storage;
+  function setStatus(next: Status | 'resolve') {
+    if (next === 'conflict' || next === 'resolve') conflict.current = next === 'conflict';
+    dispatch(next);
+  }
   const [disabled, setDisabled] = useState(privateMode);
   const [switching, setSwitching] = useState(false);
   const [notice, setNotice] = useState('');
@@ -29,7 +39,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     return items;
   }
   const select = (row?: LocalDraft) => {
-    writer.select(row);
+    setStatus('resolve'); writer.select(row);
     version.current++;
     unsaved.current = false;
     setStatus(row ? 'saved' : 'empty');
@@ -58,11 +68,12 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
       const bus = new BroadcastChannel('ari-post-changed');
       channel.current = bus;
       bus.onmessage = () => {
+        const observed = writer.current();
         void readItems().then(items => {
           if (channel.current !== bus) return;
           setRows(items);
           const row = writer.current();
-          if (row && !items.some(r => r.id === row.id && r.version === row.version)) {
+          if (row && row === observed && !items.some(r => r.id === row.id && r.version === row.version)) {
             setNotice('別のタブで変更されました。手元の内容は別の原稿として保存できます。');
             setStatus('conflict'); unsaved.current = true;
           }
@@ -84,6 +95,8 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     return () => window.removeEventListener('storage', sync);
   }, [empty]);
   function save(copy = false) {
+    if (copy) { void rescue(fields); return; }
+    if (conflict.current || disabled) return;
     if (storageProblem.current && empty && !writer.current()) {
       void readItems().then(items => {
         if (!active.current || last.current !== serialized) return;
@@ -94,7 +107,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     if (privateMode()) {
       setStatus('private'); setDisabled(true); setRows([]); unsaved.current = !empty; return;
     }
-    if (copy) { writer.select(); setNotice(''); }
+
     const ticket = ++version.current;
     unsaved.current = true;
     setStatus('saving');
@@ -102,7 +115,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
       if (ticket !== version.current || !active.current) return;
       const row = writer.current();
       if (!row) { setStatus('failed'); return; }
-      saved.current = serialized; unsaved.current = false;
+      saved.current = serialized; unsaved.current = conflict.current;
       setStatus('saved');
       setRows(items => [row, ...items.filter(r => r.id !== row.id)]);
       channel.current?.postMessage(null);
@@ -149,7 +162,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
       setNotice('別のタブが保存した版は残しました。');
     }
     version.current++; unsaved.current = false;
-    setStatus(disabled ? 'private' : 'empty');
+    setStatus('resolve'); setStatus(disabled ? 'private' : 'empty');
     return true;
   }
   async function toggle(value: boolean) {
@@ -163,31 +176,41 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     setDisabled(value);
     if (value) { setRows([]); setStatus('private'); unsaved.current = !empty; }
     else {
-      setNotice(''); setStatus('empty');
-      try { setRows(await readItems()); } catch { setStatus('failed'); }
-      if (!empty && (!writer.current() || saved.current !== serialized)) save(true);
-      else if (writer.current() && saved.current === serialized) { unsaved.current = false; setStatus('saved'); }
-      else if (empty) writer.select();
+      setNotice('');
+      try {
+        const items = await readItems();
+        if (privateMode()) { setDisabled(true); setStatus('private'); return; }
+        setRows(items);
+        const row = writer.current();
+        if (conflict.current || (row && !items.some(r=>r.id===row.id && r.version===row.version))) {
+          setStatus('conflict'); unsaved.current=true;
+        } else if (!empty && (!row || saved.current !== serialized)) {
+          await rescue(fields, true);
+        } else if (row && saved.current === serialized) {
+          unsaved.current=false; setStatus('saved');
+        } else { writer.select(); setStatus('empty'); }
+      } catch { setStatus('failed'); }
+      finally { setSwitching(false); }
     }
     setSwitching(false);
   }
   async function submissionId() {
     await writer.flush();
     const row = writer.current();
-    if (disabled && (!row || saved.current !== serialized)) return;
-    if (disabled && row) return row.version;
-    if (!row || unsaved.current || serialized !== saved.current || status === 'conflict')
+    if (conflict.current) throw new StaleVersion();
+    if (disabled && !row) return;
+    if (!row || (!disabled && (unsaved.current || serialized !== saved.current)))
       throw new Error('unsaved');
     // One stable identity per committed version, shared by tabs and reloads.
     const latest = (await loadLocalDrafts()).items.find(item => item.id === row.id);
-    if (!latest || latest.version !== row.version) {
+    if (conflict.current || !latest || latest.version !== row.version) {
       setStatus('conflict'); unsaved.current = true;
       throw new StaleVersion();
     }
-    return row.version;
+    return saved.current === serialized ? row.version : undefined;
   }
-  async function rescue(copy: PostDraft) {
-    if (disabled || !await leave()) return;
+  async function rescue(copy: PostDraft, reenabling = false) {
+    if (!reenabling && (disabled || (copy !== fields && !await leave()))) return;
     setSwitching(true);
     try {
       const separate = postWriter();
@@ -200,9 +223,10 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     } catch { setNotice('救出できませんでした。元のデータは残しています。'); }
     finally { setSwitching(false); }
   }
-  return { damaged,rescue,submissionId, status, switching, notice, rows, disabled, save, clear, leave, toggle, current: writer.current(),
+  const other = rows.find(r=>r.id===writer.current()?.id);
+  return { other,blocked: state.conflict || switching || submitting, damaged,rescue,submissionId, status, switching, notice, rows, disabled, save, clear, leave, toggle, current: writer.current(),
     choose: async (row: LocalDraft) => {
-      if (!await leave()) return;
+      if (switching || !await leave()) return;
       setSwitching(true);
       try {
         const items = await readItems();
