@@ -62,6 +62,7 @@ export async function rehearse(app, encrypted) {
       await truth("select not has_table_privilege('anon','draft_internal."+table+"','select') and not has_table_privilege('authenticated','draft_internal."+table+"','select') as ok");
     }
     await verifyRelationships(db);
+    await truth('select not exists(select owner_id from draft_internal.article_events except select user_id from public.admin_users) as ok');
     await truth('select public.security_health() and public.editorial_schema_ready_v16() as ok');
     await db.exec('set role anon');
     await truth('select not exists(select 1 from public.novels where is_hidden) as ok');
@@ -84,7 +85,7 @@ export async function verifyRelationships(db) {
     // Deleted drafts and articles may legitimately leave historical operation records.
     await truth(`select not exists(select owner_id from (
       select owner_id from draft_internal.key_checks union select owner_id from draft_internal.operations
-      union select owner_id from draft_internal.correction_backups union select owner_id from draft_internal.article_events) x
+      union select owner_id from draft_internal.correction_backups) x
       except select user_id from public.admin_users) as ok`);
 }
 
