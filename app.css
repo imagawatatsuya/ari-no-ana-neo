@@ -1964,3 +1964,9 @@ select:focus-visible {
 .draft-storage details { min-width: 0; max-width: 100%; }
 .draft-diff { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(17rem,100%),1fr)); gap: 1rem; }
 .draft-diff pre { font: inherit; white-space: pre-wrap; max-height: 40vh; overflow: auto; }
+
+.post-final-note { flex: 1 0 100%; font-size: .92rem; line-height: 1.5; padding-block: .35rem; }
+.post-optional summary { cursor: pointer; padding-block: .65rem; }
+.post-intro a { display: inline-block; margin-inline: .5em; }
+.receipt-list { max-height: 35vh; overflow: auto; overflow-wrap: anywhere; }
+@media (max-height: 480px) { .post-form-toolbar:has(.post-final-note) { position: static; } }

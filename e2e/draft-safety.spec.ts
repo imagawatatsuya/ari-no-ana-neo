@@ -71,7 +71,7 @@ test('読み取れない旧形式は消去せず、別タブの変更は別原�
   await expect(second.getByText(/この端末に保存済み/)).toBeVisible();
   await page.locator(body).fill('第一の版');
   await page.getByRole('button',{name:'別の原稿として保存'}).click();
-  await expect(page.getByText('端末の下書き（2件）')).toBeVisible();
+  await expect(page.getByText('退避原稿の確認（2件）')).toBeVisible();
   await page.reload();
   await expect(page.locator(body)).toHaveValue('第一の版');
   expect(await page.evaluate(() => localStorage.getItem('ari_post_draft_v1'))).toBe('broken');
@@ -90,7 +90,22 @@ test('別タブで保存を停止しても以前の版を消去せず、その�
   await other.reload();
   await expect(other.locator(body)).toHaveValue('');
   await other.getByLabel('この端末に保存しない').click();
-  await expect(other.getByText('端末の下書き（1件）')).toBeVisible();
+  await expect(other.getByText(/退避原稿の確認/)).toHaveCount(0);
   await other.reload();
   await expect(other.locator(body)).toHaveValue('残す版');
+});
+
+test('投函口は一時保存1件、投稿前に不可逆性を案内',async({page,context})=>{
+  const other=await context.newPage();
+  await Promise.all([page.goto('/post'),other.goto('/post')]);
+  for(const p of [page,other]) await expect(p.locator(body)).toBeVisible();
+  await page.locator('.form-table input[type=text]').first().fill('題');
+  await page.locator(body).fill('原稿');
+  await expect(page.getByText(/この端末に保存済み/)).toBeVisible();
+  await expect(page.getByText(/退避原稿の確認/)).toHaveCount(0);
+  await other.locator(body).fill('別タブ');
+  await expect(other.getByText('別の原稿として保存')).toBeVisible();
+  await page.getByRole('tab',{name:'プレビュー'}).click();
+  await expect(page.getByText('投稿後の編集・削除はできません。')).toBeVisible();
+  await expect(page.getByRole('button',{name:'投稿する'})).toBeEnabled();
 });

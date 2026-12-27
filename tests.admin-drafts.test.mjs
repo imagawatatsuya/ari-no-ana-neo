@@ -218,6 +218,9 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
   await db.exec("insert into public.comments(id,novel_id,name,text,date) values('keep','historic','N','保全',now()); set role authenticated");
   const page = async () => (await db.query('select public.admin_article_page(0) as p')).rows[0].p.items;
   assert.ok((await page()).every(x=>x.body===null));
+  await db.exec('reset role');
+  await db.exec(await file('./supabase/migrations/20261231000000_publishing_safety.sql'));
+  await db.exec('set role authenticated');
   const expected = {id:'historic',revision:1,comments:1,hidden:false,archive:false};
   const state = (action,row=expected) => db.query("select public.admin_novel_mutate('historic',$1,$2::jsonb,$3::jsonb)",
     [action,JSON.stringify(Array.isArray(row)?row:[row]),JSON.stringify({op:crypto.randomUUID(),value:true})]);
@@ -228,6 +231,12 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
   await assert.rejects(change(revised,revised),/publication_conflict/);
   await assert.rejects(state('bulk_hide',[expected,expected]),/publication_conflict/);
   await state('trash');
+  const receipts = async()=> (await db.query('select public.admin_article_receipts() as rows')).rows[0].rows;
+  const [receipt]=await receipts();
+  assert.equal(receipt.action,'trash');
+  assert.ok(!('body' in receipt) && !('owner_id' in receipt));
+  await assert.rejects(db.query("select public.admin_novel_mutate('historic','restore',$1::jsonb,$2::jsonb)",
+    [JSON.stringify([{...expected,revision:2,hidden:true}]),JSON.stringify({op:receipt.operation_id})]),/publication_conflict/);
   await assert.rejects(state('hide'),/publication_conflict/);
   assert.ok((await page()).find(x=>x.id==='historic').trashed_at);
   await db.exec('set role anon');
@@ -244,4 +253,10 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
   await db.exec('reset role');
   assert.equal((await db.query("select body from public.novels where id='historic'")).rows[0].body,revised.body);
   assert.equal((await db.query('select count(*)::int n from draft_internal.article_events')).rows[0].n,2);
+  await db.exec('set role anon');
+  await assert.rejects(receipts(),/permission denied/);
+  await db.exec("reset role; delete from auth.sessions; set role authenticated");
+  await assert.rejects(receipts());
+  assert.equal((await db.query("select id from public.novels where id='historic'")).rows.length,0);
+  assert.equal((await db.query("select * from public.admin_users")).rows.length,0);
 });

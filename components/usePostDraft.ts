@@ -113,7 +113,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft, sen
         if (!active.current || last.current !== serialized) return;
         if (privateMode()) return;
         storageProblem.current = false; setTemporary(false); setRows(items); setStatus('empty');
-        setNotice('保存領域に接続しました。端末の下書きから選んでください。');
+        select(items[0]); setNotice('保存領域に接続しました。');
       }).catch(() => setStatus('failed'));
       return;
     }
@@ -142,7 +142,9 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft, sen
       if (error instanceof StorageTimeout) {
         setUnknown(true); setNotice('保存結果を確認できません。端末の下書きを確認してから再試行してください。');
       }
-      if (!writer.current() && !writer.uncertain() && !(error instanceof StorageTimeout)) setTemporary(true);
+      if (error instanceof StaleVersion) {
+        void readItems().then(items=>{if (ticket===version.current) setRows(items);}).catch(()=>{});
+      } else if (!writer.current() && !writer.uncertain() && !(error instanceof StorageTimeout)) setTemporary(true);
       setStatus(error instanceof StaleVersion ? 'conflict' : 'failed');
     }).finally(()=>clearTimeout(slow));
   }
@@ -212,7 +214,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft, sen
           await rescue(fields, true);
         } else if (row && saved.current === serialized) {
           unsaved.current=false; setStatus('saved');
-        } else { writer.select(); setStatus('empty'); }
+        } else { select(items[0]); }
       } catch { setStatus('failed'); }
       finally { setSwitching(false); }
     }
@@ -253,7 +255,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft, sen
     if (ticket !== version.current || !active.current || privateMode()) return;
     setSwitching(true);
     try {
-      const separate = postWriter();
+      const separate = postWriter(true);
       await separate.save(copy);
       const row = separate.current()!;
       if (!active.current || ticket !== version.current || privateMode() || last.current !== serialized) return;
@@ -263,7 +265,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft, sen
     } catch { setNotice('救出できませんでした。元のデータは残しています。'); }
     finally { setSwitching(false); }
   }
-  const other = rows.find(r=>r.id===writer.current()?.id);
+  const other = rows.find(r=>r.id===(writer.current()?.id ?? 'single'));
   return { other,delayed,temporary,unknown,blocked: unknown || state.conflict || switching || submitting, damaged,rescue,rejected,submissionId, status, switching, notice, rows, disabled, save, clear, leave, toggle, current: writer.current(),
     choose: async (row: LocalDraft) => {
       const ticket = version.current;

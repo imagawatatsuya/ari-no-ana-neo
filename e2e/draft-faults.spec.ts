@@ -18,7 +18,7 @@ test('破損レコードと正常原稿を分離してコピーだけを救出',
   await page.getByText(/読み込めない下書きが2件/).click();
   await page.getByText('別の下書きとして救出').click();
   await expect(page.locator(area)).toHaveValue('救出本文');
-  await expect(page.getByText('端末の下書き（2件）')).toBeVisible();
+  await expect(page.getByText('退避原稿の確認（2件）')).toBeVisible();
   await page.reload();
   await expect(page.getByText(/読み込めない下書きが2件/)).toBeVisible();
 });

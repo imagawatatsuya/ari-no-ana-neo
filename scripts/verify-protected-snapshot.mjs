@@ -1,6 +1,7 @@
+import { snapshotDiff, needsReview } from './snapshot-diff.mjs';
 import { unpackSnapshot, compareGenerations } from './snapshot-format.mjs';
 // Local, in-memory restore drill for operator-created PGP snapshots. Only aggregate output.
-import { rehearse, verifyRelationships, migrations } from './verify-recovery.mjs';
+import { rehearse, verifyRelationships, expectedHistory } from './verify-recovery.mjs';
 import { PGlite } from '@electric-sql/pglite';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -43,6 +44,9 @@ async function verify() {
   const index = process.argv.indexOf('--previous');
   const previous = index < 0 ? null : await readProtectedBackup(key, process.argv[index+1]);
   const decreases = previous ? compareGenerations(current,previous) : [];
+  const differences = previous ? snapshotDiff(previous.data,backup) : {};
+  const strict = process.argv.includes('--migration');
+  if (strict && !previous) throw Error();
   if (!legacy) {
 
     await rehearse(backup,backup);
@@ -108,7 +112,7 @@ async function verify() {
     assert.ok(backup.drafts.every(d=>backup.key_checks.some(k=>k.owner_id===d.owner_id)));
     stage = 'relationships';
     await verifyRelationships(db);
-    const missingMigrations = (backup.article_events ? migrations : migrations.slice(0,-1)).filter(name => !backup.history.includes(name));
+    const missingMigrations = expectedHistory(backup).filter(name => !backup.history.includes(name));
     stage = 'audit';
     const counts={errors:0,warningOnly:0,notes:0,margins:0,formats:0,overLength:0,A:0,B:0,C:0,D:0,divergent:0};
     for(const {body} of backup.novels) {
@@ -126,9 +130,9 @@ async function verify() {
     assert.equal((await db.query('select count(*)::int as n from public.novels where is_hidden')).rows[0].n,0);
     await assert.rejects(db.query('select 1 from draft_internal.correction_backups'));
     assert.equal(counts.divergent,0);
-    const verified = !legacy && !missingMigrations.length && !decreases.length;
+    const verified = !legacy && !missingMigrations.length && !decreases.length && !needsReview(differences,strict);
     if (!verified) process.exitCode=1;
-    console.log(JSON.stringify({verified,legacy,comparison:!!previous,decreases,liveRecovery:false,missingMigrations,novels:backup.novels.length,comments:backup.comments.length,missing:tables.filter(k=>!Array.isArray(backup[k])),counts}));
+    console.log(JSON.stringify({verified,legacy,comparison:!!previous,decreases,differences,liveRecovery:false,missingMigrations,novels:backup.novels.length,comments:backup.comments.length,missing:tables.filter(k=>!Array.isArray(backup[k])),counts}));
   } catch { console.log('failed at '+stage); process.exitCode=1; }
   finally { await db.close(); }
 }

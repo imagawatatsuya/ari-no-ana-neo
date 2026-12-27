@@ -20,7 +20,7 @@
 
 `20261022_security_attestation.sql` は、RLS、テーブルACL、ポリシー、制約、トリガーの有効状態、保護用関数の定義・ACL、privateスキーマのACLを指紋化し、非公開の基準テーブルに保存する。公開RPC `security_health()` は適用履歴と現在の指紋が一致する場合だけbooleanのtrueを返す。作品データ、管理者ID、ポリシーや指紋の内容を公開しない。
 
-デプロイは疎通確認後に `node scripts/check-security.mjs` から `editorial_schema_ready_v15()` を呼ぶ。RPC未適用、ネットワーク障害、応答不正、基準との差異では失敗して公開を止める。公開キーだけを使い、秘密キーをフロントエンドへ渡さない。
+デプロイは疎通確認後に `node scripts/check-security.mjs` から `editorial_schema_ready_v16()` を呼ぶ。RPC未適用、ネットワーク障害、応答不正、基準との差異では失敗して公開を止める。公開キーだけを使い、秘密キーをフロントエンドへ渡さない。
 
 基準は再実行で上書きしない。意図したスキーマ変更でも不一致になるため、変更内容をレビュー・検証したマイグレーションで基準を更新する。警告を消す目的で基準を削除・再作成しない。この検査はDB所有者による悪意ある改変への独立した防御ではなく、設定漏れや設定変更の検出である。
 
@@ -41,3 +41,7 @@ Workers 静的配信のヘッダーは `public/_headers` を参照する。DNS�
 公開後はHTTPSでレスポンスヘッダー、トップ・作品の直接URL、管理ログイン・投稿・フォントを確認する。CSPのインライン実行と未許可接続の遮断はChromium/WebKitのE2Eで検証する。
 
 参考: [Supabase APIの保護](https://supabase.com/docs/guides/api/securing-your-api)、[Cloudflare Response Header Transform Rules](https://developers.cloudflare.com/rules/transform/response-header-modification/)。
+
+## 管理操作の記録
+
+管理者情報の直接読み取りには有効な本人のセッションを要求します。管理操作の照会は同じ管理者に限り、本文や感想を返しません。タブの sessionStorage には確認待ちの操作番号のみを管理者別に保持します。実作品をブラウザ試験のログ、トレース、スクリーンショットに含めないでください。
