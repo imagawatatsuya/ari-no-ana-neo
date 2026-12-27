@@ -1,4 +1,5 @@
-import { createPortal } from 'react-dom';
+import { ViewMasked } from './lib/viewMask';
+import { createPortal, flushSync } from 'react-dom';
 import { announceChange, invalidateViews, observeVisibility } from './lib/cache/visibility';
 import { rememberOperation, forgetOperation } from './components/OperationHistory';
 import { adminIndex } from './services/adminArticles';
@@ -16,13 +17,12 @@ import { annotationSummary, FootnoteMode } from './components/FootnoteRenderer';
 import { BASE_PATH, getLegacyHashPath, navigate, parseRoute as parseAppRoute } from './router';
 import { finishHomePreview, useNovelList } from './features/novels/useNovelList';
 import { novelsToSummaries } from './features/novels/novelSummaries';
-import { clearNovelReadCache, evictNovelReadCache, peekNovelReadCache, writeNovelReadCache } from './lib/cache/novelReadCache';
+import { clearNovelReadCache, evictNovelReadCache, writeNovelReadCache } from './lib/cache/novelReadCache';
 import { clearNovelListCache } from './lib/cache/novelListCache';
 import { scopedStorageKey } from './lib/storageKey';
 import {
   loadNovelForRead,
   NOVELS_PER_PAGE,
-  prefetchNovelForRead,
   RYUSEIGAI_LIST_LIMIT,
 } from './services/supabase/novelQueries';
 
@@ -99,7 +99,7 @@ function ProtectedView({masked,children}:React.PropsWithChildren<{masked:boolean
     if (!masked) mount.current?.appendChild(host);
     return ()=>host.remove();
   },[masked,host]);
-  return <div ref={mount} style={{display:'contents'}}>{createPortal(children,host)}</div>;
+  return <div ref={mount} style={{display:'contents'}}>{createPortal(<ViewMasked.Provider value={masked}>{children}</ViewMasked.Provider>,host)}</div>;
 }
 
 const App: React.FC = () => {
@@ -177,6 +177,8 @@ const App: React.FC = () => {
   const [isLocalDataLoaded, setIsLocalDataLoaded] = useState(isSupabaseMode);
   const readRequestIdRef = useRef(0);
   const [revision, setRevision] = useState(() => { if (isSupabaseMode) clearNovelListCache(); return 0; });
+  const [suspended, setSuspended] = useState(false);
+  const resumePosition = useRef<{ id: string; y: number }>();
   const [checking, setChecking] = useState(false);
   const [networkFailure, setNetworkFailure] = useState(false);
   const [adminPending, setAdminPending] = useState(false);
@@ -321,7 +323,16 @@ const App: React.FC = () => {
 
   useLayoutEffect(() => {
     if (!isSupabaseMode) return;
-    return observeVisibility(() => {
+    const suspend = () => {
+      if (activeNovelId && !resumePosition.current) resumePosition.current = { id: activeNovelId, y: window.scrollY };
+      invalidateViews(); readRequestIdRef.current++;
+      finishHomePreview();
+      flushSync(() => setSuspended(true));
+    };
+    window.addEventListener('pagehide', suspend);
+    const unsubscribe = observeVisibility(() => {
+      if (!document.hidden) setSuspended(false);
+      if (activeNovelId && !resumePosition.current) resumePosition.current = { id: activeNovelId, y: window.scrollY };
       invalidateViews();
       finishHomePreview();
       readRequestIdRef.current++;
@@ -330,6 +341,7 @@ const App: React.FC = () => {
       if (activeNovelId && (view === 'read' || view === 'ryuseigai-read')) setChecking(true);
       setRevision(v => v + 1);
     });
+    return () => { unsubscribe(); window.removeEventListener('pagehide', suspend); };
   }, [isSupabaseMode, view, activeNovelId]);
 
   useEffect(() => {
@@ -340,7 +352,7 @@ const App: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [isSupabaseMode, view]);
 
-  // Supabaseモード: 作品閲覧時はキャッシュがあれば即描画し、同一 ID では消さない
+  // A previous visit cannot authorize this visit, even within the cache TTL.
   useLayoutEffect(() => {
     if (!isSupabaseMode) return;
     if (view !== 'read' && view !== 'ryuseigai-read') return;
@@ -349,14 +361,8 @@ const App: React.FC = () => {
     setChecking(false);
     setReadCommentsLoadFailed(false);
 
-    const cached = peekNovelReadCache(activeNovelId);
-    if (cached) {
-      setReadNovel(cached.novel);
-      setReadComments(cached.comments);
-      setIsLoading(false);
-      return;
-    }
-
+    evictNovelReadCache(activeNovelId);
+    resumePosition.current = undefined;
     setNetworkFailure(false);
 
     setReadNovel(null);
@@ -384,8 +390,9 @@ const App: React.FC = () => {
       revalidate: true,
       onNovel: novel => {
         if (requestId !== readRequestIdRef.current) return;
+        if (checking) setReadComments([]);
         setReadNovel(novel);
-        setReadComments([]);
+        setNetworkFailure(false);
         setChecking(false); setIsLoading(false);
       },
     }).then(result => {
@@ -795,7 +802,7 @@ const App: React.FC = () => {
       timers.delete(id);
       void loadNovelReader();
       void loadRyuseigaiReader();
-      prefetchNovelForRead(id);
+      // Preload reader code only. Article access must be checked on navigation.
     }, 150);
     timers.set(id, timerId);
   }, [isSupabaseMode]);
@@ -917,7 +924,7 @@ const App: React.FC = () => {
 
     // 現在閲覧中の作品（通常 or 流星垓）
     const displayed = view === 'read' ? activeNovel : view === 'ryuseigai-read' ? activeRyuseigaiNovel : null;
-    const readingNovel = checking || displayed?.isHidden ? null : displayed;
+    const readingNovel = suspended || checking || displayed?.isHidden ? null : displayed;
     const isRyuseigaiView = view === 'ryuseigai' || view === 'ryuseigai-read' || !!movedNovelId;
     let canonicalUrl: string | undefined;
     if (readingNovel && !readingNovel.isHidden && !isRyuseigaiView) {
@@ -1009,7 +1016,7 @@ const App: React.FC = () => {
       script.textContent = JSON.stringify(ld);
       document.head.appendChild(script);
     }
-  }, [view, currentPage, activeNovel, activeRyuseigaiNovel, movedNovelId, checking]);
+  }, [view, currentPage, activeNovel, activeRyuseigaiNovel, movedNovelId, checking, suspended]);
 
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1065,8 +1072,15 @@ const App: React.FC = () => {
     setAdminPassInput('');
   };
 
-  const masked = isSupabaseMode && (view === 'admin' ? adminPending :
-    (view === 'read' || view === 'ryuseigai-read') && (checking || (readNovel?.isHidden && adminPending)));
+  const masked = isSupabaseMode && (suspended || (view === 'admin' ? adminPending :
+    (view === 'read' || view === 'ryuseigai-read') && (checking || (readNovel?.isHidden && adminPending))));
+  useLayoutEffect(() => {
+    const position = resumePosition.current;
+    if (!masked && position && activeNovel?.id === position.id) {
+      resumePosition.current = undefined;
+      window.scrollTo(0, position.y);
+    }
+  }, [masked, activeNovel]);
   return (
     <>
     {masked && <style>{'body > .footnote-tooltip { display:none !important }'}</style>}

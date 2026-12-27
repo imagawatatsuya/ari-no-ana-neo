@@ -27,6 +27,8 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
   const [saved, setSaved] = useState<string | null>(null);
   const pending = useRef<string | null>(null);
   const pendingPatch = useRef<string | null>(null);
+  const [retryAllowed, setRetryAllowed] = useState(false);
+  const frozen = useRef<{ backup: string } | null>(null);
   const [email, setEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [reauth, setReauth] = useState(false);
@@ -35,10 +37,12 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
   const [latest,setLatest] = useState<Snapshot>();
   const expected = correctionSnapshot(novel);
   const changed = (Object.keys(patch) as (keyof typeof patch)[]).filter(k => patch[k] !== expected[k]);
-  const submit = async () => {
-    if (!supabase || busy || (!saved && !password)) return;
-    if (!saved && password.length < 16) { setMessage('新しいバックアップには16文字以上のパスフレーズを使ってください。'); return; }
-    if (!saved && !compatibleEdit(novel.body, patch.body)) { setMessage('新しい指摘、注釈の対応変更、文字数超過を確認してください。'); return; }
+  const submit = async (intent: 'initial'|'check'|'retry' = 'initial') => {
+    if ((intent === 'initial') !== !pending.current || (intent === 'retry' && !retryAllowed)) return;
+    const checking = intent === 'check';
+    if (!supabase || busy || (!saved && !checking && !password)) return;
+    if (!saved && !checking && password.length < 16) { setMessage('新しいバックアップには16文字以上のパスフレーズを使ってください。'); return; }
+    if (!saved && !checking && !compatibleEdit(novel.body, patch.body)) { setMessage('新しい指摘、注釈の対応変更、文字数超過を確認してください。'); return; }
     if (!lock()) return;
     if (saved && saved !== JSON.stringify(patch)) {
       unlock(); setMessage('反映後に入力が変わりました。原稿を保持しました。最新の作品と照合してください。'); return;
@@ -49,9 +53,12 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
       return;
     }
     try {
+      setRetryAllowed(false);
+      if (!pending.current) frozen.current = null;
       const op = pending.current ?? crypto.randomUUID();
       pending.current = op;
-      pendingPatch.current ??= JSON.stringify(patch);
+      const fingerprint = JSON.stringify([owner, novel.id, expected, patch]);
+      pendingPatch.current ??= fingerprint;
       const context = contextFor(novel.id, op);
       const { data: { session } } = await supabase.auth.getSession();
       if (!live.current || !session || session.user.id !== owner) { setMessage('同じ管理者でログインしてください。'); return; }
@@ -59,23 +66,29 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
         target_id: novel.id, expected: {}, patch: {}, backup: '', operation_id: op, action: 'result',
       }).setHeader('Authorization', 'Bearer ' + session.access_token);
       if (prior.error || typeof prior.data?.done !== 'boolean') throw new Error('connection');
-      if (pendingPatch.current !== JSON.stringify(patch)) {
+      if (!live.current) return;
+      if (pendingPatch.current !== fingerprint) {
         if (prior.data?.done) {
           pending.current = null; pendingPatch.current = null;
           setMessage('前の反映は完了しています。現在の編集内容を保持しています。再読み込みして確認してください。');
           return;
         }
-        pending.current = null; pendingPatch.current = null;
-        setMessage('前の反映は未完了です。現在の変更差分を確認してください。'); return;
+        setMessage('前の反映を確認できません。入力が変わったため再送を停止しています。'); return;
       }
       if (!prior.data?.done) {
-        const backup = await sealDraft(expected, password, context);
+        if (checking) {
+          setRetryAllowed(true);
+          setMessage('反映の完了を確認できませんでした。再試行すると記事が更新されます。'); return;
+        }
+        const backup = frozen.current?.backup ?? await sealDraft(expected, password, context);
         const check = await unsealDraft<Snapshot>(backup, password, context);
         if (JSON.stringify(check) !== JSON.stringify(expected)) throw new Error('backup');
-        if (!await checkpoint(op, password)) {
+        if (!live.current) return;
+        if (!frozen.current && !await checkpoint(op, password)) {
           pending.current = null; pendingPatch.current = null;
           setMessage('端末に退避できないため反映を中止しました。入力は保持しています。'); return;
         }
+        frozen.current = { backup };
         const { data: active } = await supabase.auth.getSession();
         if (!live.current || active.session?.user.id !== owner) return;
         const result = await supabase.rpc('admin_correct_novel', {
@@ -118,7 +131,7 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
       {changed.includes('body') && <details><summary>本文の変更を確認</summary>
         <pre>{expected.body}</pre><pre>{patch.body}</pre></details>}
       <label>復元用の暗号化パスフレーズ
-        <input type="password" autoComplete="off" disabled={busy} value={password} onChange={e => setPassword(e.target.value)} />
+        <input type="password" autoComplete="off" disabled={busy || !!pending.current} value={password} onChange={e => setPassword(e.target.value)} />
       </label>
       <p>復元にはこのパスフレーズが必要です。安全な場所に保管してください。反映には直近の管理者ログインが必要です。</p>
       {reauth && <form onSubmit={async e => {
@@ -142,9 +155,10 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
         <label>管理者パスワード<input type="password" autoComplete="current-password" required value={loginPassword} onChange={e => setLoginPassword(e.target.value)} /></label>
         <button disabled={busy}>本人確認</button>
       </form>}
-      <button type="button" disabled={busy || reauth || !password || !changed.length} onClick={() => void submit()}>
+      <button type="button" disabled={busy || reauth || (!pending.current && (!password || !changed.length))} onClick={() => void submit(pending.current ? 'check' : 'initial')}>
         {pending.current ? '反映結果を確認' : '暗号化バックアップを作成して反映'}
       </button>
+      {retryAllowed && pending.current && <button type="button" disabled={busy || reauth} onClick={() => void submit('retry')}>反映を再試行</button>}
       <button type="button" disabled={busy || !!pending.current} onClick={() => { setPassword(''); setConfirm(false); }}>戻る</button>
     </>}
     <p role="status">{message}</p>

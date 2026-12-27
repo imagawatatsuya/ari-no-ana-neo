@@ -1,7 +1,7 @@
 import { snapshotDiff, needsReview } from './snapshot-diff.mjs';
 import { unpackSnapshot, compareGenerations } from './snapshot-format.mjs';
 // Local, in-memory restore drill for operator-created PGP snapshots. Only aggregate output.
-import { rehearse, verifyRelationships, expectedHistory } from './verify-recovery.mjs';
+import { rehearse, verifyRelationships, verifyHistory } from './verify-recovery.mjs';
 import { PGlite } from '@electric-sql/pglite';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -45,8 +45,24 @@ async function verify() {
   const previous = index < 0 ? null : await readProtectedBackup(key, process.argv[index+1]);
   const decreases = previous ? compareGenerations(current,previous) : [];
   const differences = previous ? snapshotDiff(previous.data,backup) : {};
-  const strict = process.argv.includes('--migration');
-  if (strict && !previous) throw Error();
+  const args = process.argv.slice(4);
+  let mode = 'archive';
+  for (let i=0; i<args.length; i++) {
+    const flag = args[i];
+    if (args.indexOf(flag) !== i) throw Error();
+    if (flag === '--portable' && i === 0) continue;
+    if (flag === '--previous' && args[++i] && !args[i].startsWith('--')) continue;
+    if (mode !== 'archive') throw Error();
+    if (flag === '--latest') mode = 'latest';
+    else if (flag === '--migration' && ['v14-v15','v15-v16'].includes(args[i+1])) mode = args[++i];
+    else throw Error();
+  }
+  const strict = mode.startsWith('v');
+  const version = verifyHistory(backup, mode, previous?.data);
+  if (previous) {
+    verifyHistory(previous.data);
+    if (strict) await rehearse(previous.data,previous.data);
+  }
   if (!legacy) {
 
     await rehearse(backup,backup);
@@ -112,7 +128,6 @@ async function verify() {
     assert.ok(backup.drafts.every(d=>backup.key_checks.some(k=>k.owner_id===d.owner_id)));
     stage = 'relationships';
     await verifyRelationships(db);
-    const missingMigrations = expectedHistory(backup).filter(name => !backup.history.includes(name));
     stage = 'audit';
     const counts={errors:0,warningOnly:0,notes:0,margins:0,formats:0,overLength:0,A:0,B:0,C:0,D:0,divergent:0};
     for(const {body} of backup.novels) {
@@ -130,9 +145,9 @@ async function verify() {
     assert.equal((await db.query('select count(*)::int as n from public.novels where is_hidden')).rows[0].n,0);
     await assert.rejects(db.query('select 1 from draft_internal.correction_backups'));
     assert.equal(counts.divergent,0);
-    const verified = !legacy && !missingMigrations.length && !decreases.length && !needsReview(differences,strict);
+    const verified = !legacy && !decreases.length && !needsReview(differences,strict);
     if (!verified) process.exitCode=1;
-    console.log(JSON.stringify({verified,legacy,comparison:!!previous,decreases,differences,liveRecovery:false,missingMigrations,novels:backup.novels.length,comments:backup.comments.length,missing:tables.filter(k=>!Array.isArray(backup[k])),counts}));
+    console.log(JSON.stringify({verified,legacy,comparison:!!previous,decreases,differences,liveRecovery:false,mode,version,novels:backup.novels.length,comments:backup.comments.length,missing:tables.filter(k=>!Array.isArray(backup[k])),counts}));
   } catch { console.log('failed at '+stage); process.exitCode=1; }
   finally { await db.close(); }
 }

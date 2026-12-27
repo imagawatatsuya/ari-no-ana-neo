@@ -1,3 +1,4 @@
+import { isAuthorIndentMode } from '../types';
 import { recoveryWriter, recoveries, readRecovery, removeRecovery, type Current, type Snapshot } from '../lib/adminRecovery';
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
@@ -31,8 +32,10 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const [preview, setPreview] = useState(false);
   const [hint, setHint] = useState('');
   const [confirm, setConfirm] = useState(false);
-  const [history, setHistory] = useState<{ revision: number; savedAt: string }[] | null>(null);
+  const [history, setHistory] = useState<{ owner: string; draft: Current; rows: { revision: number; savedAt: string }[] } | null>(null);
+  const [proposal, setProposal] = useState<{ revision: number; original: DraftFields; candidate: DraftFields } | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [retryAllowed, setRetryAllowed] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [conflict, setConflict] = useState<DraftFields | null>(null);
@@ -129,7 +132,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const lock = () => {
     preserve();
     generation.current++;
-    setConflict(null); setListFailed(false); setCandidates([]); setSelected(null); setComparison(null); setRecovering(false); setHint('');
+    setConflict(null); setListFailed(false); setCandidates([]); setSelected(null); setComparison(null); setRecovering(false); setProposal(null); setHint('');
     setLoginEmail(''); setLoginPassword(''); setReauth(false);
     passwordRef.current = '';
     setPassword(''); setUnlocked(false); setEntries([]); setCurrent(null); baseFields.current=undefined; setBaseline(''); setFields(emptyDraft());
@@ -256,7 +259,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     const retry: { key:string; saved:Pending; value:DraftFields }[] = [];
     let unresolved = 0;
     let published = 0;
-    op.current = null;
+    op.current = null; setRetryAllowed(false);
     setUncertain(false);
     for (const key of keys) {
       if (!valid()) return;
@@ -313,8 +316,11 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     dirtyRef.current = true;
     setBackup(''); durable.current = false; setFields(fieldsRef.current); setDirty(true); setConfirm(false); setMessage('');
   };
-  async function save(valid: () => boolean, snapshot = fields, target = current, automatic = false): Promise<Current | null> {
-    if (recovering && !window.confirm('確認した復旧内容を保存しますか？')) return null;
+  async function save(valid: () => boolean, snapshot = fields, target = current, automatic = false, accept = false): Promise<Current | null> {
+    if (proposal && !accept && target) {
+      setMessage('復元内容を保存するか、復元を取り消してください。'); return null;
+    }
+    if (!proposal && recovering && !window.confirm('確認した復旧内容を保存しますか？')) return null;
     const version = editVersion.current;
     if (target && entries.some(e => e.id === target.id && e.damaged)) throw new Error('復号できない原稿には上書きできません。');
     const id = target?.id ?? crypto.randomUUID();
@@ -331,7 +337,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (r?.id !== id || !Number.isInteger(r.revision) || r.revision <= (target?.revision ?? 0))
       throw new Error('保存結果を確認できません。原稿を保持しています。');
     const next = { id: r.id, revision: r.revision, publishedId: target?.publishedId ?? null };
-    baseFields.current=snapshot; currentRef.current = next; setCurrent(next);
+    setHistory(null); setProposal(null); baseFields.current=snapshot; currentRef.current = next; setCurrent(next);
     setEntries(list => {
       const entry = { ...next, title: snapshot.title, label, updatedAt: new Date().toISOString(), trashedAt: null };
       return [entry, ...list.filter(row => row.id !== next.id)];
@@ -364,7 +370,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     setHint(r.hint ?? '');
     requestAnimationFrame(() => editor.current?.reveal(r, scroll));
   };
-  const saveClick = () => void run(async valid => { await save(valid); if (valid()) await refreshAfter(valid); });
+  const saveClick = () => void run(async valid => { await save(valid, fields, current, false, true); if (valid()) await refreshAfter(valid); });
   useEffect(() => {
     if (!unlocked || !dirty) return;
     const timer = window.setTimeout(preserve, 550);
@@ -382,10 +388,12 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     const next = dirty || !current ? await save(valid) : current;
     if (next && valid()) { if (!preview) previewReturn.capture(); setConfirm(true); setPreview(true); }
   });
-  const publish = () => void run(async valid => {
+  const publish = (intent: 'initial' | 'check' | 'retry') => void run(async valid => {
+    if ((intent === 'initial') !== !op.current || (intent === 'retry' && !retryAllowed)) return;
+    setRetryAllowed(false);
     if (!current || dirty || !confirm) return;
     if (current.publishedId) throw new Error('公開済み記事の更新は作品管理の校正画面から行ってください。');
-    if (publicationErrors(fields.body).length) throw new Error('原稿の点検エラーを修正してから公開してください。');
+    if (intent !== 'check' && publicationErrors(fields.body).length) throw new Error('原稿の点検エラーを修正してから公開してください。');
     if (!op.current) {
       const operation = crypto.randomUUID();
       const encrypted = await sealDraft({ operation, current }, passwordRef.current, context('pending','operation'));
@@ -398,7 +406,10 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     // An uncertain response is resolved with the same operation ID before retrying.
     let result = await call('result', { operation_id: op.current }) as Reply | null;
     if (!valid()) return;
-    if (!result) {
+    if (result === null && intent === 'check') {
+      setRetryAllowed(true); setMessage('公開の完了を確認できませんでした。再試行すると一般公開されます。'); return;
+    }
+    if (result === null && intent !== 'check') {
       try {
         result = await call('publish', {
           draft_id: current.id, expected_revision: current.revision, operation_id: op.current, publication: fields,
@@ -422,7 +433,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (!result?.novelId) throw new Error('公開結果を確認できません。');
     if (!valid()) return;
     forgetOperation();
-    op.current = null; setUncertain(false); setConfirm(false); setCurrent(null); baseFields.current=undefined; setBaseline(''); setFields(emptyDraft()); setPreview(false);
+    setHistory(null); op.current = null; setUncertain(false); setConfirm(false); setCurrent(null); baseFields.current=undefined; setBaseline(''); setFields(emptyDraft()); setPreview(false);
     setMessage('公開しました。'); onPublished(); await refreshAfter(valid);
   });
   function resetEditor() {
@@ -450,17 +461,49 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const loadHistory = () => void run(async valid => {
     if (!current) return;
     const rows = await call('history', { draft_id: current.id }) as { revision: number; savedAt: string }[];
-    if (valid()) setHistory(rows);
+    if (valid() && currentRef.current === current) setHistory({ owner: userId, draft: current, rows });
   });
   const restoreVersion = (revision: number) => void run(async valid => {
-    if (!current || !window.confirm('選んだ版を編集欄に復元しますか？')) return;
-    let target = current;
-    if (dirty) { const saved = await save(valid); if (!saved) return; target = saved; }
-    if (!valid()) return;
-    const r = await call('revision', { draft_id: target.id, restore_revision: revision }) as Reply;
-    const value = await unsealDraft<DraftFields>(r.body, passwordRef.current, context(target.id, 'body'));
-    if (valid()) { setBackup(''); durable.current = false; editVersion.current++; dirtyRef.current = true; fieldsRef.current = value; currentRef.current = target; setFields(value); setDirty(true); setHistory(null); setConfirm(false); setPreview(false); }
+    if (!current || recovering || history?.owner !== userId || history.draft !== current ||
+        !history.rows.some(row => row.revision === revision) || !window.confirm('選んだ版を編集欄に復元しますか？')) return;
+    const version = editVersion.current;
+    const active = () => valid() && currentRef.current === current && version === editVersion.current;
+    const r = await call('revision', { draft_id: current.id, restore_revision: revision });
+    if (!active()) return;
+    const value = await unsealDraft<DraftFields>(r.body, passwordRef.current, context(current.id, 'body'));
+    if (!active()) return;
+    if (!value || !isAuthorIndentMode(value.authorIndentMode) ||
+        !Object.keys(emptyDraft()).every(k => typeof value[k as keyof DraftFields] === 'string'))
+      throw new Error('版の内容を確認できません。現在の原稿を保持しています。');
+    // Pin a separate, copy-only recovery before a manual save can prune the chosen revision.
+    const pin = recoveryWriter(userId);
+    if (!await pin.save({ fields: value, current: null, generation: version }, passwordRef.current))
+      throw new Error('復元候補を退避できません。現在の原稿を保持しています。');
+    if (!active()) return;
+    // A clean draft can be an autosave that has never entered the ten manual revisions.
+    if (!dirtyRef.current) {
+      const original = recoveryWriter(userId);
+      if (!await original.save({ fields, current: null, generation: version }, passwordRef.current))
+        throw new Error('元の原稿を退避できません。復元を中止しました。');
+      if (!active()) return;
+    }
+    const target = dirtyRef.current ? await save(active) : current;
+    if (!target || !valid() || currentRef.current !== target) return;
+    setProposal({ revision, original: fields, candidate: value });
+    setRecovering(true); setSelected(null); setComparison(null);
+    setBackup('選択した版を端末に暗号化して退避しました。'); durable.current = false;
+    editVersion.current++; dirtyRef.current = true; fieldsRef.current = value;
+    setFields(value); setDirty(true); setHistory(null); setConfirm(false); setPreview(false);
+    setMessage('自動保存を停止しています。保存するまで元の原稿は変わりません。');
   });
+  const cancelRestore = () => {
+    if (!proposal || running.current || (fields !== proposal.candidate &&
+        !window.confirm('復元後の編集を破棄し、元の原稿に戻しますか？'))) return;
+    editVersion.current++; dirtyRef.current = false; fieldsRef.current = proposal.original;
+    setFields(proposal.original); setDirty(false); setProposal(null); setPreview(false);
+    setConflict(null); setSaveFailed(false); finishRecovery();
+    setMessage('元の原稿に戻しました。選択した版は端末の退避に残っています。');
+  };
   const inspect = (item: Recovery) => void run(async valid => {
     if (dirty || uncertain) return;
     setSelected(null); setComparison(null);
@@ -571,11 +614,13 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
         if (preview) returnToEdit();
         else { previewReturn.capture(); setPreview(true); setConfirm(false); }
       }}>{preview ? '← 編集に戻る' : 'プレビュー'}</button>}
-      <button type="button" disabled={busy || uncertain} onClick={saveClick}>保存</button>
-      {!confirm && <button type="button" disabled={busy || uncertain} onClick={prepare}>公開内容を確認</button>}
+      <button type="button" disabled={busy || uncertain} onClick={saveClick}>{proposal ? 'この内容で保存' : '保存'}</button>
+      {proposal && <><span>版 {proposal.revision} を確認中</span><button type="button" disabled={busy} onClick={cancelRestore}>復元を取り消す</button></>}
+      {!confirm && !proposal && <button type="button" disabled={busy || uncertain} onClick={prepare}>公開内容を確認</button>}
       {confirm && <>
           <span>{uncertain ? '公開結果を確認してください。確認が終わるまで編集を停止しています。' : current?.publishedId ? '公開済み記事の更新は作品管理の校正画面から行ってください。' : '一般公開するとコピーは回収できません。'}</span>
-          {(!current?.publishedId || uncertain) && <button type="button" disabled={busy} onClick={publish}>{uncertain ? '公開結果を確認・再試行' : '一般公開する'}</button>}
+          {(!current?.publishedId || uncertain) && <button type="button" disabled={busy} onClick={() => publish(uncertain ? 'check' : 'initial')}>{uncertain ? '公開結果を確認' : '一般公開する'}</button>}
+          {uncertain && retryAllowed && <button type="button" disabled={busy} onClick={() => publish('retry')}>公開を再試行</button>}
         {!uncertain && <button type="button" disabled={busy} onClick={() => setConfirm(false)}>戻る</button>}
       </>}
     </div>
@@ -597,8 +642,8 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
         const saved = await save(valid, fields, null);
         if (saved && valid()) await refreshAfter(valid);
       })}>別の下書きとして保存</button>}
-      {current && <button onClick={loadHistory}>履歴</button>}
-      {history?.map(h => <div key={h.revision}>版 {h.revision}　{new Date(h.savedAt).toLocaleString()} <button onClick={() => restoreVersion(h.revision)}>編集欄に復元</button></div>)}
+      {current && !recovering && <button onClick={loadHistory}>履歴</button>}
+      {history && history.draft === current && history.owner === userId && history.rows.map(h => <div key={h.revision}>版 {h.revision}　{new Date(h.savedAt).toLocaleString()} <button onClick={() => restoreVersion(h.revision)}>編集欄に復元</button></div>)}
     </fieldset>
     </div></div>
   </section>;
