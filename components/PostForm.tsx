@@ -206,11 +206,11 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
       return;
     }
     if (!validate()) return;
-    if (!window.confirm('この内容で投稿しますか？')) return;
+    if (!window.confirm(local.temporary ? '一時編集中です。端末に保存されません。この内容で投稿しますか？' : 'この内容で投稿しますか？')) return;
     void handleSubmit();
   };
 
-  if (local.status === 'loading') return <p role="status">下書きを確認中…</p>;
+  if (local.status === 'loading') return <p role="status">{local.delayed ? '下書きを確認中… まもなく一時編集に切り替えます。' : '下書きを確認中…'}</p>;
   return (
     <div className="post-form">
       <div className="post-form-header">
@@ -240,6 +240,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
           private: '端末への保存はオフです', failed: 'この端末に保存できません。画面を閉じる前に原稿をダウンロードしてください。',
           conflict: '別のタブで変更されました。手元の原稿を上書きせずに残せます。',
         }[local.status]}</span>
+        {local.temporary && <p>一時編集中です。入力は画面を閉じると失われます。</p>}
         {uncertain && <p role="alert">前の投稿結果が未確認です。同じ内容だけ再試行できます。
           <button type="button" className="classic-button" disabled={isSubmitting} onClick={()=>{
             if (window.confirm('公開済み作品を確認しましたか？変更した内容は別の投稿になります。')) {
@@ -247,8 +248,8 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
             }
           }}>結果を確認した</button></p>}
         {local.notice && <p>{local.notice}</p>}
-        <fieldset disabled={isSubmitting || clearing || local.switching || local.status === 'saving'}>
-          {local.status === 'failed' && <button type="button" className="classic-button" onClick={() => local.save()}>再試行</button>}
+        <fieldset disabled={isSubmitting || clearing || local.switching}>
+          {local.status === 'failed' && <button type="button" disabled={local.disabled} className="classic-button" onClick={() => local.save()}>再試行</button>}
           {local.status === 'conflict' && (local.disabled ? <p>保存を再開し、最新版を確認してください。</p> : <>
             <button type="button" className="classic-button" onClick={() => local.save(true)}>別の原稿として保存</button>
             {local.other && <details><summary>変更内容を比較</summary>

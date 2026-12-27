@@ -1,5 +1,5 @@
 import { classifyDrafts } from './draftValidation';
-import { journal, StaleVersion, type RecordVersion } from './draftJournal';
+import { journal, StaleVersion, StorageTimeout, type RecordVersion } from './draftJournal';
 import { AuthorIndentMode, normalizeAuthorIndentMode } from '../types';
 import { scopedStorageKey } from './storageKey';
 
@@ -79,6 +79,18 @@ export function postWriter() {
   let current: LocalDraft | undefined;
   let queue = Promise.resolve();
   let serial = 0;
+  let uncertain: LocalDraft | undefined;
+  async function reconcile() {
+    if (!uncertain) return;
+    const pending = uncertain;
+    const rows = await records.list();
+    const found = rows.find(row=>row.id===pending.id);
+    if (found?.version === pending.version) {
+      if (JSON.stringify(found.fields) !== JSON.stringify(pending.fields)) throw new StaleVersion();
+      current = pending;
+    } else if (found ? found.version !== current?.version || !current : !!current) throw new StaleVersion();
+    uncertain = undefined;
+  }
   function schedule(fn: () => Promise<void>) {
     const result = queue.then(fn);
     queue = result.catch(() => {});
@@ -87,14 +99,23 @@ export function postWriter() {
   return {
     current: () => current,
     flush: () => queue,
-    select(row?: LocalDraft) { current = row; },
+    uncertain: () => !!uncertain,
+    select(row?: LocalDraft) { current = row; uncertain = undefined; },
     save(fields: PostDraft) {
       const token = ++serial;
       return schedule(async () => {
         if (token !== serial) return;
         if (privateMode()) throw new Error('storage disabled');
+        await reconcile();
+        if (token !== serial) return;
+        if (privateMode()) throw new Error('storage disabled');
+        if (current && JSON.stringify(current.fields) === JSON.stringify(fields)) return;
         const row = { id: current?.id ?? crypto.randomUUID(), version: crypto.randomUUID(), updated: Date.now(), fields };
-        await records.change(row.id, current?.version ?? null, row);
+        try { await records.change(row.id, current?.version ?? null, row); }
+        catch (error) {
+          if (error instanceof StorageTimeout) uncertain = row;
+          throw error;
+        }
         current = row;
       });
     },
