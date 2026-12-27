@@ -6,6 +6,7 @@ type Status = 'loading' | 'empty' | 'saving' | 'saved' | 'failed' | 'conflict' |
 export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => void,
   guard: MutableRefObject<(() => Promise<boolean>) | null> | undefined, submitting: boolean) {
   const [writer] = useState(postWriter);
+  const [damaged,setDamaged] = useState<(PostDraft|null)[]>([]);
   const [rows, setRows] = useState<LocalDraft[]>([]);
   const [status, setStatus] = useState<Status>('loading');
   const [disabled, setDisabled] = useState(privateMode);
@@ -22,7 +23,8 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
   const empty = !fields.body && !fields.title && !fields.description && !fields.name && !fields.authorMessage && fields.authorIndentMode === 'none';
 
   async function readItems() {
-    const { items, legacyFailed } = await loadLocalDrafts();
+    const { items, legacyFailed, damaged } = await loadLocalDrafts();
+    if (active.current) setDamaged(damaged);
     if (legacyFailed && active.current) setNotice('以前の下書きを読み込めません。旧データは残しています。');
     return items;
   }
@@ -184,7 +186,21 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     }
     return row.version;
   }
-  return { submissionId, status, switching, notice, rows, disabled, save, clear, leave, toggle, current: writer.current(),
+  async function rescue(copy: PostDraft) {
+    if (disabled || !await leave()) return;
+    setSwitching(true);
+    try {
+      const separate = postWriter();
+      await separate.save(copy);
+      const row = separate.current()!;
+      if (!active.current || privateMode()) return;
+      setRows(items => [row,...items]); select(row);
+      channel.current?.postMessage(null);
+      setNotice('読み取れた項目だけを新しい下書きに保存しました。投稿前に内容を確認してください。');
+    } catch { setNotice('救出できませんでした。元のデータは残しています。'); }
+    finally { setSwitching(false); }
+  }
+  return { damaged,rescue,submissionId, status, switching, notice, rows, disabled, save, clear, leave, toggle, current: writer.current(),
     choose: async (row: LocalDraft) => {
       if (!await leave()) return;
       setSwitching(true);

@@ -240,6 +240,14 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
           {local.status === 'conflict' && <button type="button" className="classic-button" onClick={() => local.save(true)}>別の原稿として保存</button>}
           <button type="button" className="classic-button" onClick={() => downloadDraft(fields)}>原稿をダウンロード</button>
           <label><input type="checkbox" checked={local.disabled} onChange={e => void local.toggle(e.target.checked)} />この端末に保存しない</label>
+          {!local.disabled && local.damaged.length > 0 && <details>
+            <summary>読み込めない下書きが{local.damaged.length}件あります。元のデータは残しています。</summary>
+            {local.damaged.map((copy,i) => <div key={i}>{i+1}　{copy ? <>
+              {copy.title || '無題'}（本文 {copy.body.length}文字）
+              <button type="button" className="classic-button" onClick={() => downloadDraft(copy)}>読める項目をダウンロード</button>
+              <button type="button" className="classic-button" onClick={() => void local.rescue(copy)}>別の下書きとして救出</button>
+            </> : '読み取れる項目がありません'}</div>)}
+          </details>}
           {!local.disabled && local.rows.length > 0 && <details>
             <summary>端末の下書き（{local.rows.length}件）</summary>
             {local.rows.map(row => <button type="button" className="classic-button" key={row.id} onClick={() => void local.choose(row)}>

@@ -1,3 +1,4 @@
+import { classifyDrafts } from './draftValidation';
 import { journal, StaleVersion, type RecordVersion } from './draftJournal';
 import { AuthorIndentMode, normalizeAuthorIndentMode } from '../types';
 import { scopedStorageKey } from './storageKey';
@@ -62,7 +63,7 @@ async function migrateLegacy() {
     try {
       await records.change(id, null, { id, fields, version: crypto.randomUUID(), updated: Date.now() });
     } catch (e) { if (!(e instanceof StaleVersion)) throw e; }
-    const restored = (await records.list()).find(row => row.id === id);
+    const restored = classifyDrafts(await records.list()).items.find(row => row.id === id);
     if (JSON.stringify(restored?.fields) !== JSON.stringify(fields)) throw new Error('legacy');
     if (localStorage.getItem(DRAFT_KEY) === raw) localStorage.removeItem(DRAFT_KEY);
   }
@@ -71,7 +72,7 @@ async function migrateLegacy() {
 export async function loadLocalDrafts() {
   let legacyFailed = false;
   try { await migrateLegacy(); } catch { legacyFailed = true; }
-  return { items: await records.list(), legacyFailed };
+  return { ...classifyDrafts(await records.list()), legacyFailed };
 }
 
 export function postWriter() {

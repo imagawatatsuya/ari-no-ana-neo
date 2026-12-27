@@ -30,8 +30,8 @@ export function journal<T extends RecordVersion>(name: string) {
   }
   return {
     list: (prefix = '') => transaction<T[]>('readonly', (s, done) => {
-      const request = s.getAll(IDBKeyRange.bound(prefix, prefix + '\uffff'));
-      request.onsuccess = () => done(request.result.sort((a,b) => b.updated - a.updated));
+      const request = s.getAll(prefix ? IDBKeyRange.bound(prefix, prefix + '\uffff') : undefined);
+      request.onsuccess = () => done(prefix ? request.result.sort((a,b) => b.updated - a.updated) : request.result);
     }),
     change: (id: string, expected: string | null, next?: T) =>
       transaction<void>('readwrite', (s, done) => {
