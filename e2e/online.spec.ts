@@ -320,3 +320,111 @@ for (const width of [390,1366]) test('delayed correction and failed refresh ' + 
   await expect(page.locator('#admin-edit-body')).toHaveValue('本文');
   expect(writes).toBe(1);
 });
+
+
+test('管理者原稿の退避・競合・移動と公開結果の照合', async ({ page }) => {
+  test.setTimeout(100000);
+  let check = '', fail = false, conflict = false, published = '', publications = 0;
+  let saved: { id: string; body: string; label: string; revision: number; trashedAt?: string } | undefined;
+  let moved = 0;
+  page.on('dialog', d => d.accept());
+  await page.context().route('http://127.0.0.1:54329/**', async route => {
+    const url = new URL(route.request().url());
+    const method = route.request().method();
+    const id = '00000000-0000-0000-0000-000000000001';
+    if (url.pathname.endsWith('/token')) {
+      const exp = Math.floor(Date.now() / 1000) + 3600;
+      const token = [btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' })), btoa(JSON.stringify({ sub: id, exp, role: 'authenticated' })), 'test-signature'].join('.');
+      await route.fulfill({ json: { access_token: token, refresh_token: 'test-refresh', expires_in: 3600, token_type: 'bearer', user: { id, email: 'admin@example.test', aud: 'authenticated', role: 'authenticated' } } });
+    } else if (url.pathname.endsWith('/admin_users')) {
+      await route.fulfill({ json: { user_id: id } });
+    } else if (url.pathname.endsWith('/rpc/admin_draft_action') && method === 'POST') {
+      const a = route.request().postDataJSON();
+      const reply = (json: unknown) => route.fulfill({ json });
+      switch (a.action) {
+        case 'key_register': check = a.encrypted_body; return reply({ ciphertext: check });
+        case 'key_check': return reply(check ? { ciphertext: check } : null);
+        case 'list': return reply([...(saved ? [saved] : []), { id: 'broken', label: 'invalid', revision: 1 }]);
+        case 'create':
+        case 'save':
+        case 'autosave':
+          if (fail) return route.fulfill({ status: 403, json: { message: 'denied' } });
+          saved = { id: a.draft_id, label: a.encrypted_label, body: a.encrypted_body, revision: (saved?.revision ?? 0)+1 };
+          return reply(saved);
+        case 'get': return reply(saved);
+        case 'trash': moved = a.expected_revision; saved!.revision++; saved!.trashedAt = '2026-01-01'; return reply(saved);
+        case 'restore': saved!.revision++; saved!.trashedAt = undefined; return reply(saved);
+        case 'result': return reply(published && a.operation_id === published ? { novelId: 'published' } : null);
+        case 'publish':
+          if (conflict) return route.fulfill({ status: 409, json: { code: '40001', message: 'revision_conflict' } });
+          publications++; published = a.operation_id;
+          return route.abort();
+      }
+      return route.fulfill({ status: 400, json: {} });
+    } else await route.fulfill({ json: [] });
+  });
+  await page.goto('/admin');
+  await page.locator('input[type=email]').fill('admin@example.test');
+  await page.locator('input[type=password]').fill('test-password');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('ログイン').click();
+  const unlock = async () => {
+    await page.getByLabel('解除用パスフレーズ').fill('synthetic-only-123456');
+    await button('原稿を開く').click();
+    await expect(button('保存')).toBeEnabled({ timeout: 15000 });
+  };
+  await button('＋ 自分の原稿').click();
+  await unlock();
+  await expect(button('履歴から救出')).toBeVisible();
+  const body = page.locator('.admin-drafts textarea[aria-label="本文"]');
+  await page.getByLabel('タイトル', { exact: true }).fill('合成原稿');
+  await page.getByLabel('作者名', { exact: true }).fill('合成作者');
+  await body.fill('非公開テスト');
+  await button('保存').click();
+  await expect(button('ごみ箱へ')).toBeEnabled();
+  await body.fill('未保存テスト');
+  fail = true;
+  await button('ごみ箱へ').click();
+  await expect(page.getByText(/自動保存を一時停止/)).toBeVisible();
+  expect(moved).toBe(0);
+  await expect(body).toHaveValue('未保存テスト');
+  await button('施錠する').click();
+  await expect(page.getByText(/端末に暗号化して退避済み/)).toBeVisible();
+  const stored = await page.evaluate(async () => {
+    const req = indexedDB.open('ari-admin-recovery-v1');
+    return new Promise<string>((resolve) => {
+      req.onsuccess = () => {
+        const all = req.result.transaction('drafts').objectStore('drafts').getAll();
+        all.onsuccess = () => resolve(JSON.stringify([all.result, localStorage, sessionStorage]));
+      };
+    });
+  });
+  expect(stored).toContain('PGP MESSAGE');
+  expect(stored).not.toMatch(/未保存テスト|合成原稿|synthetic-only/);
+  await page.reload();
+  await button('＋ 自分の原稿').click();
+  await unlock();
+  await button('内容を比較').click();
+  await expect(page.locator('.draft-compare')).toContainText('未保存テスト');
+  await button('続きを編集する').click();
+  await expect(body).toHaveValue('未保存テスト');
+  fail = false;
+  await button('ごみ箱へ').click();
+  await expect(button('元に戻す')).toBeEnabled();
+  expect(moved).toBe(2);
+  await button('元に戻す').click();
+  await button('編集').click();
+  await expect(body).toHaveValue('未保存テスト');
+  conflict = true;
+  await button('公開内容を確認').click();
+  await button('一般公開する').click();
+  await expect(body).toBeEnabled();
+  await expect(page.locator('.draft-compare')).toBeVisible();
+  conflict = false;
+  await button('別の下書きとして保存').click();
+  await button('公開内容を確認').click();
+  await button('一般公開する').click();
+  await button('公開結果を確認・再試行').click();
+  await expect(page.getByText(/公開しました。/)).toBeVisible();
+  expect(publications).toBe(1);
+});

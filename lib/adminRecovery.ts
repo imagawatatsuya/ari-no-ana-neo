@@ -15,7 +15,7 @@ export async function recoveries(owner: string) {
   let offline = false;
   try { for (const row of await records.list(prefix)) rows.set(row.id, row); }
   catch { offline = true; }
-  for (const [id, row] of memory) if (id.startsWith(prefix)) rows.set(id, row);
+  for (const [id, row] of memory) if (id.startsWith(prefix)) { offline = true; rows.set(id, row); }
   return { rows: Array.from(rows.values()), offline };
 }
 
@@ -25,8 +25,8 @@ export async function readRecovery(owner: string, row: Sealed, secret: string) {
 }
 
 export async function removeRecovery(row: Sealed) {
+  if (memory.get(row.id)?.version === row.version) { memory.delete(row.id); return; }
   await records.change(row.id, row.version);
-  if (memory.get(row.id)?.version === row.version) memory.delete(row.id);
 }
 
 // One independent slot per editing session, never shared with a duplicated tab.
@@ -36,9 +36,9 @@ export function recoveryWriter(owner: string) {
   let tail = Promise.resolve();
   let sequence = 0;
   let stored: string | null = null;
-  function enqueue(work: () => Promise<void>) {
+  function enqueue<T>(work: () => Promise<T>) {
     const job = tail.then(work);
-    tail = job.catch(() => {});
+    tail = job.then(() => {}, () => {});
     return job;
   }
   return {
@@ -46,15 +46,16 @@ export function recoveryWriter(owner: string) {
     save(snapshot: Snapshot, secret: string) {
       const ticket = ++sequence;
       return enqueue(async () => {
-        if (ticket !== sequence) return;
+        if (ticket !== sequence) return false;
         const info = { id, version: crypto.randomUUID(), updated: Date.now() };
         const ciphertext = await sealDraft(snapshot, secret, context(owner, info));
-        if (ticket !== sequence) return;
+        if (ticket !== sequence) return false;
         const row = { ...info, ciphertext };
         memory.set(id, row);
         await records.change(id, stored, row);
         stored = row.version;
         memory.delete(id);
+        return ticket === sequence;
       });
     },
     clear() {

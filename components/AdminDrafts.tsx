@@ -16,7 +16,7 @@ class DraftError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 type Entry = { damaged?: boolean; id: string; revision: number; label: string; updatedAt: string; trashedAt: string | null; publishedId: string | null };
-type Reply = { id: string; revision: number; body: string; label: string; novelId?: string; publishedId: string | null };
+type Reply = { trashedAt?: string | null; id: string; revision: number; body: string; label: string; novelId?: string; publishedId: string | null };
 type Props = { userId: string; onPublished: () => void; leaveGuard: React.MutableRefObject<(() => Promise<boolean>) | null> };
 
 type Recovery = Awaited<ReturnType<typeof recoveries>>['rows'][number];
@@ -66,10 +66,24 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (!supabase) throw new Error('offline');
     const g = generation.current;
     const { data: {session} } = await supabase.auth.getSession();
-    if (generation.current !== g || session?.user.id !== userId) throw new Error('同じ管理者でログインしてください。');
+    if (generation.current !== g) throw new Error('再確認してください。');
+    if (session?.user.id !== userId) {
+      if (passwordRef.current) lock();
+      throw new Error('同じ管理者でログインしてください。');
+    }
     const { data, error } = await supabase.rpc('admin_draft_action', { action, ...args })
       .setHeader('Authorization', 'Bearer ' + session.access_token);
     if (generation.current !== g) throw new Error('再確認してください。');
+    if (error?.code === '42501' && error.message !== 'reauth_required' && passwordRef.current) {
+      // A missing draft also yields 42501. Verify membership without reading other drafts.
+      const { error: denied } = await supabase.rpc('admin_draft_action', { action: 'key_check' })
+        .setHeader('Authorization', 'Bearer ' + session.access_token);
+      if (generation.current !== g) throw new Error('再確認してください。');
+      if (denied) {
+        lock();
+        throw new Error('権限を確認できません。再度解除してください。');
+      }
+    }
     if (error?.message === 'reauth_required') setReauth(true);
     if (error) throw new DraftError(error.code === '40001' && error.message === 'revision_conflict' ? 'conflict'
       : error.message === 'reauth_required' ? 'reauth' : error.code, error.code === '40001' ? '他の端末で更新されています。原稿を保持して一覧から確認してください。'
@@ -85,8 +99,8 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     durable.current = false; setPendingRecovery(true);
     setBackup('端末に暗号化して退避中…');
     void slot.save({ fields: fieldsRef.current, current: currentRef.current, generation }, passwordRef.current)
-      .then(() => {
-        if (writer.current === slot && editVersion.current === generation) { durable.current = true; setBackup('端末に暗号化して退避済み'); }
+      .then(committed => {
+        if (committed && writer.current === slot && editVersion.current === generation) { durable.current = true; setBackup('端末に暗号化して退避済み'); }
       }, () => {
         if (writer.current === slot) setBackup('端末への退避に失敗しました。この画面を閉じずに保存してください。');
       });
@@ -153,7 +167,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     const valid = () => generation.current === g;
     try { await fn(valid); } catch (e) {
       if (valid() && dirtyRef.current) setSaveFailed(true);
-      if (valid() && e instanceof DraftError && e.code === 'conflict' && currentRef.current) {
+      if (valid() && e instanceof DraftError && e.code === 'conflict' && currentRef.current && !op.current) {
         const id = currentRef.current.id;
         setSaveFailed(true); setConfirm(false); setPreview(false);
         try {
@@ -213,7 +227,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       check = await call('key_register', { encrypted_body: ciphertext }) as { ciphertext: string };
     }
     if (!valid()) return;
-    const verified = await unsealDraft<string>(check.ciphertext, password, context('key', 'check'));
+    const verified = await unsealDraft<string>(check.ciphertext, password, context('key', 'check')).catch(() => null);
     if (verified !== 'verified') throw new Error('解除情報を確認できませんでした。');
     if (!valid()) return;
     await refresh(password, valid);
@@ -251,9 +265,9 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
           setMessage(done ? '公開済みであることを確認しました。' : '他の端末で更新されています。最新版を開いて確認してください。');
           if (done) onPublished();
         } else {
-        const value = await unsealDraft<DraftFields>(r.body, password, context(saved.current.id, 'body'));
-        if (!valid()) return;
-        setBaseline(value.body); setFields(value); setCurrent(saved.current); setConfirm(true); setPreview(true);
+          const value = await unsealDraft<DraftFields>(r.body, password, context(saved.current.id, 'body'));
+          if (!valid()) return;
+          setBaseline(value.body); setFields(value); setCurrent(saved.current); setConfirm(true); setPreview(true);
         }
       }
     }
@@ -285,9 +299,14 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       draft_id: id, expected_revision: target?.revision ?? null, encrypted_body: body, encrypted_label: label,
     }) as Reply;
     if (!valid()) return null;
+    if (r?.id !== id || !Number.isInteger(r.revision) || r.revision <= (target?.revision ?? 0))
+      throw new Error('保存結果を確認できません。原稿を保持しています。');
     const next = { id: r.id, revision: r.revision, publishedId: target?.publishedId ?? null };
     currentRef.current = next; setCurrent(next);
-    setEntries(list => list.map(row => row.id === next.id ? { ...row, revision: next.revision, title: snapshot.title } : row));
+    setEntries(list => {
+      const entry = { ...next, title: snapshot.title, label, updatedAt: new Date().toISOString(), trashedAt: null };
+      return [entry, ...list.filter(row => row.id !== next.id)];
+    });
     if (version !== editVersion.current) return null;
     dirtyRef.current = false; setConflict(null); setSaveFailed(false); finishRecovery();
     setDirty(false); setMessage('保存済み ' + new Date().toLocaleTimeString());
@@ -298,6 +317,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (!valid()) return;
     const r = await call('get', { draft_id: id }) as Reply;
     if (!valid()) return;
+    if (r.trashedAt) throw new Error('ごみ箱に移動済みです。一覧を再取得してください。');
     let value: DraftFields;
     try { value = await unsealDraft<DraftFields>(r.body, passwordRef.current, context(id, 'body')); }
     catch {
@@ -335,7 +355,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   });
   const publish = () => void run(async valid => {
     if (!current || dirty || !confirm) return;
-      if (current.publishedId) throw new Error('公開済み記事の更新は作品管理の校正画面から行ってください。');
+    if (current.publishedId) throw new Error('公開済み記事の更新は作品管理の校正画面から行ってください。');
     if (publicationErrors(fields.body).length) throw new Error('原稿の点検エラーを修正してから公開してください。');
     if (!op.current) {
       const operation = crypto.randomUUID();
@@ -389,7 +409,9 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       revision = saved.revision;
     }
     if (!valid()) return;
-    await call(action, { draft_id: entry.id, expected_revision: revision });
+    const result = await call(action, { draft_id: entry.id, expected_revision: revision });
+    if (action === 'delete' ? !result?.deleted : result?.id !== entry.id || !Number.isInteger(result.revision) || result.revision <= revision)
+      throw new Error('移動結果を確認できません。一覧を再取得してください。');
     if (!valid()) return;
     if (current?.id === entry.id) resetEditor();
     setMessage('操作が完了しました。');
@@ -407,10 +429,11 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (!valid()) return;
     const r = await call('revision', { draft_id: target.id, restore_revision: revision }) as Reply;
     const value = await unsealDraft<DraftFields>(r.body, passwordRef.current, context(target.id, 'body'));
-    if (valid()) { editVersion.current++; dirtyRef.current = true; fieldsRef.current = value; currentRef.current = target; setFields(value); setDirty(true); setHistory(null); setConfirm(false); setPreview(false); }
+    if (valid()) { setBackup(''); durable.current = false; editVersion.current++; dirtyRef.current = true; fieldsRef.current = value; currentRef.current = target; setFields(value); setDirty(true); setHistory(null); setConfirm(false); setPreview(false); }
   });
   const inspect = (item: Recovery) => void run(async valid => {
     if (dirty || uncertain) return;
+    setSelected(null); setComparison(null);
     const secret = passwordRef.current;
     const local = await readRecovery(userId, item, secret);
     if (!valid()) return;
@@ -503,7 +526,9 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
             try { value = await unsealDraft<DraftFields>(row.body, passwordRef.current, context(e.id, 'body')); }
             catch { continue; }
             if (!valid() || !window.confirm('版 ' + revision + ' を新しい下書きの編集欄に復元しますか？')) return;
-            resetEditor(); editVersion.current++; setFields(value); setDirty(true); setRecovering(true);
+            resetEditor(); setSelected(null); setComparison(null);
+            editVersion.current++; fieldsRef.current = value; currentRef.current = null; dirtyRef.current = true;
+            setFields(value); setDirty(true); setRecovering(true);
             return;
           }
           throw new Error('復号できる履歴がありません。元の原稿は保持されています。');
