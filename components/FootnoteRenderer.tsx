@@ -314,16 +314,86 @@ export function noteFields(source: string) {
   }));
 }
 
+// Lists are a display projection of consecutive source lines. Keep offsets in
+// UTF-16 units for the editor, including original CRLFs and marker whitespace.
+type ListRow = { start: number; end: number; indent: number; marker: string; family: string;
+  ordinal?: number; text: string; children: ListRow[] };
+type ListRun = { start: number; end: number; rows: ListRow[]; warning?: string };
+const sequences = ['①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳', '一二三四五六七八九十',
+  'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン'];
+
+function listRow(line: string, start: number): ListRow | undefined {
+  const match = /^([ \t　]*)(・(?!・)|[-+*](?=[ \t　])|[0-9]{1,3}[.)](?=[ \t　])|[0-9０-９]{1,3}[．、）](?![0-9０-９])|（[0-9０-９]{1,3}）|\([0-9０-９]{1,3}\)|[①-⑳]|[一二三四五六七八九十ア-ン]、)([ \t　]*)(\S.*)$/u.exec(line);
+  if (!match) return;
+  const [, pad, marker, , text] = match;
+  if (/^[-+*]$/u.test(marker) && /^[-+*\s]+$/u.test(text)) return;
+  const digits = marker.normalize('NFKC').match(/\d+/u);
+  const sequence = sequences.findIndex(s => s.includes(marker[0]));
+  if (sequence < 0 && marker.endsWith('、') && !digits) return;
+  const ordinal = sequence >= 0 ? sequences[sequence].indexOf(marker[0]) + 1 : digits ? Number(digits[0]) : undefined;
+  const family = sequence >= 0 ? String(sequence) : marker.replace(/[0-9０-９]+/u, '#');
+  return { start, end: start + line.length, indent: pad.replace(/\t/g,'    ').replace(/　/g,'  ').length,
+    marker, family, ordinal, text, children: [] };
+}
+
+export function manuscriptLists(source: string): ListRun[] {
+  const runs: ListRun[] = [];
+  let pending: ListRow[] = [];
+  function finish() {
+    const lines = pending;
+    pending = [];
+    if (lines.length < 2 || lines[0].indent !== 0) return;
+    const rows: ListRow[] = [];
+    const levels = [{ indent: 0, items: rows }];
+    let warning: string | undefined;
+    for (const row of lines) {
+      let level = levels[levels.length - 1];
+      if (row.indent > level.indent) {
+        if (levels.length >= 3 || row.indent - level.indent < 2) {
+          warning = 'リストの字下げ幅や階層を確認してください。'; break;
+        }
+        level = { indent: row.indent, items: level.items[level.items.length - 1].children };
+        levels.push(level);
+      } else {
+        while (row.indent < level.indent) { levels.pop(); level = levels[levels.length - 1]; }
+        if (row.indent !== level.indent) { warning = '同じ階層の字下げ幅を揃えてください。'; break; }
+      }
+      const prev = level.items[level.items.length - 1];
+      if (prev && (row.family !== prev.family || (prev.ordinal !== undefined && row.ordinal !== prev.ordinal + 1))) {
+        warning = 'リストの記号と番号の順序を確認してください。'; break;
+      }
+      level.items.push(row);
+    }
+    if (warning || rows.length >= 2 || rows[0]?.children.length >= 2)
+      runs.push({ start: lines[0].start, end: lines[lines.length - 1].end, rows, warning });
+  }
+  let start = 0;
+  for (const line of source.split(/(\r\n?|\n)/u)) {
+    if (!/^[\r\n]/u.test(line)) {
+      const row = listRow(line, start);
+      if (row) pending.push(row);
+      else finish();
+    }
+    start += line.length;
+  }
+  finish();
+  return runs;
+}
+
 // Match the reader's note removal and indentation when restoring old bookmarks.
 function formatReaderContent(body: string, formatBody: BodyFormatter, indentMode: ReaderIndentMode, authorIndentMode?: AuthorIndentMode) {
   const header = formatHeaderLength(body);
-  if (!header) return formatBody(body, indentMode, authorIndentMode);
+  const lists = manuscriptLists(body.slice(header));
+  if (!header && !lists.length) return formatBody(body, indentMode, authorIndentMode);
+  let list = 0;
   const headings = formatSpans(body).filter(s => s.kind.includes('見出し'));
   let offset = header;
   return body.slice(header).split('\n').map(line => {
     const start = offset;
     offset += line.length + 1;
-    return line.includes('［＃') || headings.some(s => start >= s.start && start < s.end)
+    while (lists[list] && lists[list].end < start - header) list++;
+    if (lists[list] && lists[list].start <= start - header) return line;
+    return header && (line.includes('［＃') || headings.some(s => start >= s.start && start < s.end))
       ? line : formatBody(line, indentMode, authorIndentMode);
   }).join('\n');
 }
@@ -562,10 +632,10 @@ function MarginRail({ notes, onVisibility, onEdit, onReturn, activeIndex, format
   return <div className="margin-rail" ref={rail}>
     {notes.map(note => <aside key={note.index} data-margin-index={note.index} className={activeIndex === note.index ? 'note-current' : undefined} role="note" tabIndex={-1} aria-label={`傍注 ${note.index} ${note.label}`}>
       <button className="note-return note-return-heading" type="button" aria-label={`傍注 ${note.index}、${note.label} の本文に戻る`}
-        title="本文に戻る" onClick={() => onReturn(note.index)}>※{note.index} <span className="note-caption">{note.label}</span></button>
+        title="本文に戻る" onClick={() => onReturn(note.index)}><span className="note-marker">※{note.index}</span><span className="note-caption">{note.label}</span></button>
       {onEdit && <button className="note-edit-control" type="button" title="傍注を編集"
         aria-label={`傍注 ${note.index}、${note.label} を編集`}
-        onClick={event => onEdit(note.id, undefined, event.clientX, event.clientY, note.index)}>✎</button>}{' '}
+        onClick={event => onEdit(note.id, undefined, event.clientX, event.clientY, note.index)}>✎</button>}
       <span className="note-text" onDoubleClick={onEdit ? e => {
         if (!(e.target as Element).closest('a')) onEdit(note.id, e.currentTarget, e.clientX, e.clientY);
       } : undefined}>{renderNoteText(note.text, formatted)}</span>
@@ -1025,7 +1095,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
                 } else if (open?.anchor === anchor) {
                   closeNote.current();
                 } else {
-                  const slot = anchor.closest('p,h1,h2,h3')?.nextElementSibling as HTMLElement | null;
+                  const slot = (anchor.closest('.list-paragraph') ?? anchor.closest('p,h1,h2,h3'))?.nextElementSibling as HTMLElement | null;
                   if (!slot?.classList.contains('margin-slot')) return;
                   if (open) switching.current = { anchor, top: anchor.getBoundingClientRect().top };
                   // Measure before opening: expanding a line with ruby can change its baseline.
@@ -1100,6 +1170,43 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
       return renderRange(base, source.length, formatSpans(source));
     };
 
+    const renderList = (rows: ListRow[]): React.ReactNode => {
+      const Tag = rows[0].ordinal === undefined ? 'ul' : 'ol';
+      return <Tag className="manuscript-list" role="list">
+        {rows.map(row => <li key={row.start}>
+          <span className="list-marker">{row.marker}</span>
+          <div>{renderFormatted(row.text)}{row.children.length > 0 && renderList(row.children)}</div>
+        </li>)}
+      </Tag>;
+    };
+    const renderParagraph = (text: string, className?: string, style?: React.CSSProperties) => {
+      // Splitting a multi-line emphasis span would expose its raw delimiters.
+      const candidates = manuscriptLists(text).filter(r => !r.warning);
+      const base = FORMAT_HEADER.length + 1;
+      const spans = candidates.length && formatted ? formatSpans(FORMAT_HEADER + '\n' + text) : [];
+      let index = 0;
+      const runs = candidates.filter(run => {
+        while (spans[index] && spans[index].end <= base + run.start) index++;
+        for (let i = index; i < spans.length && spans[i].start < base + run.end; i++) {
+          if (text.slice(spans[i].start - base, spans[i].end - base).includes('\n')) return false;
+        }
+        return true;
+      });
+      if (!runs.length) return <p className={className} style={style}>{renderFormatted(text)}</p>;
+      const parts: React.ReactNode[] = [];
+      let cursor = 0;
+      const prose = (end: number) => {
+        if (cursor < end) parts.push(<p key={'p' + cursor}>{renderFormatted(text.slice(cursor, end))}</p>);
+      };
+      for (const run of runs) {
+        prose(run.start - 1);
+        parts.push(<Fragment key={run.start}>{renderList(run.rows)}</Fragment>);
+        cursor = run.end + 1;
+      }
+      prose(text.length);
+      return <div className={'list-paragraph ' + (className ?? '')} style={style}>{parts}</div>;
+    };
+
     const renderDocument = (documentText: string): React.ReactNode | null => {
       // Render block markers across paragraph boundaries before splitting
       // ordinary text, so multiline quotations remain a single block.
@@ -1118,7 +1225,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
               if (/^\n{2,}$/.test(piece)) { gap = piece.length - 1; return null; }
               if (!piece) return null;
               const n = gap; gap = 0;
-              return <Fragment key={key + ':' + i}><p className="gyoukan" style={n ? { marginTop: 'calc(' + n + ' * 1lh)' } : undefined}>{renderFormatted(piece)}</p>
+              return <Fragment key={key + ':' + i}>{renderParagraph(piece, 'gyoukan', n ? { marginTop: 'calc(' + n + ' * 1lh)' } : undefined)}
                 {margins.length > 0 && <div className="margin-slot" />}</Fragment>;
             });
           };
@@ -1175,8 +1282,8 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
         const blankLines = gap;
         gap = 0;
         return <Fragment key={idx}>
-          <p className={index > 0 ? 'gyoukan' : undefined}
-            style={blankLines ? { marginTop: `calc(${blankLines} * 1lh)` } : undefined}>{renderFormatted(part)}</p>
+          {renderParagraph(part, index > 0 ? 'gyoukan' : undefined,
+            blankLines ? { marginTop: `calc(${blankLines} * 1lh)` } : undefined)}
           {margins.length > 0 && <div className="margin-slot" />}
         </Fragment>;
       });
@@ -1200,7 +1307,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
           tabIndex={-1}
           aria-label={`本文断片 ${currentFragmentIndex}`}
         >
-          {renderDocument(stripFragmentBoundaryLineFeeds(segment.text)) ?? <p>{renderFormatted(stripFragmentBoundaryLineFeeds(segment.text))}</p>}
+          {renderDocument(stripFragmentBoundaryLineFeeds(segment.text)) ?? renderParagraph(stripFragmentBoundaryLineFeeds(segment.text))}
           {margins.length > 0 && <div className="margin-slot" />}
           {onBookmarkToggle ? (
             <button
@@ -1416,7 +1523,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
                   aria-label={`脚注 ${note.index}、${note.label} の本文に戻る`} title="本文に戻る"
                   onClick={event => {
                     handleFootnoteReturn(event, note.index);
-                  }}>[{note.index}] <span className="note-caption">{note.label}</span></a>{' '}
+                  }}><span className="note-marker">[{note.index}]</span><span className="note-caption">{note.label}</span></a>{' '}
                 {editExplanation && <button className="note-edit-control" type="button" title="脚注を編集"
                   aria-label={`脚注 ${note.index}、${note.label} を編集`}
                   onClick={event => editExplanation(note.id, undefined, event.clientX, event.clientY)}>✎</button>}{' '}

@@ -1,4 +1,4 @@
-import { FORMAT_HEADER, formatHeaderLength, formatSpans } from '../components/FootnoteRenderer';
+import { FORMAT_HEADER, formatHeaderLength, formatSpans, manuscriptLists } from '../components/FootnoteRenderer';
 
 export type { TextFragment, TextFragmenterOptions } from './textFragmenterV1';
 import type { TextFragment, TextFragmenterOptions } from './textFragmenterV1';
@@ -37,13 +37,31 @@ export function fragmentText(input: string, options: TextFragmenterOptions = {})
   const max = Math.max(target, Math.floor(options.hardMax ?? 220));
   const spans = header ? formatSpans(FORMAT_HEADER + '\n' + text) : [];
   const base = FORMAT_HEADER.length + 1;
+  // Keep sibling markers together, including inline formatting inside an item.
+  // Outer quotation/document spans are handled by their own recursive pass.
+  const lists = manuscriptLists(text).filter(r => !r.warning);
+  let listIndex = 0;
   const units: Unit[] = [];
   const appendPlain = (value: string) => {
     for (const unit of plainUnits(value)) units.push(unit);
   };
   let cursor = 0;
-  for (let i=0; i<spans.length; i++) {
+  for (let i=0; i<spans.length || listIndex<lists.length;) {
     const span = spans[i];
+    const list = lists[listIndex];
+    if (list && list.start < cursor) { listIndex++; continue; }
+    if (list && (!span || list.start <= span.start-base)) {
+      listIndex++;
+      let after = i;
+      while (after < spans.length && spans[after].end-base <= list.end) after++;
+      if (after < spans.length && spans[after].start-base < list.end) continue;
+      appendPlain(text.slice(cursor, list.start));
+      const value = text.slice(list.start, list.end);
+      units.push({ text: value, length: graphemes(value.replace(/\s/gu,'')).length, end: value, block: true });
+      cursor = list.end;
+      i = after;
+      continue;
+    }
     appendPlain(text.slice(cursor, span.start-base));
     let end = span.end;
     const next = spans[i+1];
@@ -89,6 +107,7 @@ export function fragmentText(input: string, options: TextFragmenterOptions = {})
       } else units.push({text:value,length:graphemes(visible.replace(/\s/gu,'')).length,end:visible});
     }
     cursor=end-base;
+    i++;
   }
   appendPlain(text.slice(cursor));
   const result: TextFragment[] = [];

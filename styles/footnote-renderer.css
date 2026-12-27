@@ -97,8 +97,8 @@
 }
 
 .footnote-list li {
-  margin-bottom: 4px;
-  padding-left: 4px;
+  margin-block-end: .75em;
+  padding-inline-start: calc(var(--note-column) + var(--list-gap) + .4em);
 }
 
 .footnote-back-link {
@@ -563,3 +563,61 @@ main:has(.overflow-y-auto .has-margins) {
 .manuscript-inline:has(ruby) { text-emphasis-position: under right; }
 .manuscript-太字 { font-weight: bold; }
 .manuscript-取消線 { text-decoration: line-through; }
+
+
+/* Share the widest actual marker per level, including proportional numerals. */
+.footnote-container { --list-gap: .5em; --note-column: 2em; }
+.manuscript-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: .75em var(--list-gap);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.manuscript-list > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+}
+@supports not (grid-template-columns: subgrid) {
+  .manuscript-list > li { grid-template-columns: minmax(2em, max-content) minmax(0, 1fr); column-gap: var(--list-gap); }
+}
+.list-marker, .note-marker {
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.list-paragraph.gyoukan { margin-top: 6.8px; }
+.manuscript-list .manuscript-list, .list-paragraph > * + * { margin-block-start: .5em; }
+.footnote-list:has(li:nth-child(100)), .margin-rail:has(aside:nth-child(100)) {
+  --note-column: 3.5em;
+}
+.footnote-list .note-return-heading, .margin-rail .note-return-heading {
+  display: inline;
+  padding: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.note-marker {
+  display: inline-block;
+  inline-size: var(--note-column);
+  margin-inline-start: calc(-1 * (var(--note-column) + var(--list-gap)));
+  margin-inline-end: var(--list-gap);
+}
+.margin-rail aside {
+  padding-inline-start: calc(var(--note-column) + var(--list-gap) + .45em);
+}
+.margin-rail .note-return-heading {
+  display: block;
+  margin-inline-start: calc(-1 * (var(--note-column) + var(--list-gap)));
+  padding-inline-start: calc(var(--note-column) + var(--list-gap));
+}
+.margin-layer .note-text { display: block; }
+@media (max-width: 40rem) {
+  .footnote-container { --list-gap: .35em; }
+  .manuscript-list { row-gap: .65em; }
+  .footnote-list li { margin-block-end: .65em; }
+}
