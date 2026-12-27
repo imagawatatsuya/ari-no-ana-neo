@@ -1,5 +1,5 @@
 import { lintFormat } from './formatLint';
-import { noteFields, noteReferences } from '../components/FootnoteRenderer';
+import { manuscriptLists, noteFields, noteReferences } from '../components/FootnoteRenderer';
 
 export type NoteDiagnostic = {
   rule: string;
@@ -129,6 +129,10 @@ export function changedNoteReferences(before: string, after: string): string[] {
 // Publication checks never modify the manuscript. Drafts may retain errors.
 export function manuscriptIssues(body: string) {
   const issues = [...lintNotes(body), ...lintFormat(body)];
+  for (const run of manuscriptLists(body.slice(0, noteFields(body)[0]?.start ?? body.length))) {
+    if (run.warning) issues.push({ kind: '書式', name: '', target: '', severity: '警告', rule: 'LIST_SEQUENCE',
+      start: run.start, end: run.end, message: run.warning + ' この範囲は通常の本文として表示します。' });
+  }
   const chars = body.length > 100000 ? Array.from(body) : [];
   if (chars.length > 100000) {
     issues.push({ kind: '書式', name: '', target: '', severity: 'エラー', rule: 'BODY_LENGTH',
