@@ -61,7 +61,7 @@ test('読み取れない旧形式は消去せず、別タブの変更は別原�
   await page.goto('/post');
   await expect(page.getByText(/以前の下書きを読み込めません/)).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('ari_post_draft_v1'))).toBe('broken');
-  await page.evaluate(() => localStorage.removeItem('ari_post_draft_v1'));
+
   await page.locator(body).fill('元の原稿');
   await expect(page.getByText(/この端末に保存済み/)).toBeVisible();
   const second = await context.newPage();
@@ -74,4 +74,5 @@ test('読み取れない旧形式は消去せず、別タブの変更は別原�
   await expect(page.getByText('端末の下書き（2件）')).toBeVisible();
   await page.reload();
   await expect(page.locator(body)).toHaveValue('第一の版');
+  expect(await page.evaluate(() => localStorage.getItem('ari_post_draft_v1'))).toBe('broken');
 });

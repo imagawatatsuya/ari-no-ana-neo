@@ -21,6 +21,11 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
   const channel = useRef<BroadcastChannel | null>(null);
   const empty = !fields.body && !fields.title && !fields.description && !fields.name && !fields.authorMessage && fields.authorIndentMode === 'none';
 
+  async function readItems() {
+    const { items, legacyFailed } = await loadLocalDrafts();
+    if (legacyFailed && active.current) setNotice('以前の下書きを読み込めません。旧データは残しています。');
+    return items;
+  }
   const select = (row?: LocalDraft) => {
     writer.select(row);
     version.current++;
@@ -35,12 +40,12 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     active.current = true;
     let cancelled = false;
     if (disabled) setStatus('private');
-    else void loadLocalDrafts().then(items => {
+    else void readItems().then(items => {
       if (cancelled) return;
       setRows(items);
       select(items[0]);
     }, () => {
-      if (!cancelled) { storageProblem.current = true; setStatus('failed'); setNotice('保存領域または以前の下書きを読み込めません。以前の原稿は上書きしません。'); }
+      if (!cancelled) { storageProblem.current = true; setStatus('failed'); setNotice('保存領域を読み込めません。以前の原稿は上書きしません。'); }
     });
     return () => { cancelled = true; active.current = false; };
   }, []);
@@ -50,7 +55,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
       const bus = new BroadcastChannel('ari-post-changed');
       channel.current = bus;
       bus.onmessage = () => {
-        void loadLocalDrafts().then(items => {
+        void readItems().then(items => {
           if (channel.current !== bus) return;
           setRows(items);
           const row = writer.current();
@@ -66,7 +71,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
 
   function save(copy = false) {
     if (storageProblem.current && empty && !writer.current()) {
-      void loadLocalDrafts().then(items => {
+      void readItems().then(items => {
         if (!active.current || last.current !== serialized) return;
         storageProblem.current = false; setRows(items); select(items[0]); setNotice('');
       }).catch(() => setStatus('failed'));
@@ -142,7 +147,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     if (value) { setRows([]); setStatus('private'); unsaved.current = !empty; }
     else {
       setStatus('empty');
-      try { setRows(await loadLocalDrafts()); } catch { setStatus('failed'); }
+      try { setRows(await readItems()); } catch { setStatus('failed'); }
       if (!empty) save(true);
     }
     setSwitching(false);
@@ -152,7 +157,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
       if (!await leave()) return;
       setSwitching(true);
       try {
-        const items = await loadLocalDrafts();
+        const items = await readItems();
         setRows(items);
         const latest = items.find(x => x.id === row.id);
         if (!latest) { setNotice('別のタブで削除されました。'); return; }

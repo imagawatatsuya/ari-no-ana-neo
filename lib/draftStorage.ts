@@ -44,7 +44,7 @@ export function rememberPrivate(value: boolean) {
   if (value) localStorage.setItem(preference, '1'); else localStorage.removeItem(preference);
 }
 
-export async function loadLocalDrafts() {
+async function migrateLegacy() {
   const raw = localStorage.getItem(DRAFT_KEY);
   if (raw !== null) {
     const fields = readPostDraft(raw);
@@ -66,7 +66,12 @@ export async function loadLocalDrafts() {
     if (JSON.stringify(restored?.fields) !== JSON.stringify(fields)) throw new Error('legacy');
     if (localStorage.getItem(DRAFT_KEY) === raw) localStorage.removeItem(DRAFT_KEY);
   }
-  return records.list();
+}
+
+export async function loadLocalDrafts() {
+  let legacyFailed = false;
+  try { await migrateLegacy(); } catch { legacyFailed = true; }
+  return { items: await records.list(), legacyFailed };
 }
 
 export function postWriter() {
