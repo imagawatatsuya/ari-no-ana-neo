@@ -146,3 +146,9 @@
 .article-audit strong { display: block; margin-block: 4px; }
 .article-audit select { font: inherit; min-height: 44px; border-radius: 8px; max-width: 100%; }
 .article-audit li:focus-within { outline: 2px solid #1474ca; outline-offset: 3px; }
+
+.draft-recovery { padding: .75rem; border: 1px solid currentColor; border-radius: .5rem; }
+.draft-recovery summary { cursor: pointer; }
+.draft-compare { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap: 1rem; }
+.draft-compare pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; }
+.draft-compare > div { min-width: 0; }

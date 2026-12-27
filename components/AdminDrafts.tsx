@@ -1,3 +1,4 @@
+import { recoveryWriter, recoveries, readRecovery, removeRecovery, type Current, type Snapshot } from '../lib/adminRecovery';
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
 import { emptyDraft, sealDraft, unsealDraft, type DraftFields } from '../lib/adminDraftCrypto';
@@ -12,13 +13,10 @@ import { PreviewReturnButton } from './PreviewReturnButton';
 import { publicationErrors } from '../lib/manuscriptValidation';
 
 type Entry = { id: string; revision: number; label: string; updatedAt: string; trashedAt: string | null; publishedId: string | null };
-type Current = { id: string; revision: number; publishedId: string | null };
 type Reply = { id: string; revision: number; body: string; label: string; novelId?: string; publishedId: string | null };
 type Props = { userId: string; onPublished: () => void; leaveGuard: React.MutableRefObject<(() => Promise<boolean>) | null> };
 
-type LockedEdit = { ciphertext: Promise<string>; current: Current | null };
-// Scoped to this page, surviving a transient sign-out without writing plaintext.
-const lockedEdits = new Map<string, LockedEdit>();
+type Recovery = Awaited<ReturnType<typeof recoveries>>['rows'][number];
 export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const [password, setPassword] = useState('');
   const [unlocked, setUnlocked] = useState(false);
@@ -50,7 +48,14 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const op = useRef<string | null>(null);
   const operationKey = 'ari-draft-publication:' + userId;
   const passwordRef = useRef('');
-  const recovery = useRef<LockedEdit | null>(lockedEdits.get(userId) ?? null);
+  const [writer] = useState(() => ({ current: recoveryWriter(userId) }));
+  const durable = useRef(false);
+  const [candidates, setCandidates] = useState<Recovery[]>([]);
+  const [selected, setSelected] = useState<Recovery | null>(null);
+  const [comparison, setComparison] = useState<{ local: Snapshot; server?: DraftFields; same: boolean } | null>(null);
+  const [backup, setBackup] = useState('');
+  const [pendingRecovery, setPendingRecovery] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const context = (id: string, kind: string) => JSON.stringify(['ari-draft-v1', userId, id, kind]);
   async function call(action: string, args: Record<string, unknown> = {}) {
     if (!supabase) throw new Error('offline');
@@ -67,16 +72,36 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     return data;
   }
   const preserve = () => {
-    if ((dirtyRef.current || op.current) && passwordRef.current) {
-      const ciphertext = sealDraft(fieldsRef.current, passwordRef.current, context('recovery', 'body'));
-      void ciphertext.catch(() => {});
-      recovery.current = { ciphertext, current: currentRef.current };
-      lockedEdits.set(userId, recovery.current);
+    if (durable.current) return;
+    if (!dirtyRef.current || !passwordRef.current) return;
+    const generation = editVersion.current;
+    const slot = writer.current;
+    durable.current = false; setPendingRecovery(true);
+    setBackup('端末に暗号化して退避中…');
+    void slot.save({ fields: fieldsRef.current, current: currentRef.current, generation }, passwordRef.current)
+      .then(() => {
+        if (writer.current === slot && editVersion.current === generation) { durable.current = true; setBackup('端末に暗号化して退避済み'); }
+      }, () => {
+        if (writer.current === slot) setBackup('端末への退避に失敗しました。この画面を閉じずに保存してください。');
+      });
+  };
+  const finishRecovery = () => {
+    durable.current = false;
+    const old = writer.current;
+    writer.current = recoveryWriter(userId);
+    setPendingRecovery(false); setRecovering(false); setBackup('');
+    const cleanup = [old.clear()];
+    if (selected && recovering) {
+      const saved = selected;
+      cleanup.push(removeRecovery(saved).then(() => setCandidates(items => items.filter(r => r.id !== saved.id))));
     }
+    setSelected(null); setComparison(null);
+    void Promise.all(cleanup).catch(() => setBackup('保存済みですが端末に退避データが残っている可能性があります。'));
   };
   const lock = () => {
     preserve();
     generation.current++;
+    setCandidates([]); setSelected(null); setComparison(null); setRecovering(false); setHint('');
     setLoginEmail(''); setLoginPassword(''); setReauth(false);
     passwordRef.current = '';
     setPassword(''); setUnlocked(false); setEntries([]); setCurrent(null); setBaseline(''); setFields(emptyDraft());
@@ -110,11 +135,11 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     return () => { active = false; window.clearInterval(timer); };
   }, [unlocked, userId]);
   useEffect(() => {
-    if (!dirty) return;
+    if (!dirty && !pendingRecovery && !uncertain) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  }, [dirty, pendingRecovery, uncertain]);
   async function run(fn: (valid: () => boolean) => Promise<void>) {
     if (running.current) return;
     running.current = true; setBusy(true);
@@ -132,7 +157,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
         setMessage('公開結果を確認してから移動してください。');
         return false;
       }
-      if (recovery.current && !unlocked) {
+      if (pendingRecovery && !unlocked && !durable.current) {
         setMessage('未保存の原稿があります。解除して保存してください。');
         return false;
       }
@@ -159,18 +184,20 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       if (!valid()) return;
       check = await call('key_register', { encrypted_body: ciphertext }) as { ciphertext: string };
     }
+    if (!valid()) return;
     const verified = await unsealDraft<string>(check.ciphertext, password, context('key', 'check'));
     if (verified !== 'verified') throw new Error('解除情報を確認できませんでした。');
+    if (!valid()) return;
     await refresh(password, valid);
     if (!valid()) return;
-    if (recovery.current) {
-      const saved = recovery.current;
-      const value = await unsealDraft<DraftFields>(await saved.ciphertext, password, context('recovery', 'body'));
-      if (!valid()) return;
-      setBaseline(value.body); setFields(value); setCurrent(saved.current); setDirty(!op.current);
-      if (op.current) { setConfirm(true); setPreview(true); }
-      setMessage('このタブの未保存原稿を復元しました。');
-    } else setMessage('');
+    await writer.current.flush();
+    const local = await recoveries(userId);
+    if (!valid()) return;
+    writer.current = recoveryWriter(userId);
+    setCandidates(local.rows);
+    setBackup(local.offline ? '端末の復旧領域を利用できません。' : '');
+    durable.current = false; setPendingRecovery(local.rows.length > 0 && local.offline); setSaveFailed(false);
+    setMessage('');
     const pending = sessionStorage.getItem(operationKey);
     if (pending) {
       type Pending = { operation: string; current: Current };
@@ -193,7 +220,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     }
     if (op.current) { setUncertain(true); setMessage('公開結果を確認してください。'); }
     if (!valid()) return;
-    lockedEdits.delete(userId); recovery.current = null;
+
     passwordRef.current = password; setPassword(''); setUnlocked(true);
   });
   const editVersion = useRef(0);
@@ -202,9 +229,10 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     editVersion.current++;
     fieldsRef.current = { ...fieldsRef.current, ...patch };
     dirtyRef.current = true;
-    setFields(fieldsRef.current); setDirty(true); setConfirm(false); setMessage('');
+    setBackup(''); durable.current = false; setFields(fieldsRef.current); setDirty(true); setConfirm(false); setMessage('');
   };
   async function save(valid: () => boolean, snapshot = fields, target = current, automatic = false): Promise<Current | null> {
+    if (recovering && !window.confirm('確認した復旧内容を保存しますか？')) return null;
     const version = editVersion.current;
     const id = target?.id ?? crypto.randomUUID();
     const secret = passwordRef.current;
@@ -218,15 +246,16 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     }) as Reply;
     if (!valid()) return null;
     const next = { id: r.id, revision: r.revision, publishedId: target?.publishedId ?? null };
-    setCurrent(next);
+    currentRef.current = next; setCurrent(next);
     setEntries(list => list.map(row => row.id === next.id ? { ...row, revision: next.revision, title: snapshot.title } : row));
     if (version !== editVersion.current) return null;
-    dirtyRef.current = false; setSaveFailed(false);
+    dirtyRef.current = false; setSaveFailed(false); finishRecovery();
     setDirty(false); setMessage('保存済み ' + new Date().toLocaleTimeString());
     return next;
   }
   const open = (id: string) => void run(async valid => {
     if (dirtyRef.current && !await save(valid)) return;
+    if (!valid()) return;
     const r = await call('get', { draft_id: id }) as Reply;
     const value = await unsealDraft<DraftFields>(r.body, passwordRef.current, context(id, 'body'));
     if (!valid()) return;
@@ -242,12 +271,17 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   };
   const saveClick = () => void run(async valid => { await save(valid); if (valid()) await refresh(passwordRef.current, valid); });
   useEffect(() => {
-    if (!unlocked || !dirty || busy || confirm || saveFailed) return;
+    if (!unlocked || !dirty) return;
+    const timer = window.setTimeout(preserve, 550);
+    return () => window.clearTimeout(timer);
+  }, [unlocked, dirty, fields, current]);
+  useEffect(() => {
+    if (!unlocked || !dirty || busy || confirm || saveFailed || recovering) return;
     const timer = window.setTimeout(() => {
       void run(async valid => { await save(valid, fields, current, true); if (valid()) await refresh(passwordRef.current, valid); });
     }, 5000);
     return () => window.clearTimeout(timer);
-  }, [unlocked, dirty, busy, confirm, fields, current, saveFailed]);
+  }, [unlocked, dirty, busy, confirm, fields, current, saveFailed, recovering]);
   const prepare = () => void run(async valid => {
     if (!fields.title.trim() || !fields.body.trim() || !fields.author.trim()) throw new Error('タイトル、本文、作者名を入力してください。');
     const next = dirty || !current ? await save(valid) : current;
@@ -286,6 +320,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       if (!saved) return;
       revision = saved.revision;
     }
+    if (!valid()) return;
     await call(action, { draft_id: entry.id, expected_revision: revision });
     if (!valid()) return;
     if (current?.id === entry.id) resetEditor();
@@ -300,10 +335,36 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (!current || !window.confirm('選んだ版を編集欄に復元しますか？')) return;
     let target = current;
     if (dirty) { const saved = await save(valid); if (!saved) return; target = saved; }
+    if (!valid()) return;
     const r = await call('revision', { draft_id: target.id, restore_revision: revision }) as Reply;
     const value = await unsealDraft<DraftFields>(r.body, passwordRef.current, context(target.id, 'body'));
-    if (valid()) { editVersion.current++; setFields(value); setDirty(true); setHistory(null); setConfirm(false); setPreview(false); }
+    if (valid()) { editVersion.current++; dirtyRef.current = true; fieldsRef.current = value; currentRef.current = target; setFields(value); setDirty(true); setHistory(null); setConfirm(false); setPreview(false); }
   });
+  const inspect = (item: Recovery) => void run(async valid => {
+    if (dirty || uncertain) return;
+    const secret = passwordRef.current;
+    const local = await readRecovery(userId, item, secret);
+    if (!valid()) return;
+    let server: DraftFields | undefined;
+    let same = false;
+    if (local.current) {
+      try {
+        const r = await call('get', { draft_id: local.current.id }) as Reply & { trashedAt?: string };
+        if (!valid()) return;
+        server = await unsealDraft<DraftFields>(r.body, secret, context(r.id, 'body'));
+        same = !r.trashedAt && r.revision === local.current.revision && !r.publishedId;
+      } catch { /* Missing, unreadable or inaccessible originals can only be copied. */ }
+    }
+    if (valid()) { setSelected(item); setComparison({ local, server, same }); }
+  });
+  const resume = () => {
+    if (!comparison || dirty || busy || uncertain) return;
+    const { local, same } = comparison;
+    resetEditor(); setComparison(null); setRecovering(true);
+    setBaseline(local.fields.body); setFields(local.fields); setCurrent(same ? local.current : null);
+    editVersion.current++; dirtyRef.current = true; fieldsRef.current = local.fields; currentRef.current = same ? local.current : null; setDirty(true);
+    setMessage(same ? '復旧内容を確認して保存してください。' : '新しい下書きとして復旧しました。確認して保存してください。');
+  };
   const renewLogin = () => void run(async valid => {
     if (!supabase) return;
     const { data: before } = await supabase.auth.getUser();
@@ -325,8 +386,25 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       <input type="password" autoComplete="current-password" required value={loginPassword} onChange={e => setLoginPassword(e.target.value)} aria-label="管理者パスワード" />
       <button disabled={busy}>本人確認</button>
     </form>}
-    <form onSubmit={e => { e.preventDefault(); unlock(); }}><input type="password" autoComplete="off" value={password} onChange={e => setPassword(e.target.value)} aria-label="解除用パスフレーズ" /><button disabled={busy}>原稿を開く</button></form><p role="status">{message}</p></section>;
+    <form onSubmit={e => { e.preventDefault(); unlock(); }}><input type="password" autoComplete="off" value={password} onChange={e => setPassword(e.target.value)} aria-label="解除用パスフレーズ" /><button disabled={busy}>原稿を開く</button></form><p role="status">{message} {backup}</p></section>;
   return <section className="admin-drafts"><h2>自分の原稿</h2><button onClick={lock}>施錠する</button>
+    {backup && <p role="status">{backup}</p>}
+    {candidates.length > 0 && !uncertain && !recovering && <details className="draft-recovery" open>
+      <summary>未保存の退避原稿があります（{candidates.length}件）</summary>
+      {candidates.map(item => <div key={item.id}>{new Date(item.updated).toLocaleString()}
+        <button disabled={busy || dirty} onClick={() => inspect(item)}>内容を比較</button>
+      </div>)}
+      {comparison && selected && <>
+        <p>{comparison.same ? '保存元と同じ版です。' : '元の原稿を変更せず、別の下書きとして復旧します。'}</p>
+        <Comparison local={comparison.local.fields} server={comparison.server} />
+        <button disabled={busy || dirty} onClick={resume}>続きを編集する</button>
+        <button disabled={busy || dirty} onClick={() => void run(async valid => {
+          if (!window.confirm('この端末の選択した退避データだけを破棄しますか？')) return;
+          await removeRecovery(selected);
+          if (valid()) { setCandidates(rows => rows.filter(r => r.id !== selected.id)); setSelected(null); setComparison(null); }
+        })}>この退避だけを破棄</button>
+      </>}
+    </details>}
     <p role="status">{message} {dirty && (busy ? '処理中…' : '未保存の変更があります。')}
       {saveFailed && dirty && !busy && ' 自動保存を一時停止しました。「保存」で再試行してください。'}</p>
     {reauth && <form onSubmit={e => { e.preventDefault(); renewLogin(); }}>
@@ -337,7 +415,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     </form>}
     <button disabled={busy || uncertain} onClick={() => void run(async valid => {
       if (dirtyRef.current && !await save(valid)) return;
-      resetEditor();
+      if (valid()) resetEditor();
     })}>新しい下書き</button>
     <div className="draft-workspace"><div className="draft-list"><h3>原稿一覧</h3>
     <ul>{entries.map(e => <li key={e.id}><strong>{e.title || '無題'}</strong><div className="admin-meta">{e.trashedAt ? 'ごみ箱' : e.publishedId ? '公開済み' : '下書き'}　{new Date(e.updatedAt).toLocaleString()}</div>
@@ -380,4 +458,11 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     </fieldset>
     </div></div>
   </section>;
+}
+
+function Comparison({ local, server }: { local: DraftFields; server?: DraftFields }) {
+  return <div className="draft-compare">{[local, server].map((draft, index) => draft && <div key={index}>
+    <strong>{index ? 'サーバーの原稿' : '手元の原稿'}</strong>
+    <pre>{[draft.title, draft.description, draft.author, draft.authorMessage, draft.authorIndentMode, draft.body].join('\n')}</pre>
+  </div>)}</div>;
 }
