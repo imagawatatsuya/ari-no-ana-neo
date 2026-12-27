@@ -28,6 +28,7 @@ export function peekNovelReadCache(id: string): NovelReadCacheEntry | null {
 
 export function writeNovelReadCache(id: string, novel: Novel, comments: Comment[]): void {
   cache.delete(id);
+  if (novel.isHidden) return;
   cache.set(id, { novel, comments, fetchedAt: Date.now() });
   while (cache.size > MAX_CACHE_ENTRIES) {
     const oldest = cache.keys().next().value;

@@ -1,12 +1,12 @@
 import { NovelListState } from '../../types';
 import {
-  readNovelListCache,
+  clearNovelListCache, listGeneration, readNovelListCache,
   writeNovelListCache,
   novelListParamsKey,
   type NovelListCacheEntry,
 } from '../../lib/cache/novelListCache';
 import { fetchNovelListPage, NovelListQueryParams, type InitialHomeRpc } from '../../services/supabase/novelQueries';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 declare global {
   interface Window { __ariFastHomeRequest?: InitialHomeRpc }
@@ -40,114 +40,46 @@ const stateFromCache = (cached: NovelListCacheEntry): NovelListState =>
 export function useNovelList(
   enabled: boolean,
   params: NovelListQueryParams,
+  revision: number,
 ): { listState: NovelListState; totalCount: number; refresh: () => void } {
   const [listState, setListState] = useState<NovelListState>({ status: 'loading' });
   const [totalCount, setTotalCount] = useState(0);
-  const requestIdRef = useRef(0);
+  const [retry, setRetry] = useState(0);
   const paramsKey = novelListParamsKey(params);
-  const initialMatch = params.page === 1 && !params.search.trim() && !params.isRyuseigai && params.pageSize === 20;
-  const initialRpc = useRef<InitialHomeRpc | undefined>(undefined);
-  const visited = useRef(false);
+  const initial = useRef<{ generation: number; request?: InitialHomeRpc }>();
 
-  // ページ切替時にペイント前へ古い一覧を消す（別ページの作品が一瞬見えるのを防ぐ）
   useLayoutEffect(() => {
+    let cancelled = false;
+    const generation = listGeneration();
+    const current = () => !cancelled && generation === listGeneration();
+    const cached = enabled && readNovelListCache(params);
+    setListState(cached ? stateFromCache(cached) : { status: 'loading' });
+    setTotalCount(cached ? cached.totalCount : 0);
     if (!enabled) return;
 
-    const cached = readNovelListCache(params);
-    if (cached) {
-      setListState(stateFromCache(cached));
-      setTotalCount(cached.totalCount);
-    } else {
-      setListState({ status: 'loading' });
+    const home = params.page === 1 && !params.search.trim() && !params.isRyuseigai && params.pageSize === 20;
+    if (!initial.current) {
+      initial.current = { generation, request: home ? window.__ariFastHomeRequest : undefined };
+      if (home) delete window.__ariFastHomeRequest;
     }
-  }, [enabled, paramsKey]);
-
-  useEffect(() => {
-    if (!enabled) return;
-
-    const requestId = ++requestIdRef.current;
-    if (!visited.current) {
-      visited.current = true;
-      if (initialMatch && window.__ariFastHomeRequest) {
-        initialRpc.current = window.__ariFastHomeRequest;
-        delete window.__ariFastHomeRequest;
-      }
-    }
-    const pending = initialMatch ? initialRpc.current : undefined;
-
-    const load = async () => {
-      const result = await fetchNovelListPage(params, pending);
-      if (initialRpc.current === pending) initialRpc.current = undefined;
-      if (requestId !== requestIdRef.current) return;
-
-      if (result.ok) {
-        writeNovelListCache(params, result.items, result.totalCount);
-        if (result.totalCount === 0) {
-          setListState({ status: 'empty' });
-          setTotalCount(0);
-        } else {
-          setListState({
-            status: 'success',
-            items: result.items,
-            totalCount: result.totalCount,
-          });
-          setTotalCount(result.totalCount);
-        }
-        return;
-      }
-
-      const cached = readNovelListCache(params);
-      if (cached) {
-        setListState(stateFromCache(cached));
-        setTotalCount(cached.totalCount);
-        return;
-      }
-
-      setListState({ status: 'error', message: result.message });
+    const pending = home && initial.current.generation === generation ? initial.current.request : undefined;
+    const fail = () => {
+      if (!current()) return;
+      clearNovelListCache();
+      setTotalCount(0);
+      setListState({ status: 'error', message: '一覧の取得に失敗しました。もう一度お試しください。' });
     };
+    void fetchNovelListPage(params, pending).then(result => {
+      if (!current()) return;
+      if (!result.ok) return fail();
+      writeNovelListCache(params, result.items, result.totalCount);
+      setTotalCount(result.totalCount);
+      setListState(result.totalCount ? { status: 'success', items: result.items, totalCount: result.totalCount } : { status: 'empty' });
+    }).catch(fail).finally(() => {
+      if (initial.current?.request === pending) initial.current = { generation };
+    });
+    return () => { cancelled = true; };
+  }, [enabled, paramsKey, revision, retry]);
 
-    void load();
-    return () => { ++requestIdRef.current; };
-    // paramsKey が変わったときだけ再取得（params オブジェクト参照は毎 render で変わる）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, paramsKey]);
-
-  const refresh = () => {
-    if (!enabled) return;
-
-    const requestId = ++requestIdRef.current;
-    setListState({ status: 'loading' });
-
-    void (async () => {
-      const result = await fetchNovelListPage(params);
-      if (requestId !== requestIdRef.current) return;
-
-      if (result.ok) {
-        writeNovelListCache(params, result.items, result.totalCount);
-        if (result.totalCount === 0) {
-          setListState({ status: 'empty' });
-          setTotalCount(0);
-        } else {
-          setListState({
-            status: 'success',
-            items: result.items,
-            totalCount: result.totalCount,
-          });
-          setTotalCount(result.totalCount);
-        }
-        return;
-      }
-
-      const cached = readNovelListCache(params);
-      if (cached) {
-        setListState(stateFromCache(cached));
-        setTotalCount(cached.totalCount);
-        return;
-      }
-
-      setListState({ status: 'error', message: result.message });
-    })();
-  };
-
-  return { listState, totalCount, refresh };
+  return { listState, totalCount, refresh: () => setRetry(value => value + 1) };
 }

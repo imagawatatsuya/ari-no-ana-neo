@@ -10,7 +10,7 @@ globalThis.localStorage = {
 };
 
 import { formatStarRatingFromAggregate } from './utils.ts';
-import { readNovelListCache, writeNovelListCache, novelListParamsKey } from './lib/cache/novelListCache.ts';
+import { clearNovelListCache, readNovelListCache, writeNovelListCache, novelListParamsKey } from './lib/cache/novelListCache.ts';
 import { readPostDraft } from './lib/draftStorage.ts';
 import { novelsToSummaries, LIST_NOVEL_COLUMNS, LIST_COMMENT_COLUMNS } from './features/novels/novelSummaries.ts';
 
@@ -80,7 +80,7 @@ test('novel list cache: keeps multiple parameter sets', () => {
   assert.equal(cachedB?.totalCount, 2);
 });
 
-test('novel list cache: migrates the previous single-entry format', () => {
+test('novel list cache: discards only the old cache without reading titles', () => {
   storage.clear();
   localStorage.setItem('ari_novel_list_cache_v1', JSON.stringify({
     schemaVersion: 1,
@@ -101,7 +101,11 @@ test('novel list cache: migrates the previous single-entry format', () => {
   }));
 
   const cached = readNovelListCache({ page: 1, search: '', isRyuseigai: false, pageSize: 20 });
-  assert.equal(cached?.items[0].title, '旧キャッシュ');
+  assert.equal(cached, null);
+  localStorage.setItem('draft', 'preserve');
+  clearNovelListCache();
+  assert.equal(storage.has('ari_novel_list_cache_v1'), false);
+  assert.equal(storage.get('draft'), 'preserve');
 });
 
 test('novel list cache: bounds the number of stored parameter sets', () => {
@@ -120,8 +124,10 @@ test('novel list cache: bounds the number of stored parameter sets', () => {
     writeNovelListCache({ page, search: '', isRyuseigai: false }, [item], 25);
   }
 
-  const stored = JSON.parse(localStorage.getItem('ari_novel_list_cache_v1'));
-  assert.equal(Object.keys(stored.entries).length, 20);
+  assert.equal(storage.size, 0);
+  for (let page = 1; page <= 25; page++) {
+    assert.equal(!!readNovelListCache({page, search:'', isRyuseigai:false}), page > 5);
+  }
 });
 
 test('novel list cache: invalid JSON is ignored', () => {

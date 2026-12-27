@@ -37,10 +37,8 @@
       const {data} = await openpgp.decrypt({message:await openpgp.readMessage({binaryMessage:bytes}),decryptionKeys:privateKey});
       let info = '鍵の確認成功';
       if (file) {
-        const b = JSON.parse(data);
-        const fields = ['novels','comments','admin_users','auth_ids','history','drafts','revisions','key_checks','operations','correction_backups'];
-        if (b.security_health !== true || fields.some(k=>!Array.isArray(b[k]))) throw Error();
-        info = '復号成功　作品 '+b.novels.length+' 件、感想 '+b.comments.length+' 件。DB復元試験は別途必要です。';
+        const {data:b, legacy} = await unpackSnapshot(JSON.parse(data));
+        info = (legacy ? '旧形式・世代未確認　' : '第2形式・件数照合済み　') + '復号成功　作品 '+b.novels.length+' 件、感想 '+b.comments.length+' 件。DB復元試験は別途必要です。';
       } else if (data !== sample) throw Error();
       if (create) {
         download(id+'-private.asc',armoredKey,'① 秘密鍵を隔離先に保存（持ち出し禁止）');

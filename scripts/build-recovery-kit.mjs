@@ -12,7 +12,8 @@ if (!isAbsolute(rel) && !rel.startsWith('..'+sep)) {
 }
 const source = (await read('node_modules/openpgp/dist/openpgp.min.js')).replace(/\/\/# sourceMappingURL=.*/g,'');
 const template = await read('scripts/snapshot.sql.in');
-const ui = (await read('scripts/recovery-kit.js')).replace('__TEMPLATE__', () => JSON.stringify(template));
+const format = (await read('scripts/snapshot-format.mjs')).replace(/^export /gm,'');
+const ui = format + '\n' + (await read('scripts/recovery-kit.js')).replace('__TEMPLATE__', () => JSON.stringify(template));
 const scripts = [source,ui].map(s=>s.replace(/\r\n?/g,'\n'));
 if (scripts.some(s=>/<\/script/i.test(s))) throw Error('Unexpected script end');
 const hashes = scripts.map(s=>"'sha256-"+createHash('sha256').update(s).digest('base64')+"'").join(' ');

@@ -30,10 +30,12 @@
 | `lib/manuscriptLint.ts` | `lib/manuscriptLint.ts` |
 | `lib/noteCorrection.ts` | `lib/noteCorrection.ts` |
 | `lib/formatLint.ts` | `lib/formatLint.ts` |
-| `assets/fonts/*.woff2` | `assets/fonts/*.woff2` |
+| `assets/fonts/` の ari-novel-dashes、noto-serif-jp-dashes の2書体 | 同じパス |
 | `public/licenses/OFL-Noto-Serif-JP.txt` | `public/licenses/OFL-Noto-Serif-JP.txt` |
 
-React 19 に合わせ、同期時に `AnnotationTools.tsx` と `ManuscriptEditor.tsx` のテキストエリアの参照型に `null` を加える。新しい依存ファイルを追加したら、コピー処理と `git add` の両方を見直す。
+React 19 に合わせ、同期時に `AnnotationTools.tsx` と `ManuscriptEditor.tsx` のテキストエリアの参照型に `null` を加える。同期先の `sync-editor.mjs` が取得とステージを同じ許可リストで管理する。改行と参照型を調整した各ファイルの SHA-256、字下げライブラリの固定版、取り込み元コミットを `public/editor-source.json` に記録する。表示用ファイルに差分がないときは元コミットの記録を維持する。
+
+同期時と Pages のビルド前に `node sync-editor.mjs --check` を実行する。未許可の依存やハッシュの不一致で停止した場合は、既存の公開版を保ったまま差分を調べる。静的検査だけでは任意の通信を防げないため、本体側でも共有コードの変更をレビューする。
 
 同期されないものは preview-editor 独自領域として管理する。
 

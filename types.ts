@@ -21,7 +21,7 @@ export type NovelListState =
 
 export type SubmitResult =
   | { ok: true; novelId: string; notice?: string }
-  | { ok: false; message: string };
+  | { ok: false; message: string; rejected?: boolean };
 
 export interface Comment {
   id: string;

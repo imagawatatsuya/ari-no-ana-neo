@@ -286,11 +286,14 @@ async function fetchNovelForReadFromSupabase(
     return { ok: false, message: novelError?.message ?? '作品の取得に失敗しました。', unavailable };
   }
 
+  if (novelData.id !== id || typeof novelData.is_hidden !== 'boolean') {
+    return { ok:false, message:'作品の公開状態を確認できません。' };
+  }
   const novel = mapReadNovel(novelData as NovelReadRow);
   notifyNovelListeners(slot, novel);
 
   const { data: commentsData, error: commentsError } = await commentsPromise;
-  if (commentsError) {
+  if (commentsError || commentsData?.some(row => row.novel_id !== id)) {
     return { ok: true, novel, comments: [], commentsFailed: true };
   }
 

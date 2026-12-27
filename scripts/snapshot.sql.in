@@ -1,5 +1,13 @@
-select encode(extensions.pgp_pub_encrypt(protected_backup::text, extensions.dearmor('__PUBLIC_KEY__
-')), 'base64') as encrypted_backup from (select jsonb_build_object(
+select encode(extensions.pgp_pub_encrypt(jsonb_build_object(
+ 'format', 2, 'payload', payload,
+ 'sha256', encode(sha256(convert_to(payload, 'UTF8')), 'hex')
+)::text, extensions.dearmor('__PUBLIC_KEY__
+')), 'base64') as encrypted_backup from (
+ select (protected_backup || jsonb_build_object(
+   'generation', gen_random_uuid(), 'created', statement_timestamp(),
+   'counts', (select jsonb_object_agg(key, jsonb_array_length(value))
+              from jsonb_each(protected_backup - 'security_health'))
+ ))::text as payload from (select jsonb_build_object(
  'novels',coalesce((select jsonb_agg(to_jsonb(t)) from public.novels t),'[]'::jsonb),
  'comments',coalesce((select jsonb_agg(to_jsonb(t)) from public.comments t),'[]'::jsonb),
  'admin_users',coalesce((select jsonb_agg(to_jsonb(t)) from public.admin_users t),'[]'::jsonb),
@@ -8,7 +16,7 @@ select encode(extensions.pgp_pub_encrypt(protected_backup::text, extensions.dear
  'operations',coalesce((select jsonb_agg(to_jsonb(t)) from draft_internal.operations t),'[]'::jsonb),
  'key_checks',coalesce((select jsonb_agg(to_jsonb(t)) from draft_internal.key_checks t),'[]'::jsonb),
  'correction_backups',coalesce((select jsonb_agg(to_jsonb(t)) from draft_internal.correction_backups t),'[]'::jsonb),
- 'auth_ids',(select jsonb_agg(u.id) from auth.users u join public.admin_users a on a.user_id=u.id),
- 'history',(select jsonb_agg(version) from private.app_migrations),
+ 'auth_ids',coalesce((select jsonb_agg(u.id) from auth.users u join public.admin_users a on a.user_id=u.id),'[]'::jsonb),
+ 'history',coalesce((select jsonb_agg(version) from private.app_migrations),'[]'::jsonb),
  'security_health',public.security_health()
-) as protected_backup) q;
+) as protected_backup) q) sealed;

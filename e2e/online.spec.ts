@@ -39,6 +39,7 @@ test('online admin checks membership and clears hidden reads after logout', asyn
   await page.evaluate(() => { history.pushState({}, '', '/read/hidden-1'); window.dispatchEvent(new PopStateEvent('popstate')); });
   await expect(page.locator('.article-title')).toHaveText('管理者だけの作品');
   await expect(page.locator('link[rel="canonical"], #seo-jsonld')).toHaveCount(0);
+  expect(await page.locator('head').innerHTML()).not.toMatch(/管理者だけの作品|非表示本文/);
   const otherTab = await page.context().newPage();
   await otherTab.goto('/');
   await otherTab.getByRole('button', { name: 'ログアウト', exact: true }).click();
@@ -529,4 +530,112 @@ test('投稿の応答待ちに別タブが保存した新版は削除しない',
   await expect(page).toHaveURL(/\/$/);
   await other.reload();
   await expect(other.locator(selector)).toHaveValue('送信後の変更');
+});
+
+test('復帰時の古い応答と別タブでの非表示化を分離する', async ({page}) => {
+  let calls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const canary = 'SYNTHETIC-OLD-TITLE';
+  const logs: string[] = [];
+  page.on('console', event => logs.push(event.text()));
+  await page.addInitScript(() => {
+    localStorage.setItem('ari_novel_list_cache_v1','invalid');
+    localStorage.setItem('other-draft','keep');
+  });
+  await page.route('http://127.0.0.1:54329/**', async route => {
+    if (!route.request().url().includes('list_public_novels')) return route.fulfill({json:[]});
+    const n = ++calls;
+    if (n === 2) await gate;
+    if (n >= 3) return route.fulfill({status:403,json:{message:canary}});
+    return route.fulfill({json:[{id:'old',title:canary,author:'架空',date:'2026-01-01',total_count:1}]});
+  });
+  await page.goto('/');
+  await expect(page.locator('#root').getByText(canary)).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+  await expect.poll(()=>calls).toBe(2);
+  await page.evaluate(() => {
+    const channel = new BroadcastChannel('ari-visibility-v1');
+    channel.postMessage('refresh'); channel.close();
+  });
+  await expect(page.getByText(/一覧の取得に失敗/)).toBeVisible();
+  release();
+  await page.waitForLoadState('networkidle');
+  expect(await page.content()).not.toContain(canary);
+  expect(logs.join('')).not.toContain(canary);
+  expect(page.url()).not.toContain(canary);
+  expect(await page.evaluate(()=>[localStorage.getItem('ari_novel_list_cache_v1'),localStorage.getItem('other-draft')])).toEqual([null,'keep']);
+  expect(calls).toBe(3);
+});
+
+test('明確な拒否では再照合せず原稿を保持する',async({page})=>{
+  let probes = 0;
+  page.on('dialog', dialog => dialog.accept());
+  await page.route('http://127.0.0.1:54329/**', async route=>{
+    const req = route.request();
+    if (new URL(req.url()).pathname.endsWith('/novels')) {
+      if (req.method() === 'POST') return route.fulfill({status:403,json:{code:'42501',message:'secret-rejection'}});
+      probes++;
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.goto('/post');
+  await page.locator('.form-table input[type=text]').first().fill('架空投稿');
+  const body = page.locator('textarea[maxlength="100000"]');
+  await body.fill('拒否時にも残す原稿');
+  await expect(page.getByText(/この端末に保存済み/)).toBeVisible();
+  await page.getByRole('tab',{name:'プレビュー'}).click();
+  await page.getByRole('button',{name:'投稿する'}).click();
+  await expect(page.getByText(/今回の投稿は拒否/)).toBeVisible();
+  expect(await page.content()).not.toContain('secret-rejection');
+  await expect(page.getByText(/前の投稿結果が未確認/)).toHaveCount(0);
+  expect(probes).toBe(0);
+  await page.reload();
+  await expect(body).toHaveValue('拒否時にも残す原稿');
+});
+
+test('通信失敗時は作品を隠し、再取得後に未送信の感想を戻す',async({page})=>{
+  let down = false;
+  await page.route('http://127.0.0.1:54329/**',async route=>{
+    if(new URL(route.request().url()).pathname.endsWith('/novels')) {
+      return route.fulfill(down ? {status:403,json:{message:'canary-failure'}} :
+        {json:{id:'retain',title:'一時作品',author:'架空',body:'校正用テスト本文',is_hidden:false,date:'2026-01-01'}});
+    }
+    return route.fulfill({json:[]});
+  });
+  await page.goto('/read/retain');
+  const area = page.locator('.comment-form textarea');
+  await area.fill('未送信の感想');
+  down = true;
+  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+  const retry = page.getByRole('button',{name:'再読み込み'});
+  await expect(retry).toBeVisible();
+  expect(await page.content()).not.toMatch(/一時作品|校正用テスト本文|canary-failure/);
+  down = false;
+  await retry.click();
+  await expect(area).toHaveValue('未送信の感想');
+});
+
+test('ブラウザで戻るときに保存を確認し、キャンセル後も再試行できる',async({page})=>{
+  await page.route('http://127.0.0.1:54329/**',route=>route.fulfill({json:[]}));
+  await page.goto('/');
+  const post = page.locator('#root').getByRole('link',{name:/新規投稿/}).first();
+  await post.click();
+  const area = page.locator('textarea[maxlength="100000"]');
+  await area.fill('保存した架空の原稿');
+  await expect(page.getByText(/この端末に保存済み/)).toBeVisible();
+  await page.goBack();
+  await expect(post).toBeVisible();
+  await post.click();
+  await expect(area).toHaveValue('保存した架空の原稿');
+  await page.getByLabel('この端末に保存しない').check();
+  await area.fill('保存しない架空の原稿');
+  const prompt = page.waitForEvent('dialog');
+  await page.evaluate(()=>history.back());
+  await (await prompt).dismiss();
+  await expect(area).toHaveValue('保存しない架空の原稿');
+  await expect(page).toHaveURL(/post$/);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.goBack();
+  await expect(post).toBeVisible();
 });

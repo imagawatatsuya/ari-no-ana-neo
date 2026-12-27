@@ -1,5 +1,6 @@
+import { unpackSnapshot, compareGenerations } from './snapshot-format.mjs';
 // Local, in-memory restore drill for operator-created PGP snapshots. Only aggregate output.
-import { verifyRelationships, migrations } from './verify-recovery.mjs';
+import { rehearse, verifyRelationships, migrations } from './verify-recovery.mjs';
 import { PGlite } from '@electric-sql/pglite';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -29,18 +30,23 @@ async function readKey() {
   return pgp.decryptKey({ privateKey: await pgp.readPrivateKey({ armoredKey: key.privateKey }), passphrase: unprotect.stdout.trim() });
 }
 
-async function readProtectedBackup() {
-  const privateKey = await readKey();
-  const message = await pgp.readMessage({ binaryMessage: new Uint8Array(await readFile(process.argv[3])) });
+async function readProtectedBackup(privateKey, path) {
+  const message = await pgp.readMessage({ binaryMessage: new Uint8Array(await readFile(path)) });
   const { data } = await pgp.decrypt({ message, decryptionKeys: privateKey, format: 'utf8' });
-  const backup = JSON.parse(data);
-  assert.equal(backup.security_health, true);
-  for (const name of ['novels','comments','admin_users','drafts','revisions','operations','key_checks']) assert.ok(Array.isArray(backup[name]), name);
-  return backup;
+  return unpackSnapshot(JSON.parse(data));
 }
 
 async function verify() {
-  const backup = await readProtectedBackup();
+  const key = await readKey();
+  const current = await readProtectedBackup(key, process.argv[3]);
+  const {data:backup, legacy} = current;
+  const index = process.argv.indexOf('--previous');
+  const previous = index < 0 ? null : await readProtectedBackup(key, process.argv[index+1]);
+  const decreases = previous ? compareGenerations(current,previous) : [];
+  if (!legacy) {
+    assert.deepEqual([...backup.history].sort(),[...migrations].sort());
+    await rehearse(backup,backup);
+  }
   const db = new PGlite();
   let stage = 'schema';
   try {
@@ -120,8 +126,9 @@ async function verify() {
     assert.equal((await db.query('select count(*)::int as n from public.novels where is_hidden')).rows[0].n,0);
     await assert.rejects(db.query('select 1 from draft_internal.correction_backups'));
     assert.equal(counts.divergent,0);
-    if (missingMigrations.length) process.exitCode=1;
-    console.log(JSON.stringify({verified:!missingMigrations.length,missingMigrations,novels:backup.novels.length,comments:backup.comments.length,missing:tables.filter(k=>!Array.isArray(backup[k])),counts}));
+    const verified = !legacy && !missingMigrations.length && !decreases.length;
+    if (!verified) process.exitCode=1;
+    console.log(JSON.stringify({verified,legacy,comparison:!!previous,decreases,liveRecovery:false,missingMigrations,novels:backup.novels.length,comments:backup.comments.length,missing:tables.filter(k=>!Array.isArray(backup[k])),counts}));
   } catch { console.log('failed at '+stage); process.exitCode=1; }
   finally { await db.close(); }
 }
