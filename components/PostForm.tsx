@@ -99,8 +99,10 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
     setMode('preview');
   };
 
+  const inFlight = useRef(false);
+  const volatilePost = useRef<{content:string; id:string}>();
   const handleSubmit = async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || inFlight.current) return;
     if (publicationErrors(body).length) {
       setFormMessage({ type: 'error', text: '原稿の点検にエラーがあります。編集画面で確認してください。' });
       setMode('input');
@@ -116,10 +118,22 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
     }
 
     setFormMessage(null);
+    inFlight.current = true;
     setIsSubmitting(true);
     try {
+      let id: string | undefined;
+      try { id = await local.submissionId(); }
+      catch {
+        setFormMessage({type:'error',text:'端末の下書きの保存状態を確認してください。競合時は別の原稿として保存してください。'});
+        setIsSubmitting(false); return;
+      }
+      const content = JSON.stringify(fields);
+      if (!id) {
+        if (volatilePost.current?.content !== content) volatilePost.current = {content,id:crypto.randomUUID()};
+        id = volatilePost.current.id;
+      }
       const result = await onPost({
-        id: Date.now().toString(),
+        id,
         title: title.trim(),
         description: description.trim() || undefined,
         authorMessage: authorMessage.trim() || undefined,
@@ -150,6 +164,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
       setFormMessage({ type: 'error', text: '投稿中にエラーが発生しました。入力内容は保持されています。' });
       setIsSubmitting(false);
     }
+    finally { inFlight.current = false; }
   };
 
   const clearForm = () => {
@@ -169,7 +184,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
     const hasContent = Boolean(
       title || description || authorMessage || name || body || authorIndentMode !== 'none',
     );
-    if ((hasContent || local.current) && !window.confirm('入力中の内容を消去しますか？下書きも消えます。')) return;
+    if ((hasContent || local.current) && !window.confirm(local.disabled ? '入力欄を消去しますか？以前の保存分は残ります。' : '入力中の内容を消去しますか？下書きも消えます。')) return;
     setClearing(true);
     if (await local.clear(false)) { clearForm(); setFormMessage(null); }
     setClearing(false);

@@ -52,6 +52,13 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const running = useRef(false);
   const op = useRef<string | null>(null);
   const operationKey = 'ari-draft-publication:' + userId;
+  const [pendingNotice,setPendingNotice] = useState('');
+  const pendingKey = useRef('');
+  function forgetOperation() {
+    if (pendingKey.current === operationKey) sessionStorage.removeItem(operationKey);
+    else if (pendingKey.current) localStorage.removeItem(pendingKey.current);
+    pendingKey.current = '';
+  }
   const passwordRef = useRef('');
   const [writer] = useState(() => ({ current: recoveryWriter(userId) }));
   const durable = useRef(false);
@@ -240,36 +247,57 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     setBackup(local.offline ? '端末の復旧領域を利用できません。' : '');
     durable.current = false; setPendingRecovery(local.rows.length > 0 && local.offline); setSaveFailed(false);
     setMessage('');
-    let pending: string | null;
-    try { pending = sessionStorage.getItem(operationKey); }
-    catch { pending = null; setMessage('端末の保存領域を利用できないため公開できません。'); }
-    if (pending) {
-      type Pending = { operation: string; current: Current };
-      const saved = pending.startsWith('{') ? JSON.parse(pending) as Pending
-        : await unsealDraft<Pending>(pending, password, context('pending','operation'));
+    const keys: string[] = [];
+    try { if (sessionStorage.getItem(operationKey)) keys.push(operationKey); } catch { /* legacy only */ }
+    try { keys.push(...Object.keys(localStorage).filter(k => k.startsWith(operationKey + ':'))); }
+    catch { setMessage('端末の保存領域を利用できないため公開できません。'); }
+    type Pending = { operation: string; current: Current };
+    const retry: { key:string; saved:Pending; value:DraftFields }[] = [];
+    let unresolved = 0;
+    let published = 0;
+    op.current = null;
+    setUncertain(false);
+    for (const key of keys) {
       if (!valid()) return;
-      op.current = saved.operation;
-      const result = await call('result', { operation_id: saved.operation });
-      if (!valid()) return;
-      if (result) {
-        sessionStorage.removeItem(operationKey); op.current = null;
-        setBaseline(''); setFields(emptyDraft()); setCurrent(null); setDirty(false); setConfirm(false); setPreview(false); setUncertain(false);
-        setMessage('公開済みであることを確認しました。'); onPublished();
-      } else {
-        const r = await call('get', { draft_id: saved.current.id }) as Reply;
+      try {
+        const pending = (key === operationKey ? sessionStorage : localStorage).getItem(key);
+        if (!pending) continue;
+        const saved = key === operationKey && pending.startsWith('{') ? JSON.parse(pending) as Pending
+          : await unsealDraft<Pending>(pending,password,context('pending','operation'));
         if (!valid()) return;
-        if (r.revision !== saved.current.revision || r.publishedId) {
-          const done = await call('result', { operation_id: saved.operation });
+        if (!saved?.current?.id || !saved.operation || (key !== operationKey &&
+          key !== operationKey + ':' + saved.operation)) throw new Error();
+        let result = await call('result', {operation_id:saved.operation});
+        if (!valid()) return;
+        if (!result) {
+          const r = await call('get', {draft_id:saved.current.id}) as Reply;
           if (!valid()) return;
-          sessionStorage.removeItem(operationKey); op.current = null; setUncertain(false);
-          setMessage(done ? '公開済みであることを確認しました。' : '他の端末で更新されています。最新版を開いて確認してください。');
-          if (done) onPublished();
-        } else {
-          const value = await unsealDraft<DraftFields>(r.body, password, context(saved.current.id, 'body'));
+          if (r.revision === saved.current.revision && !r.publishedId && !r.trashedAt) {
+            const value = await unsealDraft<DraftFields>(r.body,password,context(saved.current.id,'body'));
+            retry.push({key,saved,value});
+            continue;
+          }
+          result = await call('result',{operation_id:saved.operation});
           if (!valid()) return;
-          setBaseline(value.body); setFields(value); setCurrent(saved.current); setConfirm(true); setPreview(true);
+          if (!result) { unresolved++; continue; }
         }
-      }
+        if (!(result as Reply).novelId) throw new Error();
+        pendingKey.current = key;
+        forgetOperation();
+        published++;
+      } catch { unresolved++; }
+    }
+    if (!valid()) return;
+    if (published) { setMessage('公開済みであることを確認しました。'); onPublished(); }
+    setPendingNotice([
+      unresolved ? '公開記録を確認できません（'+unresolved+'件）。記録を残しています。公開済み作品を確認してください。' : '',
+      retry.length > 1 ? 'ほかに未確定の公開が'+(retry.length-1)+'件あります。確認後に再度解除してください。' : '',
+    ].join(' '));
+    if (retry.length) {
+      const {key,saved,value} = retry[0];
+      pendingKey.current = key;
+      op.current = saved.operation;
+      setBaseline(value.body); setFields(value); setCurrent(saved.current); setConfirm(true); setPreview(true);
     }
     if (op.current) { setUncertain(true); setMessage('公開結果を確認してください。'); }
     if (!valid()) return;
@@ -361,7 +389,8 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       const operation = crypto.randomUUID();
       const encrypted = await sealDraft({ operation, current }, passwordRef.current, context('pending','operation'));
       if (!valid()) return;
-      sessionStorage.setItem(operationKey, encrypted);
+      pendingKey.current = operationKey + ':' + operation;
+      localStorage.setItem(pendingKey.current, encrypted);
       op.current = operation;
     }
     setUncertain(true);
@@ -380,7 +409,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
         result = await call('result', { operation_id: op.current }) as Reply | null;
         if (!valid()) return;
         if (!result) {
-          sessionStorage.removeItem(operationKey);
+          forgetOperation();
           op.current = null; setUncertain(false); setConfirm(false); setPreview(false);
           if (error.code === 'conflict') {
             editVersion.current++; dirtyRef.current = true; setDirty(true); setSaveFailed(true);
@@ -391,7 +420,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     }
     if (!result?.novelId) throw new Error('公開結果を確認できません。');
     if (!valid()) return;
-    sessionStorage.removeItem(operationKey);
+    forgetOperation();
     op.current = null; setUncertain(false); setConfirm(false); setCurrent(null); setBaseline(''); setFields(emptyDraft()); setPreview(false);
     setMessage('公開しました。'); onPublished(); await refreshAfter(valid);
   });
@@ -485,6 +514,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       <Comparison local={fields} server={conflict} />
       <p>手元の内容は「別の下書きとして保存」で残せます。</p></details>}
     {backup && <p role="status">{backup}</p>}
+    {pendingNotice.trim() && <p>{pendingNotice}</p>}
     {candidates.length > 0 && !uncertain && !recovering && <details className="draft-recovery" open>
       <summary>未保存の退避原稿があります（{candidates.length}件）</summary>
       {candidates.map(item => <div key={item.id}>{new Date(item.updated).toLocaleString()}

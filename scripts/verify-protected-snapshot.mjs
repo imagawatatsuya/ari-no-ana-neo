@@ -1,4 +1,5 @@
 // Local, in-memory restore drill for operator-created PGP snapshots. Only aggregate output.
+import { verifyRelationships, migrations } from './verify-recovery.mjs';
 import { PGlite } from '@electric-sql/pglite';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -99,6 +100,9 @@ async function verify() {
       if(table!=='revisions')assert.ok(backup[table].every(r=>backup.auth_ids.includes(r.owner_id)));
     }
     assert.ok(backup.drafts.every(d=>backup.key_checks.some(k=>k.owner_id===d.owner_id)));
+    stage = 'relationships';
+    await verifyRelationships(db);
+    const missingMigrations = migrations.filter(name => !backup.history.includes(name));
     stage = 'audit';
     const counts={errors:0,warningOnly:0,notes:0,margins:0,formats:0,overLength:0,A:0,B:0,C:0,D:0,divergent:0};
     for(const {body} of backup.novels) {
@@ -116,7 +120,8 @@ async function verify() {
     assert.equal((await db.query('select count(*)::int as n from public.novels where is_hidden')).rows[0].n,0);
     await assert.rejects(db.query('select 1 from draft_internal.correction_backups'));
     assert.equal(counts.divergent,0);
-    console.log(JSON.stringify({verified:true,novels:backup.novels.length,comments:backup.comments.length,missing:tables.filter(k=>!Array.isArray(backup[k])),counts}));
+    if (missingMigrations.length) process.exitCode=1;
+    console.log(JSON.stringify({verified:!missingMigrations.length,missingMigrations,novels:backup.novels.length,comments:backup.comments.length,missing:tables.filter(k=>!Array.isArray(backup[k])),counts}));
   } catch { console.log('failed at '+stage); process.exitCode=1; }
   finally { await db.close(); }
 }

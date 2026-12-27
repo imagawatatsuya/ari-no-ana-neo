@@ -514,7 +514,16 @@ const App: React.FC = () => {
       );
 
       if (error) {
-        return { ok: false, message: `文章の投稿中にエラーが発生しました: ${error.message ?? 'Supabaseへの保存に失敗しました。'}` };
+        // Compare only public fields. A collision or hidden row never confirms delivery.
+        const { data: existing } = await supabase.from('novels')
+          .select('id,title,body,author,description,author_message,author_indent_mode')
+          .eq('id', payload.id).eq('is_hidden', false).eq('is_ryuseigai', false).maybeSingle();
+        if (!existing || existing.id !== payload.id || existing.title !== payload.title ||
+          existing.body !== payload.body || existing.author !== payload.author ||
+          existing.description !== payload.description || existing.author_message !== payload.author_message ||
+          existing.author_indent_mode !== payload.author_indent_mode) {
+          return { ok: false, message: '投稿完了を確認できません。原稿は保持しています。内容を変えずに再試行してください。' };
+        }
       }
 
       clearNovelListCache();

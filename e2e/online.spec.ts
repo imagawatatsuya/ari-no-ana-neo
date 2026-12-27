@@ -188,7 +188,27 @@ test('only the original administrator can resume an interrupted correction', asy
     await expect(page.locator('#admin-edit-body')).toHaveCount(0);
   };
   await page.getByRole('button', {name:'対象作品 を編集'}).click();
+  await page.getByText(/校正の自動退避を有効/).click();
+  await page.getByLabel('退避用パスフレーズ').fill('only-for-test-recovery');
+  await page.getByText('暗号化して退避を開始').click();
   await page.locator('#admin-edit-body').fill('未保存の入力');
+  await expect(page.getByText('端末に暗号化して退避済み')).toBeVisible();
+  const stored = await page.evaluate(() => new Promise<string>((resolve,reject) => {
+    const db = indexedDB.open('ari-correction-recovery-v1');
+    db.onerror = reject;
+    db.onsuccess = () => {
+      const all = db.result.transaction('drafts').objectStore('drafts').getAll();
+      all.onsuccess = () => resolve(JSON.stringify([all.result,localStorage,sessionStorage]));
+    };
+  }));
+  expect(stored).toContain('PGP MESSAGE');
+  expect(stored).not.toContain('未保存の入力');
+  expect(stored).not.toContain('only-for-test-recovery');
+  await page.reload();
+  await page.getByLabel('退避を解除するパスフレーズ').fill('only-for-test-recovery');
+  await page.getByRole('button',{name:/内容を比較/}).click();
+  await page.getByRole('button',{name:'校正を再開',exact:true}).click();
+  await expect(page.locator('#admin-edit-body')).toHaveValue('未保存の入力');
   await logout();
   account = 2;
   await login();
@@ -424,7 +444,52 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
   await button('別の下書きとして保存').click();
   await button('公開内容を確認').click();
   await button('一般公開する').click();
-  await button('公開結果を確認・再試行').click();
-  await expect(page.getByText(/公開しました。/)).toBeVisible();
+  await expect(button('公開結果を確認・再試行')).toBeEnabled();
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find(k=>k.startsWith('ari-draft-publication:'))!;
+    localStorage.setItem(key.slice(0,key.lastIndexOf(':'))+':broken','damaged');
+  });
+  await page.reload();
+  await button('＋ 自分の原稿').click();
+  await unlock();
+  await expect(page.getByText(/公開済みであることを確認しました/)).toBeVisible();
+  await expect(page.getByText(/公開記録を確認できません/)).toBeVisible();
   expect(publications).toBe(1);
+});
+
+test('投稿応答が失われても再読み込み後に同じIDで照合する', async ({page}) => {
+  const ids: string[] = [];
+  let row: Record<string,unknown> | undefined;
+  await page.route('http://127.0.0.1:54329/**',async route => {
+    const request = route.request();
+    if (new URL(request.url()).pathname.endsWith('/novels')) {
+      if (request.method() === 'POST') {
+        const item = request.postDataJSON()[0];
+        ids.push(item.id);
+        row ??= item;
+        return route.fulfill({status:409,json:{code:'23505',message:'internal-secret-test'}});
+      }
+      if (ids.length > 1) return route.fulfill({json:[row]});
+    }
+    return route.fulfill({json:[]});
+  });
+  page.on('dialog',d=>d.accept());
+  await page.goto('/post');
+  await page.locator('.form-table input[type=text]').first().fill('架空投稿');
+  const body = page.locator('textarea[maxlength="100000"]');
+  await body.fill('架空の本文');
+  await expect(page.getByText(/この端末に保存済み/)).toBeVisible();
+  for(let i=0;i<2;i++){
+    await expect(body).toHaveValue('架空の本文');
+    await page.getByRole('tab',{name:'プレビュー'}).click();
+    await page.getByRole('button',{name:'投稿する'}).click();
+    if (!i) {
+      await expect(page.getByText(/投稿完了を確認できません/)).toBeVisible();
+      await expect(page.getByText(/internal-secret-test/)).toHaveCount(0);
+      await page.reload();
+    }
+  }
+  await expect(page).toHaveURL(/\/$/);
+  expect(ids).toHaveLength(2);
+  expect(ids[0]).toBe(ids[1]);
 });
