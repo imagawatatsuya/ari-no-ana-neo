@@ -991,8 +991,10 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
         if (index) container.querySelectorAll(`[data-margin-index="${index}"]`).forEach(el => el.classList.add('margin-related'));
       }
     };
+    // Touch-only WebKit can synthesize mouse transitions as the panel opens.
+    const canHover = window.matchMedia('(any-hover: hover)');
     const over = (event: PointerEvent) => {
-      if (event.pointerType !== 'mouse') return;
+      if (event.pointerType !== 'mouse' || !canHover.matches) return;
       const next = indexOf(event.target);
       if (hovered === next) return;
       hovered = next;
@@ -1000,7 +1002,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     };
     const out = (event: PointerEvent) => {
       if (event.pointerType !== 'mouse') return;
-      const next = indexOf(event.relatedTarget);
+      const next = canHover.matches ? indexOf(event.relatedTarget) : null;
       if (hovered === next) return;
       hovered = next;
       update();

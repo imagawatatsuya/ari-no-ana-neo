@@ -173,6 +173,7 @@ test('CRLF notes in Ryuseigai keep the reader scrollable and clean up on navigat
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto('/');
   await expect(page.locator('.entry-title-link').first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('bunsho_novels_v2') !== null)).toBe(true);
   await page.evaluate(() => {
     const key = 'bunsho_novels_v2';
     const novels = JSON.parse(localStorage.getItem(key)!);
