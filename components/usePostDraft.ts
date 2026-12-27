@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { loadLocalDrafts, postWriter, privateMode, rememberPrivate, type PostDraft, type LocalDraft } from '../lib/draftStorage';
+import { loadLocalDrafts, postWriter, preference, privateMode, rememberPrivate, type PostDraft, type LocalDraft } from '../lib/draftStorage';
 import { StaleVersion } from '../lib/draftJournal';
 
 type Status = 'loading' | 'empty' | 'saving' | 'saved' | 'failed' | 'conflict' | 'private';
@@ -42,6 +42,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     if (disabled) setStatus('private');
     else void readItems().then(items => {
       if (cancelled) return;
+      if (privateMode()) { setDisabled(true); setStatus('private'); return; }
       setRows(items);
       select(items[0]);
     }, () => {
@@ -69,6 +70,17 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     } catch { /* The atomic version check remains authoritative. */ }
   }, [disabled]);
 
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key !== preference || !privateMode()) return;
+      version.current++;
+      setDisabled(true); setRows([]); setStatus('private');
+      unsaved.current = !empty;
+      setNotice('別のタブで保存を停止しました。保存済みの原稿は残っています。');
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [empty]);
   function save(copy = false) {
     if (storageProblem.current && empty && !writer.current()) {
       void readItems().then(items => {
@@ -76,6 +88,9 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
         storageProblem.current = false; setRows(items); select(items[0]); setNotice('');
       }).catch(() => setStatus('failed'));
       return;
+    }
+    if (privateMode()) {
+      setStatus('private'); setDisabled(true); setRows([]); unsaved.current = !empty; return;
     }
     if (copy) { writer.select(); setNotice(''); }
     const ticket = ++version.current;
@@ -136,23 +151,40 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     return true;
   }
   async function toggle(value: boolean) {
-    if (value && writer.current() && !window.confirm('この原稿の端末保存分を消去して、自動保存を停止しますか？入力欄には残ります。')) return;
+
     setSwitching(true);
     if (value) {
-      setDisabled(true);
-      if (!await clear(false)) { setDisabled(false); setSwitching(false); return; }
+      await writer.flush();
+      setNotice('保存済みの下書きは残っています。消去する場合は保存を再開し、対象を選んでクリアしてください。');
     }
     try { rememberPrivate(value); } catch { setNotice('この設定は今回の画面でのみ有効です。'); }
     setDisabled(value);
     if (value) { setRows([]); setStatus('private'); unsaved.current = !empty; }
     else {
-      setStatus('empty');
+      setNotice(''); setStatus('empty');
       try { setRows(await readItems()); } catch { setStatus('failed'); }
-      if (!empty) save(true);
+      if (!empty && (!writer.current() || saved.current !== serialized)) save(true);
+      else if (writer.current() && saved.current === serialized) { unsaved.current = false; setStatus('saved'); }
+      else if (empty) writer.select();
     }
     setSwitching(false);
   }
-  return { status, switching, notice, rows, disabled, save, clear, leave, toggle, current: writer.current(),
+  async function submissionId() {
+    await writer.flush();
+    const row = writer.current();
+    if (disabled && (!row || saved.current !== serialized)) return;
+    if (disabled && row) return row.version;
+    if (!row || unsaved.current || serialized !== saved.current || status === 'conflict')
+      throw new Error('unsaved');
+    // One stable identity per committed version, shared by tabs and reloads.
+    const latest = (await loadLocalDrafts()).items.find(item => item.id === row.id);
+    if (!latest || latest.version !== row.version) {
+      setStatus('conflict'); unsaved.current = true;
+      throw new StaleVersion();
+    }
+    return row.version;
+  }
+  return { submissionId, status, switching, notice, rows, disabled, save, clear, leave, toggle, current: writer.current(),
     choose: async (row: LocalDraft) => {
       if (!await leave()) return;
       setSwitching(true);

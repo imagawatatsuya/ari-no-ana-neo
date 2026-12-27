@@ -76,3 +76,21 @@ test('読み取れない旧形式は消去せず、別タブの変更は別原�
   await expect(page.locator(body)).toHaveValue('第一の版');
   expect(await page.evaluate(() => localStorage.getItem('ari_post_draft_v1'))).toBe('broken');
 });
+
+test('別タブで保存を停止しても以前の版を消去せず、その後の入力は残さない',async ({page,context}) => {
+  await page.goto('/post');
+  await page.locator(body).fill('残す版');
+  await expect(page.getByText(/この端末に保存済み/)).toBeVisible();
+  const other = await context.newPage();
+  await other.goto('/post');
+  await expect(other.locator(body)).toHaveValue('残す版');
+  await page.getByLabel('この端末に保存しない').click();
+  await expect(other.getByLabel('この端末に保存しない')).toBeChecked();
+  await other.locator(body).fill('端末に残さない');
+  await other.reload();
+  await expect(other.locator(body)).toHaveValue('');
+  await other.getByLabel('この端末に保存しない').click();
+  await expect(other.getByText('端末の下書き（1件）')).toBeVisible();
+  await other.reload();
+  await expect(other.locator(body)).toHaveValue('残す版');
+});

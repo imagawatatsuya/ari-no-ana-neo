@@ -4,6 +4,7 @@ import { formatDate } from '../utils';
 import { FootnoteMode, FootnoteRenderer } from './FootnoteRenderer';
 import { auditArticle } from '../lib/articleAudit';
 import { compatibleEdit, bodyLimit } from '../lib/compatibleEdit';
+import { CorrectionCopies, CorrectionJournal } from './CorrectionJournal';
 import { SafeCorrection, CorrectionRecovery } from './SafeCorrection';
 import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
@@ -71,6 +72,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [preview, setPreview] = useState(false);
   const [directEdit, setDirectEdit] = useState(true);
   const [hint, setHint] = useState('');
+  const checkpoint = useRef<((operation:string,password:string) => Promise<boolean>) | null>(null);
+  const completeCopy = useRef<(() => void) | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const editor = useRef<EditorHandle>(null);
   const previewReturn = usePreviewReturn(area, preview, () => setPreview(true));
@@ -353,6 +356,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
   const editForm = editingId && <div className="admin-edit-box">
     <h2>投稿を編集</h2>
+    {owner && editNovel && onCorrected && <CorrectionJournal key={JSON.stringify([editingId,recoveryGeneration])}
+      owner={owner} novel={editNovel} fields={fields} area={area} dirty={dirty} checkpoint={checkpoint} complete={completeCopy} />}
     {bodyLimit(original.body) > 100000 && <p>長文の既存記事です。元の長さ（{bodyLimit(original.body)}文字）まで保存できます。</p>}
     {audit && <small>既存の指摘を残して誤字を直せます。注釈の対象語・順序・説明欄を変える場合は対応を確認してください。</small>}
     {audit && <button type="button" onClick={() => {
@@ -390,7 +395,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     </fieldset>
     {awaitingRefresh && !busy && <button type="button" onClick={cancelEdit}>反映済みの編集を閉じる</button>}
     {onCorrected && editNovel && editingId && (() => {
-      return <SafeCorrection key={JSON.stringify([editingId,recoveryGeneration])} owner={owner} busy={busy}
+      return <SafeCorrection checkpoint={(op,password) => checkpoint.current?.(op,password) ?? Promise.resolve(false)} key={JSON.stringify([editingId,recoveryGeneration])} owner={owner} busy={busy}
         lock={() => {
           if (running.current) return false;
           running.current = true; setBusy(true); return true;
@@ -399,6 +404,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         title: fields.title, body: fields.body, author: fields.author,
         description: fields.description || '', authorMessage: fields.authorMessage || '',
       }} onDone={async () => {
+        if (latest.current.fields === fields && latest.current.editNovel === editNovel) completeCopy.current?.();
         setAwaitingRefresh(true);
         if (!await onCorrected(editingId)) return false;
         if (latest.current.fields !== fields || latest.current.editNovel !== editNovel) {
@@ -417,6 +423,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
   return <section className="admin-dashboard">
     <h1 id="admin-list-heading" tabIndex={-1}>作品管理</h1>
+    {owner && onCorrected && complete && !editingId && !resume && !busy && <CorrectionCopies owner={owner} novels={novels}
+      resume={(n,copy) => {
+        startEdit(n,true,true);
+        setFields(copy.fields);
+        setRecoveryGeneration(v => v+1);
+        requestAnimationFrame(() => {
+          const el = area.current;
+          if (!el || latest.current.editNovel?.id !== n.id) return;
+          el.focus(); el.setSelectionRange(copy.start,copy.end); el.scrollTop = copy.scroll;
+        });
+      }} />}
     {resume && <section aria-label="未保存の校正">
       <p>このタブに未保存の校正があります。元の記事との競合は反映時に確認します。</p>
       <button disabled={busy || !complete} onClick={() => {

@@ -14,7 +14,8 @@ export function correctionSnapshot(n: Novel): Snapshot {
     isHidden: !!n.isHidden, isRyuseigai: !!n.isRyuseigai };
 }
 
-export function SafeCorrection({ novel, patch, onDone, busy, lock, unlock, owner }: {
+export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, unlock, owner }: {
+  checkpoint: (operation:string,password:string) => Promise<boolean>;
   novel: Novel; patch: Pick<Snapshot, 'title'|'body'|'author'|'description'|'authorMessage'>;
   onDone: () => Promise<boolean>; busy: boolean; lock: () => boolean; unlock: () => void; owner: string;
 }) {
@@ -33,6 +34,7 @@ export function SafeCorrection({ novel, patch, onDone, busy, lock, unlock, owner
   const changed = (Object.keys(patch) as (keyof typeof patch)[]).filter(k => patch[k] !== expected[k]);
   const submit = async () => {
     if (!supabase || busy || (!saved && !password)) return;
+    if (!saved && password.length < 16) { setMessage('新しいバックアップには16文字以上のパスフレーズを使ってください。'); return; }
     if (!saved && !compatibleEdit(novel.body, patch.body)) { setMessage('新しい指摘、注釈の対応変更、文字数超過を確認してください。'); return; }
     if (!lock()) return;
     if (saved && saved !== JSON.stringify(patch)) {
@@ -67,6 +69,10 @@ export function SafeCorrection({ novel, patch, onDone, busy, lock, unlock, owner
         const backup = await sealDraft(expected, password, context);
         const check = await unsealDraft<Snapshot>(backup, password, context);
         if (JSON.stringify(check) !== JSON.stringify(expected)) throw new Error('backup');
+        if (!await checkpoint(op, password)) {
+          pending.current = null; pendingPatch.current = null;
+          setMessage('端末に退避できないため反映を中止しました。入力は保持しています。'); return;
+        }
         const { data: active } = await supabase.auth.getSession();
         if (!live.current || active.session?.user.id !== owner) return;
         const result = await supabase.rpc('admin_correct_novel', {

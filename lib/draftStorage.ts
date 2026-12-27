@@ -36,9 +36,9 @@ export function readPostDraft(source?: string): PostDraft | null {
 
 export type LocalDraft = RecordVersion & { fields: PostDraft };
 const records = journal<LocalDraft>('ari-post-drafts-v2');
-const preference = scopedStorageKey('ari-no-post-storage');
+export const preference = scopedStorageKey('ari-no-post-storage');
 export function privateMode() {
-  try { return localStorage.getItem(preference) === '1'; } catch { return false; }
+  try { return localStorage.getItem(preference) === '1'; } catch { return true; }
 }
 export function rememberPrivate(value: boolean) {
   if (value) localStorage.setItem(preference, '1'); else localStorage.removeItem(preference);
@@ -91,6 +91,7 @@ export function postWriter() {
       const token = ++serial;
       return schedule(async () => {
         if (token !== serial) return;
+        if (privateMode()) throw new Error('storage disabled');
         const row = { id: current?.id ?? crypto.randomUUID(), version: crypto.randomUUID(), updated: Date.now(), fields };
         await records.change(row.id, current?.version ?? null, row);
         current = row;

@@ -31,7 +31,7 @@ export async function removeRecovery(row: Sealed) {
 
 // One independent slot per editing session, never shared with a duplicated tab.
 // Serialize writes and cleanup. A superseded queued snapshot need not be sealed.
-export function recoveryWriter(owner: string) {
+export function recoveryWriter<T = Snapshot>(owner: string, store = records) {
   const id = owner + ':' + crypto.randomUUID();
   let tail = Promise.resolve();
   let sequence = 0;
@@ -43,7 +43,7 @@ export function recoveryWriter(owner: string) {
   }
   return {
     flush: () => tail,
-    save(snapshot: Snapshot, secret: string) {
+    save(snapshot: T, secret: string) {
       const ticket = ++sequence;
       return enqueue(async () => {
         if (ticket !== sequence) return false;
@@ -52,7 +52,7 @@ export function recoveryWriter(owner: string) {
         if (ticket !== sequence) return false;
         const row = { ...info, ciphertext };
         memory.set(id, row);
-        await records.change(id, stored, row);
+        await store.change(id, stored, row);
         stored = row.version;
         memory.delete(id);
         return ticket === sequence;
@@ -61,7 +61,7 @@ export function recoveryWriter(owner: string) {
     clear() {
       sequence++;
       return enqueue(async () => {
-        if (stored) await records.change(id, stored);
+        if (stored) await store.change(id, stored);
         stored = null;
         memory.delete(id);
       });
