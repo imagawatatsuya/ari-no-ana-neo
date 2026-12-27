@@ -29,6 +29,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
   const [delayed,setDelayed] = useState(false);
   const [temporary,setTemporary] = useState(false);
   const [unknown,setUnknown] = useState(false);
+  const submitted = useRef<LocalDraft>();
   const storageProblem = useRef(false);
   const unsaved = useRef(false);
   const active = useRef(false);
@@ -170,6 +171,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     await writer.flush();
     const previous = writer.current();
     try {
+      if (posted && (previous !== submitted.current || writer.uncertain())) return false;
       if (!disabled && (!posted || saved.current === serialized)) await writer.clear();
       else writer.select();
       if (previous && !disabled) channel.current?.postMessage(null);
@@ -220,6 +222,7 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
     await writer.flush();
     const row = writer.current();
     if (conflict.current || writer.uncertain()) throw new StaleVersion();
+    submitted.current = undefined;
     if ((disabled || temporary) && !row && !unknown) return;
     if (!row || (!disabled && (unsaved.current || serialized !== saved.current)))
       throw new Error('unsaved');
@@ -229,16 +232,19 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
       setStatus('conflict'); unsaved.current = true;
       throw new StaleVersion();
     }
+    submitted.current = row;
     return saved.current === serialized ? row.version : undefined;
   }
   async function rescue(copy: PostDraft, reenabling = false) {
+    const ticket = version.current;
     if (!reenabling && (disabled || (copy !== fields && !await leave()))) return;
+    if (ticket !== version.current || !active.current || privateMode()) return;
     setSwitching(true);
     try {
       const separate = postWriter();
       await separate.save(copy);
       const row = separate.current()!;
-      if (!active.current || privateMode()) return;
+      if (!active.current || ticket !== version.current || privateMode() || last.current !== serialized) return;
       setRows(items => [row,...items]); select(row);
       channel.current?.postMessage(null);
       setNotice(copy === fields ? '別の原稿として保存しました。' : '読み取れた項目だけを新しい下書きに保存しました。投稿前に内容を確認してください。');
@@ -248,11 +254,13 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft) => 
   const other = rows.find(r=>r.id===writer.current()?.id);
   return { other,delayed,temporary,unknown,blocked: unknown || state.conflict || switching || submitting, damaged,rescue,submissionId, status, switching, notice, rows, disabled, save, clear, leave, toggle, current: writer.current(),
     choose: async (row: LocalDraft) => {
-      if (switching || !await leave()) return;
+      const ticket = version.current;
+      if (switching || !await leave() || ticket !== version.current) return;
       setSwitching(true);
       try {
         const items = await readItems();
         setRows(items);
+        if (!active.current || ticket !== version.current || privateMode() || last.current !== serialized) return;
         const latest = items.find(x => x.id === row.id);
         if (!latest) { setNotice('別のタブで削除されました。'); return; }
         setNotice(''); select(latest);

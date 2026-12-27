@@ -496,3 +496,37 @@ test('投稿応答が失われても再読み込み後に同じIDで照合する
   expect(ids).toHaveLength(2);
   expect(ids[0]).toBe(ids[1]);
 });
+
+test('投稿の応答待ちに別タブが保存した新版は削除しない',async({page,context})=>{
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{ release=resolve; });
+  let sent=false;
+  await context.route('http://127.0.0.1:54329/**',async route=>{
+    const req=route.request();
+    if(req.method()==='POST' && new URL(req.url()).pathname.endsWith('/novels')){
+      sent=true;
+      await wait;
+      return route.fulfill({status:201,json:[]});
+    }
+    return route.fulfill({json:[]});
+  });
+  const selector='textarea[maxlength="100000"]';
+  await page.goto('/post');
+  await page.locator('.form-table input[type=text]').first().fill('架空投稿');
+  await page.locator(selector).fill('投稿対象');
+  await expect(page.getByText(/この端末に保存済み/)).toBeVisible();
+  const other=await context.newPage();
+  await other.goto('/post');
+  await expect(other.locator(selector)).toHaveValue('投稿対象');
+  page.on('dialog',d=>d.accept());
+  await page.getByRole('tab',{name:'プレビュー'}).click();
+  await page.getByRole('button',{name:'投稿する'}).click();
+  try {
+    await expect.poll(()=>sent).toBe(true);
+    await other.locator(selector).fill('送信後の変更');
+    await expect(other.getByText(/この端末に保存済み/)).toBeVisible();
+  } finally { release(); }
+  await expect(page).toHaveURL(/\/$/);
+  await other.reload();
+  await expect(other.locator(selector)).toHaveValue('送信後の変更');
+});

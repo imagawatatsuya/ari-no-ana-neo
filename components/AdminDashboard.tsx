@@ -367,8 +367,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     <fieldset className="admin-edit-fields" disabled={busy || awaitingRefresh} aria-label="投稿の編集">
       <div ref={editActions} className={'admin-edit-actions' + (actionsFloating ? ' is-floating' : '')}>
         <div className="admin-edit-buttons">
-    {owner && editNovel && onCorrected && <CorrectionJournal key={JSON.stringify([editingId,recoveryGeneration])}
-      resumed={resumed} preview={preview} marginIndex={previewReturn.previewPosition?.marginIndex} owner={owner} novel={editNovel} fields={fields} area={area} dirty={dirty} checkpoint={checkpoint} complete={completeCopy} />}
+          {owner && editNovel && onCorrected && <CorrectionJournal key={JSON.stringify([editingId,recoveryGeneration])}
+            resumed={resumed} preview={preview} marginIndex={previewReturn.previewPosition?.marginIndex} owner={owner} novel={editNovel} fields={fields} area={area} dirty={dirty} checkpoint={checkpoint} complete={completeCopy} />}
 
           <button type="button" disabled={busy} onClick={() => {
             if (preview) returnToEdit();

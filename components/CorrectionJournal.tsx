@@ -117,6 +117,11 @@ export function CorrectionCopies({owner, novels, resume}: {
       () => { if (active) setMessage('端末の校正履歴を読み込めません。'); });
     return () => { active = false; };
   }, [owner]);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current=true;
+    return () => { mounted.current=false; };
+  },[owner]);
   async function compare(row: Row) {
     if (!supabase) return;
     setBusy(true); setOpened(undefined); setMessage('');
@@ -145,6 +150,8 @@ export function CorrectionCopies({owner, novels, resume}: {
           !Number.isFinite(copy.scroll) || copy.scroll<0) {
         copy.start=copy.end=copy.scroll=0; copy.preview=false; copy.marginIndex=undefined;
       }
+      const active = await supabase.auth.getSession();
+      if (!mounted.current || active.data.session?.user.id !== owner) return;
       setOpened({row,copy,done,password});
     } catch { setMessage('解除できません。管理者とパスフレーズを確認してください。'); }
     finally { setBusy(false); setPassword(''); }
@@ -172,6 +179,21 @@ export function CorrectionCopies({owner, novels, resume}: {
           </details>;
         })}
       </div>
+      {!same && <button type="button" disabled={busy} onClick={async () => {
+        if (!supabase) return;
+        setBusy(true);
+        try {
+          const active = await supabase.auth.getSession();
+          if (!mounted.current || active.data.session?.user.id !== owner) return;
+          const separate = recoveryWriter<Copy>(scope(owner),store);
+          const {operation: _operation,...copy} = opened.copy;
+          // Keep the original baseline. Even the rescue copy cannot overwrite a newer article.
+          if (!await separate.save(copy,opened.password)) throw new Error();
+          setRows(await store.list(scope(owner)+':'));
+          setMessage('別の暗号化退避としてこの端末に保存しました。公開記事は変更していません。');
+        } catch { setMessage('コピーできませんでした。元の退避は残っています。'); }
+        finally { setBusy(false); }
+      }}>暗号化したコピーを救出</button>}
       {same && current && !opened.done && <button type="button" onClick={() => resume(current,opened.copy,opened.password)}>校正を再開</button>}
       <button type="button" onClick={() => setOpened(undefined)}>閉じる</button>
       <button type="button" onClick={async () => {
