@@ -15,15 +15,28 @@ const appTables = ['admin_users','novels','comments'];
 const privateTables = ['key_checks','drafts','revisions','operations','correction_backups'];
 const file = path => readFile(new URL('../'+path,import.meta.url),'utf8');
 
-export function expectedHistory(data) {
-  if (!Object.hasOwn(data,'article_events')) return migrations.slice(0,-2);
-  return data.history?.includes(migrations.at(-1)) ? migrations : migrations.slice(0,-1);
+// Pin both ends independently of the snapshot. Only explicitly rehearsed transitions are valid.
+const versions = { v14: 10, v15: 11, v16: 12 };
+export function verifyHistory(data, mode = 'archive', previous) {
+  const version = Object.keys(versions).find(k => versions[k] === data.history.length);
+  if (!version || (version !== 'v14') !== Array.isArray(data.article_events)) throw Error();
+  const exact = (snapshot, n) => {
+    const expected = migrations.slice(0,n).sort();
+    if (expected.length !== n || JSON.stringify([...snapshot.history].sort()) !== JSON.stringify(expected)) throw Error();
+  };
+  exact(data, versions[version]);
+  if (mode === 'latest') exact(data, migrations.length);
+  else if (mode !== 'archive') {
+    if (!previous || !['v14-v15','v15-v16'].includes(mode) ||
+        mode !== verifyHistory(previous) + '-' + version) throw Error();
+  }
+  return version;
 }
 
 export async function rehearse(app, encrypted) {
   if (app.auth_ids !== undefined) assert.deepEqual([...app.auth_ids].sort(),app.admin_users.map(r=>r.user_id).sort());
   const modern = Object.hasOwn(encrypted,'article_events');
-  if (app.history !== undefined) assert.deepEqual([...app.history].sort(),expectedHistory({...encrypted,history:app.history}).slice().sort());
+  if (app.history !== undefined) verifyHistory({ ...encrypted, history: app.history });
   const db = new PGlite();
   const truth = async query => assert.equal((await db.query(query)).rows[0].ok,true);
   async function restore(table, rows, insert) {

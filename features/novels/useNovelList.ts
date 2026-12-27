@@ -1,9 +1,8 @@
 import { NovelListState } from '../../types';
 import {
-  clearNovelListCache, listGeneration, readNovelListCache,
+  clearNovelListCache, listGeneration,
   writeNovelListCache,
   novelListParamsKey,
-  type NovelListCacheEntry,
 } from '../../lib/cache/novelListCache';
 import { fetchNovelListPage, NovelListQueryParams, type InitialHomeRpc } from '../../services/supabase/novelQueries';
 import { useLayoutEffect, useRef, useState } from 'react';
@@ -27,16 +26,6 @@ export function finishHomePreview() {
 
 export { novelListParamsKey } from '../../lib/cache/novelListCache';
 
-const stateFromCache = (cached: NovelListCacheEntry): NovelListState =>
-  cached.totalCount === 0
-    ? { status: 'empty' }
-    : {
-        status: 'success',
-        items: cached.items,
-        totalCount: cached.totalCount,
-        stale: true,
-      };
-
 export function useNovelList(
   enabled: boolean,
   params: NovelListQueryParams,
@@ -52,9 +41,8 @@ export function useNovelList(
     let cancelled = false;
     const generation = listGeneration();
     const current = () => !cancelled && generation === listGeneration();
-    const cached = enabled && readNovelListCache(params);
-    setListState(cached ? stateFromCache(cached) : { status: 'loading' });
-    setTotalCount(cached ? cached.totalCount : 0);
+    setListState({ status: 'loading' });
+    setTotalCount(0);
     if (!enabled) return;
 
     const home = params.page === 1 && !params.search.trim() && !params.isRyuseigai && params.pageSize === 20;
@@ -69,16 +57,26 @@ export function useNovelList(
       setTotalCount(0);
       setListState({ status: 'error', message: '一覧の取得に失敗しました。もう一度お試しください。' });
     };
-    void fetchNovelListPage(params, pending).then(result => {
-      if (!current()) return;
-      if (!result.ok) return fail();
-      writeNovelListCache(params, result.items, result.totalCount);
-      setTotalCount(result.totalCount);
-      setListState(result.totalCount ? { status: 'success', items: result.items, totalCount: result.totalCount } : { status: 'empty' });
-    }).catch(fail).finally(() => {
-      if (initial.current?.request === pending) initial.current = { generation };
-    });
-    return () => { cancelled = true; };
+    let refreshing = false;
+    const update = async (initialRequest?: InitialHomeRpc) => {
+      if (!current() || refreshing) return;
+      refreshing = true;
+      try {
+        const result = await fetchNovelListPage(params, initialRequest);
+        if (!current()) return;
+        if (!result.ok) return fail();
+        writeNovelListCache(params, result.items, result.totalCount);
+        setTotalCount(result.totalCount);
+        setListState(result.totalCount ? { status: 'success', items: result.items, totalCount: result.totalCount } : { status: 'empty' });
+      } catch { fail(); }
+      finally {
+        refreshing = false;
+        if (initial.current?.request === initialRequest) initial.current = { generation };
+      }
+    };
+    void update(pending);
+    const timer = window.setInterval(() => { if (!document.hidden) void update(); }, 30_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
   }, [enabled, paramsKey, revision, retry]);
 
   return { listState, totalCount, refresh: () => setRetry(value => value + 1) };

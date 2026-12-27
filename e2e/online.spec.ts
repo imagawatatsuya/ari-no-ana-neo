@@ -60,14 +60,14 @@ test('online reader revalidates edits, comments and visibility across visits', a
   let hidden = false;
   let isRyuseigai = false;
   let comments: Array<Record<string, unknown>> = [];
-  let reads = 0;
+  let reads = 0, increments = 0;
   await page.route('http://127.0.0.1:54329/**', async (route) => {
     const url = new URL(route.request().url());
     const novel = { id: 'online-1', title, author: '作者', body: '公開本文です。', date: '2026-01-01T00:00:00Z', view_count: 0, is_hidden: false, is_ryuseigai: isRyuseigai, author_indent_mode: 'raw', author_message: null, description: null, trip: null };
     if (url.pathname.endsWith('/rpc/list_public_novels')) {
       await route.fulfill({ json: hidden ? [] : [{ ...novel, total_count: 1, comment_count: comments.length, vote_count: 0, vote_sum: 0 }] });
     } else if (url.pathname.endsWith('/rpc/increment_novel_view')) {
-      await route.fulfill({ status: 204 });
+      increments++; await route.fulfill({ status: 204 });
     } else if (url.pathname.endsWith('/novels')) {
       reads += 1;
       await route.fulfill(hidden ? { status: 406, json: { code: 'PGRST116', message: 'No rows' } } : { json: novel });
@@ -95,9 +95,16 @@ test('online reader revalidates edits, comments and visibility across visits', a
   await page.locator('.entry-title-link').first().click();
   await expect(page.locator('.article-title')).toHaveText(title);
   await expect(page.getByText('別の端末からの感想', { exact: true })).toBeVisible();
+  const priorCount = increments;
+  await page.locator('textarea').first().fill('未送信の感想');
   title = '開いたままの作品も更新';
   await page.clock.fastForward(30_000);
   await expect(page.locator('.article-title')).toHaveText(title);
+  await expect(page.locator('textarea').first()).toHaveValue('未送信の感想');
+  expect(increments).toBe(priorCount);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+  await expect(page.locator('.article-title')).toHaveCount(0);
+  expect(await page.content()).not.toContain(title);
   hidden = true;
   // Resuming a tab rechecks visibility even when an entry is still cached.
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -265,6 +272,9 @@ test('failed admin save and state change retain the current data', async ({ page
   await expect(correction.getByRole('status')).toContainText('結果を確認できません');
   await expect(page.getByRole('textbox', { name: 'タイトル', exact: true })).toHaveValue('保持する変更');
   await page.getByRole('button', { name: '反映結果を確認' }).click();
+  await expect(correction.getByRole('status')).toContainText('反映の完了を確認できません');
+  expect(writes).toBe(1);
+  await page.getByRole('button', { name: '反映を再試行' }).click();
   await expect(correction.getByRole('status')).toContainText('結果を確認できません');
   await page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'キャンセル' }).click();
@@ -355,6 +365,10 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
   let check = '', fail = false, conflict = false, published = '', publications = 0;
   let saved: { id: string; body: string; label: string; revision: number; trashedAt?: string } | undefined;
   let moved = 0;
+  let oldest = '';
+  let lost = '';
+  let retryId = '';
+  let attempts = 0;
   page.on('dialog', d => d.accept());
   await page.context().route('http://127.0.0.1:54329/**', async route => {
     const url = new URL(route.request().url());
@@ -373,11 +387,15 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
         case 'key_register': check = a.encrypted_body; return reply({ ciphertext: check });
         case 'key_check': return reply(check ? { ciphertext: check } : null);
         case 'list': return reply([...(saved ? [saved] : []), { id: 'broken', label: 'invalid', revision: 1 }]);
+        case 'history': return reply(Array.from({length:10},(_,i)=>({revision:10-i,savedAt:'2026-01-01'})));
+        case 'revision': return oldest && a.restore_revision === 1 ? reply({body:oldest}) : route.abort();
         case 'create':
         case 'save':
         case 'autosave':
           if (fail) return route.fulfill({ status: 403, json: { message: 'denied' } });
           saved = { id: a.draft_id, label: a.encrypted_label, body: a.encrypted_body, revision: (saved?.revision ?? 0)+1 };
+          if (saved.revision === 1) oldest = saved.body;
+          else oldest = '';
           return reply(saved);
         case 'get': return reply(saved);
         case 'trash': moved = a.expected_revision; saved!.revision++; saved!.trashedAt = '2026-01-01'; return reply(saved);
@@ -385,6 +403,9 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
         case 'result': return reply(published && a.operation_id === published ? { novelId: 'published' } : null);
         case 'publish':
           if (conflict) return route.fulfill({ status: 409, json: { code: '40001', message: 'revision_conflict' } });
+          attempts++;
+          if (!lost) { lost = a.operation_id; return route.abort(); }
+          retryId = a.operation_id;
           publications++; published = a.operation_id;
           return route.abort();
       }
@@ -410,6 +431,23 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
   await body.fill('非公開テスト');
   await button('保存').click();
   await expect(button('ごみ箱へ')).toBeEnabled();
+  await body.fill('復元前の編集中の原稿');
+  await button('履歴').click();
+  fail = true;
+  await button('編集欄に復元').last().click();
+  await expect(page.getByText(/自動保存を一時停止/)).toBeVisible();
+  await expect(body).toHaveValue('復元前の編集中の原稿');
+  await expect(button('復元を取り消す')).toHaveCount(0);
+  expect(saved?.revision).toBe(1);
+  fail = false;
+  await button('編集欄に復元').last().click();
+  await expect(button('復元を取り消す')).toBeEnabled({timeout:15000});
+  await expect(body).toHaveValue('非公開テスト');
+  await expect(button('公開内容を確認')).toHaveCount(0);
+  await page.waitForTimeout(5500);
+  expect(saved?.revision).toBe(2);
+  await button('復元を取り消す').click();
+  await expect(body).toHaveValue('復元前の編集中の原稿');
   await body.fill('未保存テスト');
   fail = true;
   await button('ごみ箱へ').click();
@@ -432,14 +470,19 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
   await page.reload();
   await button('＋ 自分の原稿').click();
   await unlock();
-  await button('内容を比較').click();
+  await expect(button('内容を比較')).toHaveCount(3);
+  for (const compare of await button('内容を比較').all()) {
+    await compare.click();
+    await expect(compare).toBeEnabled();
+    if (await page.locator('.draft-compare').getByText('未保存テスト',{exact:false}).count()) break;
+  }
   await expect(page.locator('.draft-compare')).toContainText('未保存テスト');
   await button('続きを編集する').click();
   await expect(body).toHaveValue('未保存テスト');
   fail = false;
   await button('ごみ箱へ').click();
   await expect(button('元に戻す')).toBeEnabled();
-  expect(moved).toBe(2);
+  expect(moved).toBe(3);
   await button('元に戻す').click();
   await button('編集').click();
   await expect(body).toHaveValue('未保存テスト');
@@ -452,7 +495,12 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
   await button('別の下書きとして保存').click();
   await button('公開内容を確認').click();
   await button('一般公開する').click();
-  await expect(button('公開結果を確認・再試行')).toBeEnabled();
+  await button('公開結果を確認').click();
+  await expect(button('公開を再試行')).toBeEnabled();
+  expect(attempts).toBe(1);
+  await button('公開を再試行').click();
+  await expect(button('公開結果を確認')).toBeEnabled();
+  expect(retryId).toBe(lost);
   await page.evaluate(() => {
     const key = Object.keys(localStorage).find(k=>k.startsWith('ari-draft-publication:'))!;
     localStorage.setItem(key.slice(0,key.lastIndexOf(':'))+':broken','damaged');
@@ -700,4 +748,28 @@ for (const width of [390,1366]) test('ゴミ箱から非表示に復元 '+width,
   await button(/^非表示 .*1/).click();
   await expect(page.locator('.admin-table tbody')).toContainText('対象作品');
   expect(operations).toEqual(['trash','restore']);
+});
+
+test('一覧の定期確認とページ離脱後の遅延応答で旧記事を表示しない',async({page})=>{
+  await page.clock.install();
+  let calls=0, release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve});
+  await page.route('http://127.0.0.1:54329/**',async route=>{
+    if(!route.request().url().includes('list_public_novels')) return route.fulfill({json:[]});
+    const n=++calls;
+    if(n===2) await pending;
+    return route.fulfill({json:n<=2?[{id:'old',title:'古い合成作品',author:'架空',date:'2026-01-01',total_count:1}]:[]});
+  });
+  await page.goto('/');
+  await expect(page.locator('#root').getByText('古い合成作品')).toBeVisible();
+  await page.clock.fastForward(30_000);
+  await expect.poll(()=>calls).toBe(2);
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+  expect(await page.content()).not.toContain('古い合成作品');
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+  await expect.poll(()=>calls).toBe(3);
+  release();
+  await page.waitForLoadState('networkidle');
+  expect(await page.content()).not.toContain('古い合成作品');
+  expect(calls).toBe(3);
 });
