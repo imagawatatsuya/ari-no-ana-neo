@@ -8,12 +8,14 @@ import type { Novel } from '../types';
 
 type Fields = Pick<Novel, 'title'|'author'|'description'|'authorMessage'|'body'>;
 type Copy = { id: string; base: ReturnType<typeof correctionSnapshot>; fields: Fields;
-  start: number; end: number; scroll: number; operation?: string };
+  start: number; end: number; scroll: number; operation?: string; preview?: boolean; marginIndex?: number };
 type Row = RecordVersion & { ciphertext: string };
 const store = journal<Row>('ari-correction-recovery-v1');
 const scope = (owner: string) => 'correction:' + owner;
 
-export function CorrectionJournal({ owner, novel, fields, dirty, area, checkpoint, complete }: {
+export function CorrectionJournal({ owner, novel, fields, dirty, area, checkpoint, complete, resumed, preview, marginIndex }: {
+  resumed: React.MutableRefObject<{id:string; password:string; copy:Copy} | null>;
+  preview:boolean; marginIndex?:number;
   owner: string; novel: Novel; fields: Fields; dirty: boolean; area: RefObject<HTMLTextAreaElement>;
   checkpoint: React.MutableRefObject<((operation: string, password: string) => Promise<boolean>) | null>;
   complete: React.MutableRefObject<(() => void) | null>;
@@ -21,10 +23,13 @@ export function CorrectionJournal({ owner, novel, fields, dirty, area, checkpoin
   const [writer] = useState(() => recoveryWriter<Copy>(scope(owner), store));
   // Keep the last uncertain write independently of any later edits.
   const operationSlot = useRef<{id:string; writer:ReturnType<typeof recoveryWriter<Copy>>}>();
-  const [secret, setSecret] = useState('');
+  const [initial] = useState(() => resumed.current?.id === novel.id ? resumed.current : null);
+  useLayoutEffect(() => { resumed.current = null; }, []);
+  const [secret, setSecret] = useState(initial?.password || '');
+  const [savedAt,setSavedAt] = useState('');
   const [input, setInput] = useState('');
   const [status, setStatus] = useState('');
-  const position = useRef({start:0,end:0,scroll:0});
+  const position = useRef(initial ? {start:initial.copy.start,end:initial.copy.end,scroll:initial.copy.scroll} : {start:0,end:0,scroll:0});
   const serial = useRef(0);
   const done = useRef(false);
   const sending = useRef(false);
@@ -41,9 +46,10 @@ export function CorrectionJournal({ owner, novel, fields, dirty, area, checkpoin
         operationSlot.current = {id:operation,writer:recoveryWriter<Copy>(scope(owner),store)};
       }
       const target = operation ? operationSlot.current!.writer : writer;
-      const ok = await target.save({id:novel.id,base:correctionSnapshot(novel),fields,...position.current,operation}, password);
+      const ok = await target.save({id:novel.id,base:correctionSnapshot(novel),fields,...position.current,preview,marginIndex,operation}, password);
       if (ok && ticket === serial.current) {
         latest.current = null;
+        setSavedAt(new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'}));
         setStatus('端末に暗号化して退避済み');
       }
       return ok;
@@ -64,36 +70,45 @@ export function CorrectionJournal({ owner, novel, fields, dirty, area, checkpoin
     latest.current = null;
     serial.current++;
     if (!dirty) { setStatus(''); return; }
-    if (!secret || done.current) { setStatus('編集中・最新の入力は未退避'); return; }
+    if (!secret || done.current) { setStatus(''); return; }
     sending.current = false;
     setStatus('編集中');
     const flush = () => { void save(secret); };
     latest.current = flush;
     const hide = () => { if (document.hidden) flush(); };
+    const box = area.current;
+    const remember = () => {
+      if (box) position.current = {start:box.selectionStart,end:box.selectionEnd,scroll:box.scrollTop};
+    };
+    box?.addEventListener('select',remember);
+    box?.addEventListener('scroll',remember);
     const timer = setTimeout(flush, 550);
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', hide);
     return () => {
+      remember();
+      box?.removeEventListener('select',remember);
+      box?.removeEventListener('scroll',remember);
       clearTimeout(timer);
       window.removeEventListener('pagehide', flush);
       document.removeEventListener('visibilitychange', hide);
     };
-  }, [secret, fields, dirty]);
-  return <div className="correction-journal">
-    {!secret && <details><summary>校正の自動退避を有効にする（現在はオフ）</summary>
+  }, [secret, fields, dirty, preview, marginIndex]);
+  return <div className="correction-indicator">
+    {!secret && <details><summary>○ 未退避・校正の自動退避を有効にする</summary>
       <label>退避用パスフレーズ（16文字以上）<input type="password" autoComplete="off" value={input} onChange={e => setInput(e.target.value)} /></label>
       <button type="button" disabled={input.length < 16} onClick={() => { setSecret(input); setInput(''); }}>暗号化して退避を開始</button>
     </details>}
-    <small role="status">{status || (secret ? '自動退避オン' : '')}</small>
+    <small role="status">{status.endsWith('退避済み') && '✓ '}<span>{status || (secret ? '自動退避オン' : '')}</span>{status.endsWith('退避済み') && ' '+savedAt}</small>
   </div>;
 }
 
 export function CorrectionCopies({owner, novels, resume}: {
-  owner: string; novels: Novel[]; resume: (novel: Novel, copy: Copy) => void;
+  owner: string; novels: Novel[]; resume: (novel: Novel, copy: Copy, password:string) => void;
 }) {
   const [rows,setRows] = useState<Row[]>([]);
   const [password,setPassword] = useState('');
-  const [opened,setOpened] = useState<{row: Row; copy: Copy; done: boolean}>();
+  const [opened,setOpened] = useState<{row: Row; copy: Copy; done: boolean; password:string}>();
   const [message,setMessage] = useState('');
   const [busy,setBusy] = useState(false);
   useEffect(() => {
@@ -122,7 +137,15 @@ export function CorrectionCopies({owner, novels, resume}: {
         }
         done = result.data.done;
       }
-      setOpened({row,copy,done});
+      if (!copy.fields || typeof copy.fields.body !== 'string' || !copy.base ||
+          ['title','author','description','authorMessage'].some(k=>typeof copy.fields[k as keyof Fields] !== 'string'))
+        throw new Error();
+      if (!Number.isSafeInteger(copy.start) || !Number.isSafeInteger(copy.end) ||
+          copy.start<0 || copy.start>copy.end || copy.end>copy.fields.body.length ||
+          !Number.isFinite(copy.scroll) || copy.scroll<0) {
+        copy.start=copy.end=copy.scroll=0; copy.preview=false; copy.marginIndex=undefined;
+      }
+      setOpened({row,copy,done,password});
     } catch { setMessage('解除できません。管理者とパスフレーズを確認してください。'); }
     finally { setBusy(false); setPassword(''); }
   }
@@ -136,19 +159,20 @@ export function CorrectionCopies({owner, novels, resume}: {
       {i+1}　{new Date(row.updated).toLocaleString()}　内容を比較</button>)}
     <p role="status">{message}</p>
     {opened && <>
+      <p><strong>{opened.copy.fields.title || '無題'}</strong>　{new Date(opened.row.updated).toLocaleString()}　本文 {Array.from(opened.copy.fields.body).length}文字</p>
       <p>{opened.done ? '反映済みです。' : same ? '元の記事と一致しています。' : '元の記事が変更されたか取得できません。手元の内容をコピーして救出してください。'}</p>
       <div className="correction-columns">
         {Object.entries({title:'タイトル',description:'副題',authorMessage:'作者からのメッセージ',author:'名前',body:'本文'}).map(([name,label]) => {
           const key = name as keyof Fields;
           const value = opened.copy.fields[key] || '';
           return <details key={key} open={!current || (current[key] || '') !== value}>
-            <summary>{label}</summary>
+            <summary>{label}{(opened.copy.base[key] || '') !== value ? '（変更あり）' : ''}</summary>
             {current && <><strong>現在の記事</strong><pre>{current[key]}</pre></>}
             <strong>退避した校正</strong><pre>{value}</pre>
           </details>;
         })}
       </div>
-      {same && current && !opened.done && <button type="button" onClick={() => resume(current,opened.copy)}>校正を再開</button>}
+      {same && current && !opened.done && <button type="button" onClick={() => resume(current,opened.copy,opened.password)}>校正を再開</button>}
       <button type="button" onClick={() => setOpened(undefined)}>閉じる</button>
       <button type="button" onClick={async () => {
         if (!window.confirm('この端末の選択した退避だけを破棄しますか？')) return;

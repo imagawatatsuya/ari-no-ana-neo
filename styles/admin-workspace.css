@@ -170,3 +170,17 @@
   max-height: 40vh;
   overflow: auto;
 }
+
+.admin-edit-buttons .correction-indicator {
+  flex: 1 1 15rem;
+  min-width: 0;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+.correction-indicator summary { cursor: pointer; padding-block: .55rem; }
+.correction-indicator input { max-width: 100%; box-sizing: border-box; }
+.correction-indicator small { font-size: inherit; }
+.correction-indicator details[open] { max-height: 36vh; overflow: auto; }
+@media (max-width: 640px) {
+  .admin-edit-buttons .correction-indicator { flex-basis: 100%; }
+}

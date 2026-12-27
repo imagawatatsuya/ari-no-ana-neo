@@ -72,6 +72,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [preview, setPreview] = useState(false);
   const [directEdit, setDirectEdit] = useState(true);
   const [hint, setHint] = useState('');
+  const resumed = useRef<React.ComponentProps<typeof CorrectionJournal>['resumed']['current']>(null);
   const checkpoint = useRef<((operation:string,password:string) => Promise<boolean>) | null>(null);
   const completeCopy = useRef<(() => void) | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -260,7 +261,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setMenuId(null);
   };
   const canLeaveEdit = () => !editingId || !dirty || window.confirm('未保存の変更を破棄しますか？');
-  const resetEdit = () => { setAwaitingRefresh(false); setEditingId(null); setEditNovel(null); setError(''); setPreview(false); setHint(''); };
+  const resetEdit = () => { resumed.current=null; setAwaitingRefresh(false); setEditingId(null); setEditNovel(null); setError(''); setPreview(false); setHint(''); };
   const changeView = (change: () => void) => {
     if (busy || !canLeaveEdit()) return;
     resetEdit(); setMenuId(null); setSelectedIds(new Set()); setRowNotice(null); setSelectionNotice(''); setPage(1); change();
@@ -356,8 +357,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
   const editForm = editingId && <div className="admin-edit-box">
     <h2>投稿を編集</h2>
-    {owner && editNovel && onCorrected && <CorrectionJournal key={JSON.stringify([editingId,recoveryGeneration])}
-      owner={owner} novel={editNovel} fields={fields} area={area} dirty={dirty} checkpoint={checkpoint} complete={completeCopy} />}
     {bodyLimit(original.body) > 100000 && <p>長文の既存記事です。元の長さ（{bodyLimit(original.body)}文字）まで保存できます。</p>}
     {audit && <small>既存の指摘を残して誤字を直せます。注釈の対象語・順序・説明欄を変える場合は対応を確認してください。</small>}
     {audit && <button type="button" onClick={() => {
@@ -368,6 +367,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     <fieldset className="admin-edit-fields" disabled={busy || awaitingRefresh} aria-label="投稿の編集">
       <div ref={editActions} className={'admin-edit-actions' + (actionsFloating ? ' is-floating' : '')}>
         <div className="admin-edit-buttons">
+    {owner && editNovel && onCorrected && <CorrectionJournal key={JSON.stringify([editingId,recoveryGeneration])}
+      resumed={resumed} preview={preview} marginIndex={previewReturn.previewPosition?.marginIndex} owner={owner} novel={editNovel} fields={fields} area={area} dirty={dirty} checkpoint={checkpoint} complete={completeCopy} />}
+
           <button type="button" disabled={busy} onClick={() => {
             if (preview) returnToEdit();
             else { previewReturn.capture(); setPreview(true); }
@@ -424,9 +426,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   return <section className="admin-dashboard">
     <h1 id="admin-list-heading" tabIndex={-1}>作品管理</h1>
     {owner && onCorrected && complete && !editingId && !resume && !busy && <CorrectionCopies owner={owner} novels={novels}
-      resume={(n,copy) => {
+      resume={(n,copy,password) => {
+        resumed.current={id:n.id,password,copy};
         startEdit(n,true,true);
         setFields(copy.fields);
+        previewReturn.restore(copy);
+        setPreview(!!copy.preview);
         setRecoveryGeneration(v => v+1);
         requestAnimationFrame(() => {
           const el = area.current;

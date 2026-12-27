@@ -53,3 +53,22 @@ for(const hung of [true,false])test(hung?'無応答時の一時編集':'利用�
   await page.getByRole('button',{name:'投稿する'}).click();
   await expect(page.getByText('投稿が完了しました。')).toBeVisible();
 });
+
+test('通知なしでも停止後の旧版を送信しない', async ({page,context})=>{
+  await context.addInitScript(()=>Object.defineProperty(window,'BroadcastChannel',{value:undefined}));
+  await page.goto('/post');
+  await page.locator('.form-table input[type=text]').first().fill('架空');
+  await page.locator(area).fill('最初の版');
+  await expect(page.getByText(/この端末に保存済み/)).toBeVisible();
+  const other=await context.newPage();
+  await other.goto('/post');
+  await expect(other.locator(area)).toHaveValue('最初の版');
+  await other.locator(area).fill('変更した版');
+  await expect(other.getByText(/この端末に保存済み/)).toBeVisible();
+  await page.getByLabel('この端末に保存しない').check();
+  await page.getByRole('tab',{name:'プレビュー'}).click();
+  page.on('dialog',d=>d.accept());
+  await page.getByRole('button',{name:'投稿する'}).click();
+  await expect(page.getByRole('button',{name:'投稿する'})).toBeDisabled();
+  await expect(page.getByText(/保存を再開し、最新版/)).toBeVisible();
+});

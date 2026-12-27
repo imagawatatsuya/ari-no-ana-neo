@@ -88,5 +88,11 @@ export function usePreviewReturn(area: React.RefObject<HTMLTextAreaElement | nul
     if (!state) return;
     focusPreviewPosition(box, state.start, state.end, state.scroll);
   }, [area, preview]);
-  return { capture, returnAt, previewPosition };
+  const restore = (copy:{start:number;end:number;scroll:number;marginIndex?:number}) => {
+    saved.current = {start:copy.start,end:copy.end,scroll:copy.scroll};
+    marginIndex.current = copy.marginIndex;
+    lastEdit.current = true;
+    setPreviewPosition({offset:copy.start,marginIndex:copy.marginIndex});
+  };
+  return { capture, returnAt, previewPosition, restore };
 }

@@ -192,6 +192,7 @@ test('only the original administrator can resume an interrupted correction', asy
   await page.getByLabel('退避用パスフレーズ').fill('only-for-test-recovery');
   await page.getByText('暗号化して退避を開始').click();
   await page.locator('#admin-edit-body').fill('未保存の入力');
+  await page.locator('#admin-edit-body').evaluate((el:HTMLTextAreaElement)=>el.setSelectionRange(1,4));
   await expect(page.getByText('端末に暗号化して退避済み')).toBeVisible();
   const stored = await page.evaluate(() => new Promise<string>((resolve,reject) => {
     const db = indexedDB.open('ari-correction-recovery-v1');
@@ -209,6 +210,8 @@ test('only the original administrator can resume an interrupted correction', asy
   await page.getByRole('button',{name:/内容を比較/}).click();
   await page.getByRole('button',{name:'校正を再開',exact:true}).click();
   await expect(page.locator('#admin-edit-body')).toHaveValue('未保存の入力');
+  await expect.poll(()=>page.locator('#admin-edit-body').evaluate((el:HTMLTextAreaElement)=>[el.selectionStart,el.selectionEnd])).toEqual([1,4]);
+  await expect(page.locator('.admin-edit-buttons').getByText('端末に暗号化して退避済み')).toBeInViewport();
   await logout();
   account = 2;
   await login();
