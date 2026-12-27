@@ -25,6 +25,10 @@ import {
 
 const loadAdminDashboard = () => import('./components/AdminDashboard');
 const AdminDrafts = lazy(() => import('./components/AdminDrafts').then(m => ({ default: m.AdminDrafts })));
+function browserValue(kind: 'localStorage' | 'sessionStorage', key: string) {
+  try { return window[kind].getItem(key); } catch { return null; }
+}
+
 const loadPostForm = () => import('./components/PostForm');
 const loadNovelReader = () => import('./components/NovelReader');
 const loadRyuseigaiReader = () => import('./components/RyuseigaiReader');
@@ -175,7 +179,7 @@ const App: React.FC = () => {
   // 脚注表示モード（管理者設定）
   const FOOTNOTE_MODE_KEY = scopedStorageKey('bunsho_footnote_mode');
   const [footnoteMode, setFootnoteMode] = useState<FootnoteMode>(
-    () => (localStorage.getItem(FOOTNOTE_MODE_KEY) as FootnoteMode) || 'scroll'
+    () => (browserValue('localStorage', FOOTNOTE_MODE_KEY) as FootnoteMode) || 'scroll'
   );
   const [listNotice, setListNotice] = useState<string | null>(null);
 
@@ -191,12 +195,13 @@ const App: React.FC = () => {
 
   useEffect(() => {
     if (!isSupabaseMode) {
-      loadFromLocalStorage();
+      try { loadFromLocalStorage(); }
+      catch { setErrorMsg('端末の保存データを読み込めません。既存データは変更していません。'); return; }
       setIsLocalDataLoaded(true);
     }
 
-    if (isSupabaseMode) localStorage.removeItem(HIDDEN_IDS_STORAGE_KEY);
-    const savedHiddenNovelIds = isSupabaseMode ? null : localStorage.getItem(HIDDEN_IDS_STORAGE_KEY);
+    if (isSupabaseMode) { try { localStorage.removeItem(HIDDEN_IDS_STORAGE_KEY); } catch { /* storage disabled */ } }
+    const savedHiddenNovelIds = isSupabaseMode ? null : browserValue('localStorage', HIDDEN_IDS_STORAGE_KEY);
     if (savedHiddenNovelIds) {
       try {
         setHiddenNovelIds(JSON.parse(savedHiddenNovelIds));
@@ -226,11 +231,11 @@ const App: React.FC = () => {
       };
     }
 
-    const authAt = Number(sessionStorage.getItem(ADMIN_AUTH_STORAGE_KEY) || 0);
+    const authAt = Number(browserValue('sessionStorage', ADMIN_AUTH_STORAGE_KEY) || 0);
     if (authAt && Date.now() - authAt < ADMIN_AUTH_TTL_MS) {
       setIsAdminAuthenticated(true);
     } else {
-      sessionStorage.removeItem(ADMIN_AUTH_STORAGE_KEY);
+      if (authAt) sessionStorage.removeItem(ADMIN_AUTH_STORAGE_KEY);
     }
   }, [isSupabaseMode]);
 
@@ -341,7 +346,7 @@ const App: React.FC = () => {
   useEffect(() => {
     const parseRoute = () => {
       // GitHub Pages 404.html リダイレクト処理
-      const stored = sessionStorage.getItem('__spa_path');
+      const stored = browserValue('sessionStorage', '__spa_path');
       if (stored) {
         sessionStorage.removeItem('__spa_path');
         window.history.replaceState({}, '', stored);
@@ -380,7 +385,7 @@ const App: React.FC = () => {
 
   useEffect(() => {
     if (isSupabaseMode || !isLocalDataLoaded) return;
-    localStorage.setItem(HIDDEN_IDS_STORAGE_KEY, JSON.stringify(hiddenNovelIds));
+    try { localStorage.setItem(HIDDEN_IDS_STORAGE_KEY, JSON.stringify(hiddenNovelIds)); } catch { setListNotice("端末に保存できません。"); }
   }, [hiddenNovelIds, isLocalDataLoaded, isSupabaseMode]);
 
   useEffect(() => {
@@ -463,13 +468,13 @@ const App: React.FC = () => {
 
   useEffect(() => {
     if (!isSupabaseMode && isLocalDataLoaded) {
-      localStorage.setItem(scopedStorageKey('bunsho_novels_v2'), JSON.stringify(novels));
+      try { localStorage.setItem(scopedStorageKey('bunsho_novels_v2'), JSON.stringify(novels)); } catch { setListNotice("端末に保存できません。"); }
     }
   }, [novels, isLocalDataLoaded, isSupabaseMode]);
 
   useEffect(() => {
     if (!isSupabaseMode && isLocalDataLoaded) {
-      localStorage.setItem(scopedStorageKey('bunsho_comments_v2'), JSON.stringify(comments));
+      try { localStorage.setItem(scopedStorageKey('bunsho_comments_v2'), JSON.stringify(comments)); } catch { setListNotice("端末に保存できません。"); }
     }
   }, [comments, isLocalDataLoaded, isSupabaseMode]);
 
@@ -513,14 +518,13 @@ const App: React.FC = () => {
       }
 
       clearNovelListCache();
-      setListNotice('投稿が完了しました。');
-      navigate('/');
       return { ok: true, novelId: novelToSave.id, notice };
     } else {
+      if (!isLocalDataLoaded) return { ok: false, message: '保存領域を確認できません。原稿を手元に保管してください。' };
+      try { localStorage.setItem(scopedStorageKey('bunsho_novels_v2'), JSON.stringify([novelToSave, ...novels])); }
+      catch { return { ok: false, message: '端末に保存できません。原稿は保持されています。' }; }
       setNovels([novelToSave, ...novels]);
     }
-    setListNotice('投稿が完了しました。');
-    navigate('/');
     return { ok: true, novelId: novelToSave.id };
   };
 
@@ -1076,7 +1080,7 @@ const App: React.FC = () => {
         )}
         {view === 'post' && (
           <Suspense fallback={<ViewFallback />}>
-            <PostForm onPost={handlePost} footnoteMode={footnoteMode} />
+            <PostForm onComplete={() => { setListNotice('投稿が完了しました。'); navigate('/'); }} leaveGuard={draftLeaveGuard} onPost={handlePost} footnoteMode={footnoteMode} />
           </Suspense>
         )}
         {view === 'admin' && !isAdminAuthenticated && (

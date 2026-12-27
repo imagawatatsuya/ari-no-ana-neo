@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
@@ -8,14 +8,17 @@ import { FootnoteRenderer, FootnoteMode, annotationSummary, formatHeaderLength }
 import { AuthorIndentModeControl } from './AuthorIndentModeControl';
 import { formatReaderBody } from '../services/jisageAdapter';
 import { BASE_PATH, navigate } from '../router';
-import { clearPostDraft, readPostDraft, writePostDraft } from '../lib/draftStorage';
+import { downloadDraft } from '../lib/draftStorage';
+import { usePostDraft } from './usePostDraft';
 import { usePreviewReturn } from './usePreviewReturn';
 import { NearbyPreview } from './NearbyPreview';
 import { PreviewReturnButton } from './PreviewReturnButton';
 import { publicationErrors } from '../lib/manuscriptValidation';
 
 interface PostFormProps {
+  onComplete: () => void;
   onPost: (novel: Novel) => Promise<SubmitResult>;
+  leaveGuard?: React.MutableRefObject<(() => Promise<boolean>) | null>;
   initialAuthorIndentMode?: AuthorIndentMode;
   footnoteMode?: FootnoteMode;
 }
@@ -31,7 +34,7 @@ const CharCount: React.FC<{ value: string; max: number }> = ({ value, max }) => 
   <div className="comment-form-count">{value.length.toLocaleString()} / {max.toLocaleString()}</div>
 );
 
-export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initialAuthorIndentMode = 'none' }) => {
+export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGuard, footnoteMode, initialAuthorIndentMode = 'none' }) => {
   const [mode, setMode] = useState<'input' | 'preview'>('input');
   const [authorIndentMode, setAuthorIndentMode] = useState<AuthorIndentMode>(initialAuthorIndentMode);
   const [title, setTitle] = useState('');
@@ -42,7 +45,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{ title?: string; body?: string }>({});
   const [formMessage, setFormMessage] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
-  const [isDraftLoaded, setIsDraftLoaded] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const [baseline, setBaseline] = useState('');
   const editor = useRef<EditorHandle>(null);
@@ -61,30 +64,13 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
     else editor.current?.reveal(change, scroll);
   };
 
-  useEffect(() => {
-    const draft = readPostDraft();
-    if (draft && (draft.title || draft.description || draft.authorMessage || draft.name || draft.body)) {
-      setTitle(draft.title);
-      setDescription(draft.description);
-      setAuthorMessage(draft.authorMessage);
-      setName(draft.name);
-      setBaseline(draft.body); setBody(draft.body);
-      setAuthorIndentMode(draft.authorIndentMode);
-      setFormMessage({ type: 'info', text: '下書きを復元しました。' });
-    }
-    setIsDraftLoaded(true);
-  }, []);
-
-  useEffect(() => {
-    if (!isDraftLoaded) return;
-    const isEmpty =
-      !title && !description && !authorMessage && !name && !body && authorIndentMode === 'none';
-    if (isEmpty) {
-      clearPostDraft();
-      return;
-    }
-    writePostDraft({ title, description, authorMessage, name, body, authorIndentMode });
-  }, [title, description, authorMessage, name, body, authorIndentMode, isDraftLoaded]);
+  const fields = { title, description, authorMessage, name, body, authorIndentMode };
+  const local = usePostDraft(fields, draft => {
+    setTitle(draft.title); setDescription(draft.description); setAuthorMessage(draft.authorMessage);
+    setName(draft.name); setBaseline(draft.body); setBody(draft.body); setMode('input');
+    setAuthorIndentMode(draft.authorIndentMode);
+    setFormMessage({ type: 'info', text: '下書きを復元しました。' });
+  }, leaveGuard, isSubmitting || clearing);
 
   const authorName = resolveAuthorName(name);
   const countedBody = formatHeaderLength(body) ? annotationSummary(body) : body;
@@ -121,7 +107,9 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
       return;
     }
 
-    const remainSec = getCooldownRemainSec(LAST_POST_KEY);
+    let remainSec: number;
+    try { remainSec = getCooldownRemainSec(LAST_POST_KEY); }
+    catch { setFormMessage({ type: 'error', text: '投稿間隔を確認できません。原稿を手元に保存してください。' }); return; }
     if (remainSec > 0) {
       setFormMessage({ type: 'error', text: cooldownErrorText(remainSec) });
       return;
@@ -155,8 +143,9 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
         window.alert(result.notice);
       }
 
-      markCooldown(LAST_POST_KEY);
-      clearForm();
+      try { markCooldown(LAST_POST_KEY); } catch { /* The post has already succeeded. */ }
+      if (!await local.clear(true)) window.alert('投稿は完了しましたが端末に下書きが残っています。再投稿しないでください。');
+      onComplete();
     } catch {
       setFormMessage({ type: 'error', text: '投稿中にエラーが発生しました。入力内容は保持されています。' });
       setIsSubmitting(false);
@@ -164,7 +153,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
   };
 
   const clearForm = () => {
-    clearPostDraft();
+
     setTitle('');
     setDescription('');
     setAuthorMessage('');
@@ -176,17 +165,21 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
     setMode('input');
   };
 
-  const handleClear = () => {
+  const handleClear = async () => {
     const hasContent = Boolean(
       title || description || authorMessage || name || body || authorIndentMode !== 'none',
     );
-    if (hasContent && !window.confirm('入力中の内容を消去しますか？下書きも消えます。')) return;
-    clearForm();
-    setFormMessage(null);
+    if ((hasContent || local.current) && !window.confirm('入力中の内容を消去しますか？下書きも消えます。')) return;
+    setClearing(true);
+    if (await local.clear(false)) { clearForm(); setFormMessage(null); }
+    setClearing(false);
   };
 
   const handleSubmitClick = () => {
-    const remainSec = getCooldownRemainSec(LAST_POST_KEY);
+    if (local.switching || clearing || isSubmitting) return;
+    let remainSec: number;
+    try { remainSec = getCooldownRemainSec(LAST_POST_KEY); }
+    catch { setFormMessage({ type: 'error', text: '投稿間隔を確認できません。原稿を手元に保存してください。' }); return; }
     if (remainSec > 0) {
       setFormMessage({ type: 'error', text: cooldownErrorText(remainSec) });
       return;
@@ -196,13 +189,14 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
     void handleSubmit();
   };
 
+  if (local.status === 'loading') return <p role="status">下書きを確認中…</p>;
   return (
     <div className="post-form">
       <div className="post-form-header">
         <a
           href={BASE_PATH + '/'}
           className="post-form-back"
-          onClick={(e) => { e.preventDefault(); navigate('/'); }}
+          onClick={(e) => { e.preventDefault(); void local.leave().then(ok => { if (ok) navigate('/'); }); }}
         >
           戻る
         </a>
@@ -219,6 +213,26 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
         </div>
       )}
 
+      <div className="draft-storage">
+        <span role="status">{{
+          empty: '', saving: '端末に保存中…', saved: 'この端末に保存済み ' + (local.current ? new Date(local.current.updated).toLocaleTimeString() : ''),
+          private: '端末への保存はオフです', failed: 'この端末に保存できません。画面を閉じる前に原稿をダウンロードしてください。',
+          conflict: '別のタブで変更されました。手元の原稿を上書きせずに残せます。',
+        }[local.status]}</span>
+        {local.notice && <p>{local.notice}</p>}
+        <fieldset disabled={isSubmitting || clearing || local.switching || local.status === 'saving'}>
+          {local.status === 'failed' && <button type="button" className="classic-button" onClick={() => local.save()}>再試行</button>}
+          {local.status === 'conflict' && <button type="button" className="classic-button" onClick={() => local.save(true)}>別の原稿として保存</button>}
+          <button type="button" className="classic-button" onClick={() => downloadDraft(fields)}>原稿をダウンロード</button>
+          <label><input type="checkbox" checked={local.disabled} onChange={e => void local.toggle(e.target.checked)} />この端末に保存しない</label>
+          {!local.disabled && local.rows.length > 0 && <details>
+            <summary>端末の下書き（{local.rows.length}件）</summary>
+            {local.rows.map(row => <button type="button" className="classic-button" key={row.id} onClick={() => void local.choose(row)}>
+              {row.fields.title || '無題'}　{new Date(row.updated).toLocaleString()}
+            </button>)}
+          </details>}
+        </fieldset>
+      </div>
       <div className="post-form-toolbar">
       <div className="post-form-tabs" role="tablist" aria-label="投稿モード">
         <button
@@ -226,7 +240,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
           role="tab"
           id="post-tab-input"
           aria-selected={mode === 'input'}
-          disabled={isSubmitting}
+          disabled={isSubmitting || clearing || local.switching}
           aria-controls="post-panel-input"
           className={`post-form-tab${mode === 'input' ? ' post-form-tab--active' : ''}`}
           onClick={() => { if (mode === 'preview') returnToEdit(); else setMode('input'); }}
@@ -238,7 +252,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
           role="tab"
           id="post-tab-preview"
           aria-selected={mode === 'preview'}
-          disabled={isSubmitting}
+          disabled={isSubmitting || clearing || local.switching}
           aria-controls="post-panel-preview"
           className={`post-form-tab${mode === 'preview' ? ' post-form-tab--active' : ''}`}
           onClick={switchToPreview}
@@ -247,7 +261,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
         </button>
       </div>
       {mode === 'preview' && <button type="button" className="classic-button post-form-action-primary"
-        onClick={handleSubmitClick} disabled={isSubmitting}>{isSubmitting ? '送信中...' : '投稿する'}</button>}
+        onClick={handleSubmitClick} disabled={isSubmitting || clearing || local.switching}>{isSubmitting ? '送信中...' : '投稿する'}</button>}
       </div>
 
       <div
@@ -258,6 +272,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
         hidden={mode !== 'input'}
       >
         <form onSubmit={(e) => { e.preventDefault(); switchToPreview(); }}>
+          <fieldset disabled={clearing || isSubmitting || local.switching} className="post-fields">
           <table className="form-table">
             <tbody>
               <tr>
@@ -368,6 +383,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
               </tr>
             </tbody>
           </table>
+          </fieldset>
         </form>
 
         <div className="post-form-note">
@@ -375,7 +391,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
           <br />
           ※ HTMLタグは使えません。改行はそのまま保持されます。
           <br />
-          ※ 入力内容はこのブラウザに下書きとして自動保存されます。「クリア」または投稿完了で消去されます。
+          ※ 保存がオンのときはこのブラウザに下書きとして自動保存されます。共用端末では他の人にも読めます。
         </div>
       </div>
 
@@ -414,8 +430,8 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
                 <FootnoteRenderer
                   preview
                   previewPosition={previewReturn.previewPosition}
-                  onPreviewEdit={returnToEdit}
-                  onEditNote={target => applyRevision(editPreviewNote(area.current?.value ?? body, target))}
+                  onPreviewEdit={isSubmitting ? undefined : returnToEdit}
+                  onEditNote={isSubmitting ? undefined : target => applyRevision(editPreviewNote(area.current?.value ?? body, target))}
                   content={body}
                   indentMode="author"
                   authorIndentMode={authorIndentMode}
@@ -443,8 +459,8 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
         </div>
       </div>
 
-      {mode === 'input' && <NearbyPreview area={area} disabled={isSubmitting} onPreview={switchToPreview} />}
-      {mode === 'preview' && <PreviewReturnButton footer disabled={isSubmitting} onReturn={() => returnToEdit()} />}
+      {mode === 'input' && <NearbyPreview area={area} disabled={isSubmitting || clearing || local.switching} onPreview={switchToPreview} />}
+      {mode === 'preview' && <PreviewReturnButton footer disabled={isSubmitting || clearing || local.switching} onReturn={() => returnToEdit()} />}
 
       <div className="post-form-actions">
         {mode === 'input' ? (
@@ -452,7 +468,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, footnoteMode, initia
             プレビュー
           </button>
         ) : null}
-        {mode === 'input' && <button type="button" className="classic-button" disabled={isSubmitting} onClick={handleClear}>
+        {mode === 'input' && <button type="button" className="classic-button" disabled={isSubmitting || clearing || local.switching} onClick={handleClear}>
           クリア
         </button>}
       </div>

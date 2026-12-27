@@ -11,7 +11,7 @@ globalThis.localStorage = {
 
 import { formatStarRatingFromAggregate } from './utils.ts';
 import { readNovelListCache, writeNovelListCache, novelListParamsKey } from './lib/cache/novelListCache.ts';
-import { readPostDraft, writePostDraft, clearPostDraft } from './lib/draftStorage.ts';
+import { readPostDraft } from './lib/draftStorage.ts';
 import { novelsToSummaries, LIST_NOVEL_COLUMNS, LIST_COMMENT_COLUMNS } from './features/novels/novelSummaries.ts';
 
 test('formatStarRatingFromAggregate: empty comments', () => {
@@ -143,12 +143,12 @@ test('novelListParamsKey: isolates page, search, list type, and page size', () =
   assert.notEqual(page1, largerPage);
 });
 
-test('post draft: save, read, clear', () => {
+test('post draft: import original fields', () => {
   storage.clear();
-  writePostDraft({ title: 't', description: 'd', authorMessage: 'm', name: 'n', body: 'b', authorIndentMode: 'jisage' });
+  localStorage.setItem('ari_post_draft_v1', JSON.stringify({ title: 't', description: 'd', authorMessage: 'm', name: 'n', body: 'b', authorIndentMode: 'jisage' }));
   const draft = readPostDraft();
   assert.deepEqual(draft, { title: 't', description: 'd', authorMessage: 'm', name: 'n', body: 'b', authorIndentMode: 'jisage' });
-  clearPostDraft();
+  storage.clear();
   assert.equal(readPostDraft(), null);
 });
 
@@ -165,5 +165,5 @@ test('post draft: legacy draft without author message remains readable', () => {
   const draft = readPostDraft();
   assert.equal(draft?.description, '旧副題');
   assert.equal(draft?.authorMessage, '');
-  clearPostDraft();
+  storage.clear();
 });
