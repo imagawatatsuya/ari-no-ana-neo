@@ -9,16 +9,21 @@ export const migrations = [
   '20261022_public_access_hardening','20261022_security_attestation','20261121055457_ryuseigai_read_only',
   '20261222000000_admin_drafts','20261223000000_safe_admin_mutations','20261225000000_safe_corrections',
   '20261226000000_publication_lint','20261227000000_require_correction_backup',
-  '20261228000000_canonical_notes','20261229000000_compatible_edits','20261230000000_editorial_guardrails',
+  '20261228000000_canonical_notes','20261229000000_compatible_edits','20261230000000_editorial_guardrails','20261231000000_publishing_safety',
 ];
 const appTables = ['admin_users','novels','comments'];
 const privateTables = ['key_checks','drafts','revisions','operations','correction_backups'];
 const file = path => readFile(new URL('../'+path,import.meta.url),'utf8');
 
+export function expectedHistory(data) {
+  if (!Object.hasOwn(data,'article_events')) return migrations.slice(0,-2);
+  return data.history?.includes(migrations.at(-1)) ? migrations : migrations.slice(0,-1);
+}
+
 export async function rehearse(app, encrypted) {
   if (app.auth_ids !== undefined) assert.deepEqual([...app.auth_ids].sort(),app.admin_users.map(r=>r.user_id).sort());
   const modern = Object.hasOwn(encrypted,'article_events');
-  if (app.history !== undefined) assert.deepEqual([...app.history].sort(),(modern ? migrations : migrations.slice(0,-1)).slice().sort());
+  if (app.history !== undefined) assert.deepEqual([...app.history].sort(),expectedHistory({...encrypted,history:app.history}).slice().sort());
   const db = new PGlite();
   const truth = async query => assert.equal((await db.query(query)).rows[0].ok,true);
   async function restore(table, rows, insert) {
@@ -57,7 +62,8 @@ export async function rehearse(app, encrypted) {
       await truth("select not has_table_privilege('anon','draft_internal."+table+"','select') and not has_table_privilege('authenticated','draft_internal."+table+"','select') as ok");
     }
     await verifyRelationships(db);
-    await truth('select public.security_health() and public.editorial_schema_ready_v15() as ok');
+    await truth('select not exists(select owner_id from draft_internal.article_events except select user_id from public.admin_users) as ok');
+    await truth('select public.security_health() and public.editorial_schema_ready_v16() as ok');
     await db.exec('set role anon');
     await truth('select not exists(select 1 from public.novels where is_hidden) as ok');
     await truth('select not exists(select 1 from public.comments c where not exists(select 1 from public.novels n where n.id=c.novel_id)) as ok');

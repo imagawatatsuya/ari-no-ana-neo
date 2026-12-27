@@ -213,7 +213,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
       return;
     }
     if (!validate()) return;
-    if (!window.confirm(local.temporary ? '一時編集中です。端末に保存されません。この内容で投稿しますか？' : 'この内容で投稿しますか？')) return;
+    if (!window.confirm(local.temporary ? '一時編集中です。端末に保存されません。この内容で投稿しますか？' : '投稿後の編集・削除はできません。この内容で投稿しますか？')) return;
     void handleSubmit();
   };
 
@@ -231,6 +231,8 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
         <div className="section-title">■ 新規投稿</div>
       </div>
 
+      {mode==='input' && <p className="post-intro">完成した原稿を貼り付け、プレビューで確認してから投稿してください。
+        <a href="https://imagawatatsuya.github.io/ari-preview-editor/" target="_blank" rel="noopener noreferrer">執筆用エディタを開く</a></p>}
       {formMessage && (
         <div
           className={`form-message form-message--${formMessage.type}`}
@@ -279,14 +281,17 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
               <button type="button" className="classic-button" onClick={() => void local.rescue(copy)}>別の下書きとして救出</button>
             </> : '読み取れる項目がありません'}</div>)}
           </details>}
-          {!local.disabled && local.rows.length > 0 && <details>
-            <summary>端末の下書き（{local.rows.length}件）</summary>
+          {!local.disabled && local.rows.length > 1 && <details>
+            <summary>退避原稿の確認（{local.rows.length}件）</summary>
             {local.rows.map(row => <button type="button" className="classic-button" key={row.id} onClick={() => void local.choose(row)}>
               {row.sending && '【投稿未確認】'}{row.fields.title || '無題'}　{new Date(row.updated).toLocaleString()}
             </button>)}
           </details>}
         </fieldset>
       </div>
+      {mode==='preview' && <div className="post-final-note" id="post-final-note">
+        <strong>投稿後の編集・削除はできません。</strong> 誤字脱字や個人情報の記載を確認し、原稿はお手元にも保存してください。
+      </div>}
       <div className="post-form-toolbar">
       <div className="post-form-tabs" role="tablist" aria-label="投稿モード">
         <button
@@ -315,7 +320,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
         </button>
       </div>
       {mode === 'preview' && <button type="button" className="classic-button post-form-action-primary"
-        onClick={handleSubmitClick} disabled={local.blocked}>{isSubmitting ? '送信中...' : '投稿する'}</button>}
+        aria-describedby="post-final-note" onClick={handleSubmitClick} disabled={local.blocked}>{isSubmitting ? '送信中...' : '投稿する'}</button>}
       </div>
 
       <div
@@ -351,6 +356,25 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
                   <div id="post-count-title"><CharCount value={title} max={MAX_TITLE} /></div>
                 </td>
               </tr>
+
+              <tr>
+                <td className="form-label">名前</td>
+                <td>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    maxLength={MAX_NAME}
+                    placeholder="名無し"
+                    style={{ width: '100%' }}
+                  />
+                  <CharCount value={name} max={MAX_NAME} />
+                </td>
+              </tr>
+              <tr><td colSpan={2}>
+                <details className="post-optional" open={!!(description || authorMessage) || undefined}>
+                  <summary>副題・作者からのメッセージ（任意）</summary>
+                  <table style={{width:'100%'}}><tbody>
               <tr>
                 <td className="form-label">副題</td>
                 <td>
@@ -366,20 +390,6 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
                 </td>
               </tr>
               <tr>
-                <td className="form-label">名前</td>
-                <td>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    maxLength={MAX_NAME}
-                    placeholder="名無し"
-                    style={{ width: '100%' }}
-                  />
-                  <CharCount value={name} max={MAX_NAME} />
-                </td>
-              </tr>
-              <tr>
                 <td className="form-label">作者からのメッセージ</td>
                 <td>
                   <textarea
@@ -392,6 +402,9 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
                   <CharCount value={authorMessage} max={MAX_AUTHOR_MESSAGE} />
                 </td>
               </tr>
+                  </tbody></table>
+                </details>
+              </td></tr>
               <tr>
                 <td className="form-label">字下げ</td>
                 <td>

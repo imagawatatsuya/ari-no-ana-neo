@@ -1,3 +1,4 @@
+import { OperationHistory } from './OperationHistory';
 import { adminDetail, auditIndex } from '../services/adminArticles';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Comment, Novel } from '../types';
@@ -102,7 +103,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   useLayoutEffect(() => { latest.current = { fields, editNovel }; });
   const running = useRef(false);
   const hiddenSet = useMemo(() => new Set(hiddenNovelIds), [hiddenNovelIds]);
-  const visibility = (n: Novel) => n.isRyuseigai ? '流星垓' : hiddenSet.has(n.id) ? '非表示' : '公開中';
+  const visibility = (n: Novel) => hiddenSet.has(n.id) ? '非表示' : n.isRyuseigai ? '流星垓' : '公開中';
   const findings = auditResults.filter(n => (!scope || visibility(n.novel) === scope)
     && (!kind || (kind === 'エラー' ? n.errors > 0 : kind === '移行候補' ? n.category.startsWith('B') : n.kinds.some(k => k === kind))));
   const commentCounts = useMemo(() => {
@@ -342,6 +343,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return next;
   }); };
   const bulk = (hide: boolean) => {
+    if (selectedIds.size>100) { setError('一括変更は100件までです。選択数を減らしてください。'); return; }
     const removesEditor = !!editingId && selectedIds.has(editingId)
       && (filterTab === 'hidden' && !hide || filterTab === 'published' && hide);
     if (removesEditor && !canLeaveEdit()) return;
@@ -355,6 +357,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (action === 'delete' && !window.confirm(!owner ? 'この投稿を削除します。関連コメントも削除されます。よろしいですか？' :
         n.trashedAt ? '「'+n.title+'」を非表示で復元しますか？' :
         '「'+n.title+'」と感想'+n.commentCount+'件をゴミ箱に移動しますか？ 後で復元できます。')) { closeMenu(); return; }
+    if (owner && action==='ryuseigai' && !n.isRyuseigai && !window.confirm(hiddenSet.has(n.id)
+      ? '非表示のまま流星垓へ移動しますか？再公開すると一般に閲覧できます。'
+      : '流星垓に移動しても一般に公開されます。閲覧を止めるには「非表示」を選んでください。移動しますか？')) return;
     if (owner && action==='hide' && hiddenSet.has(n.id) && !window.confirm('「'+n.title+'」を再公開しますか？')) return;
     const removesEditor = editingId === n.id && (action === 'delete' || action === 'hide' && filterTab !== 'all');
     if (removesEditor && !canLeaveEdit()) { closeMenu(); return; }
@@ -447,6 +452,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   if (pending && !editingId) return null;
   return <section className="admin-dashboard">
     <h1 id="admin-list-heading" tabIndex={-1}>作品管理</h1>
+    {owner && !editingId && <OperationHistory owner={owner} novels={allRows} refresh={refreshIndex} blocked={busy || !!pending} />}
     {owner && onCorrected && complete && !editingId && !resume && !busy && <CorrectionCopies owner={owner} novels={novels}
       resume={(n,copy,password) => {
         resumed.current={id:n.id,password,copy};
@@ -567,7 +573,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <tbody>{visible.map(n => {
         const hidden = hiddenSet.has(n.id);
         if (n.trashedAt) return <tr key={n.id} className="admin-row-hidden">
-          <td></td><td><b>{n.title}</b><div className="admin-meta">感想 {n.commentCount}件 · {formatDate(n.trashedAt)}</div></td>
+          <td></td><td><b>{n.title}</b><div className="admin-meta">{n.isRyuseigai?'流星垓':'通常一覧'} · 感想 {n.commentCount}件 · {formatDate(n.trashedAt)}</div></td>
           <td></td><td>ゴミ箱</td><td className="admin-actions">
           <button type="button" style={{display:'inline-block'}} id={rowControl(n.id,'menu')} disabled={busy} onClick={()=>void run(async()=>setInspected(await adminDetail(owner,n)),()=>{})}>内容を確認</button>
           <button type="button" disabled={busy} onClick={()=>operate(n,'delete')}>復元</button></td></tr>;

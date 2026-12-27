@@ -75,7 +75,7 @@ export async function loadLocalDrafts() {
   return { ...classifyDrafts(await records.list()), legacyFailed };
 }
 
-export function postWriter() {
+export function postWriter(recovery = false) {
   let current: LocalDraft | undefined;
   let queue = Promise.resolve();
   let serial = 0;
@@ -129,7 +129,7 @@ export function postWriter() {
         if (privateMode()) throw new Error('storage disabled');
         if (current && JSON.stringify(current.fields) === JSON.stringify(fields)) return;
         const base = current?.sending ? undefined : current;
-        const row = { id: base?.id ?? crypto.randomUUID(), version: crypto.randomUUID(), updated: Date.now(), fields };
+        const row = { id: base?.id ?? (recovery || current?.sending ? crypto.randomUUID() : 'single'), version: crypto.randomUUID(), updated: Date.now(), fields };
         try { await records.change(row.id, base?.version ?? null, row); }
         catch (error) {
           if (error instanceof StaleVersion && current) {

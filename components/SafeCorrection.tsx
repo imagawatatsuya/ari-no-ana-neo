@@ -108,8 +108,8 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
         catch { setMessage('最新版を取得できません。入力は保持しています。'); }
         finally { unlock(); }
       }}>最新版と比較</button>
-      {latest && <div className="draft-diff">{[latest,patch].map((entry,i)=><div key={i}>
-        <strong>{i?'編集中の入力':'取得時の最新版（第'+latest.revision+'版）'}</strong>
+      {latest && <div className="draft-diff">{[correctionSnapshot(novel),latest,patch].map((entry,i)=><div key={i}>
+        <strong>{i===0?'編集開始時':i===2?'編集中の入力':'取得時の最新版（第'+latest.revision+'版）'}</strong>
         <pre>{[entry.title,entry.author,entry.description,entry.authorMessage,entry.body].join('\n')}</pre>
       </div>)}</div>}
     </>}

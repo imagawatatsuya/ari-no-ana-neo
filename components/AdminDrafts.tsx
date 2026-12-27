@@ -46,6 +46,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (uncertain || busy) return;
     previewReturn.returnAt(position, index); setPreview(false); setConfirm(false);
   };
+  const baseFields = useRef<DraftFields | undefined>();
   const [baseline, setBaseline] = useState('');
   const editor = useRef<EditorHandle>(null);
   const generation = useRef(0);
@@ -131,7 +132,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     setConflict(null); setListFailed(false); setCandidates([]); setSelected(null); setComparison(null); setRecovering(false); setHint('');
     setLoginEmail(''); setLoginPassword(''); setReauth(false);
     passwordRef.current = '';
-    setPassword(''); setUnlocked(false); setEntries([]); setCurrent(null); setBaseline(''); setFields(emptyDraft());
+    setPassword(''); setUnlocked(false); setEntries([]); setCurrent(null); baseFields.current=undefined; setBaseline(''); setFields(emptyDraft());
     setPreview(false); setConfirm(false); setHistory(null); setDirty(false); setMessage('原稿を施錠しました。');
   };
   const dirtyRef = useRef(dirty);
@@ -297,7 +298,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       const {key,saved,value} = retry[0];
       pendingKey.current = key;
       op.current = saved.operation;
-      setBaseline(value.body); setFields(value); setCurrent(saved.current); setConfirm(true); setPreview(true);
+      baseFields.current=value; setBaseline(value.body); setFields(value); setCurrent(saved.current); setConfirm(true); setPreview(true);
     }
     if (op.current) { setUncertain(true); setMessage('公開結果を確認してください。'); }
     if (!valid()) return;
@@ -330,7 +331,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (r?.id !== id || !Number.isInteger(r.revision) || r.revision <= (target?.revision ?? 0))
       throw new Error('保存結果を確認できません。原稿を保持しています。');
     const next = { id: r.id, revision: r.revision, publishedId: target?.publishedId ?? null };
-    currentRef.current = next; setCurrent(next);
+    baseFields.current=snapshot; currentRef.current = next; setCurrent(next);
     setEntries(list => {
       const entry = { ...next, title: snapshot.title, label, updatedAt: new Date().toISOString(), trashedAt: null };
       return [entry, ...list.filter(row => row.id !== next.id)];
@@ -353,7 +354,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       throw new Error('本文を復号できません。履歴から別の下書きに復旧できます。');
     }
     if (!valid()) return;
-    setConflict(null); setSaveFailed(false); setBaseline(value.body); setFields(value); setCurrent({ id, revision: r.revision, publishedId: r.publishedId });
+    setConflict(null); setSaveFailed(false); baseFields.current=value; setBaseline(value.body); setFields(value); setCurrent({ id, revision: r.revision, publishedId: r.publishedId });
     setDirty(false); setPreview(false); setConfirm(false); setHistory(null); setMessage('');
   });
   const apply = (r: Revision) => {
@@ -421,11 +422,11 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (!result?.novelId) throw new Error('公開結果を確認できません。');
     if (!valid()) return;
     forgetOperation();
-    op.current = null; setUncertain(false); setConfirm(false); setCurrent(null); setBaseline(''); setFields(emptyDraft()); setPreview(false);
+    op.current = null; setUncertain(false); setConfirm(false); setCurrent(null); baseFields.current=undefined; setBaseline(''); setFields(emptyDraft()); setPreview(false);
     setMessage('公開しました。'); onPublished(); await refreshAfter(valid);
   });
   function resetEditor() {
-    setConflict(null); setCurrent(null); setBaseline(''); setFields(emptyDraft()); setDirty(false);
+    setConflict(null); setCurrent(null); baseFields.current=undefined; setBaseline(''); setFields(emptyDraft()); setDirty(false);
     setPreview(false); setConfirm(false); setHistory(null); setHint(''); setMessage(''); setSaveFailed(false);
   }
   const action = (entry: Entry, action: string) => void run(async valid => {
@@ -511,7 +512,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   return <section className="admin-drafts"><h2>自分の原稿</h2><button onClick={lock}>施錠する</button>
     {listFailed && <p role="alert">一覧の更新に失敗しました。<button disabled={busy} onClick={() => void run(refreshAfter)}>一覧を再取得</button></p>}
     {conflict && <details open><summary>別の端末の変更と比較</summary>
-      <Comparison local={fields} server={conflict} />
+      <Comparison base={baseFields.current} local={fields} server={conflict} />
       <p>手元の内容は「別の下書きとして保存」で残せます。</p></details>}
     {backup && <p role="status">{backup}</p>}
     {pendingNotice.trim() && <p>{pendingNotice}</p>}
@@ -603,9 +604,9 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   </section>;
 }
 
-function Comparison({ local, server }: { local: DraftFields; server?: DraftFields }) {
-  return <div className="draft-compare">{[local, server].map((draft, index) => draft && <div key={index}>
-    <strong>{index ? 'サーバーの原稿' : '手元の原稿'}</strong>
+function Comparison({ local, server, base }: { base?:DraftFields; local: DraftFields; server?: DraftFields }) {
+  return <div className="draft-compare">{[local, server, base].map((draft, index) => draft && <div key={index}>
+    <strong>{index===2 ? '編集元の保存版' : index ? 'サーバーの原稿' : '手元の原稿'}</strong>
     <pre>{[draft.title, draft.description, draft.author, draft.authorMessage, draft.authorIndentMode, draft.body].join('\n')}</pre>
   </div>)}</div>;
 }

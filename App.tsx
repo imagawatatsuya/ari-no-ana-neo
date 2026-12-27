@@ -1,5 +1,6 @@
 import { createPortal } from 'react-dom';
 import { announceChange, invalidateViews, observeVisibility } from './lib/cache/visibility';
+import { rememberOperation, forgetOperation } from './components/OperationHistory';
 import { adminIndex } from './services/adminArticles';
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Novel, ViewMode, Comment, NovelListState, SubmitResult, ReaderIndentMode } from './types';
@@ -161,7 +162,7 @@ const App: React.FC = () => {
     return () => { generation++; window.removeEventListener('popstate', protect, true); };
   }, []);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
-  useEffect(() => { setShowAdminDrafts(false); }, [authUserId, view]);
+  useEffect(() => { setShowAdminDrafts(view==='admin' && location.search==='?draft=new'); }, [authUserId, view]);
   const [readRefresh, setReadRefresh] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState('');
@@ -399,6 +400,22 @@ const App: React.FC = () => {
     return () => { readRequestIdRef.current += 1; };
   }, [view, activeNovelId, isSupabaseMode, authUserId, readRefresh, revision]);
 
+  // Recheck the live session even when the administrator stays on one tab.
+  useEffect(() => {
+    if (!isSupabaseMode || !authUserId || view !== 'admin' || !isAdminAuthenticated) return;
+    const timer = window.setInterval(() => {
+      if (document.hidden || adminPending) return;
+      const ticket=validation.current;
+      void supabase!.from('admin_users').select('user_id').eq('user_id',authUserId).maybeSingle()
+        .then(({data,error})=>{
+          if (ticket===validation.current && activeOwner.current===authUserId && (error || data?.user_id!==authUserId)) {
+            setAdminPending(true); setRevision(v=>v+1);
+          }
+        });
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [isSupabaseMode,authUserId,view,isAdminAuthenticated,adminPending]);
+
   // Supabaseモード: 管理画面 진입 시 전건 취득
   useEffect(() => {
     if (isSupabaseMode && view === 'admin' && isAdminAuthenticated) {
@@ -621,14 +638,18 @@ const App: React.FC = () => {
       if (!n?.revision || !adminComplete || adminPending) throw Error('一覧の再確認が必要です。');
       return {id:key,revision:n.revision,hidden:n.isHidden,archive:n.isRyuseigai,comments:n.commentCount};
     });
+    if (targets.length > 100) throw Error('一括変更は100件までです。');
+    const op = crypto.randomUUID();
+    rememberOperation(authUserId,op);
     const { data, error } = await supabase!.rpc('admin_novel_mutate', {
-      target_id: id, operation, expected:targets, patch:{op:crypto.randomUUID(),value:options?.value}
+      target_id: id, operation, expected:targets, patch:{op,value:options?.value}
     })
       .setHeader('Authorization', 'Bearer ' + session.access_token);
     if (generation !== adminFetchGeneration.current || activeOwner.current !== authUserId) throw new Error('管理者を再確認してください。');
+    if ((!error && data===true) || ['40001','42501','22023'].includes(error?.code ?? '')) forgetOperation(authUserId,op);
     if (error || data !== true) throw new Error(error?.code === '40001'
       ? '作品が更新または削除されています。入力を保持して最新版を確認してください。'
-      : '処理結果を確認できませんでした。一覧を再取得してください。');
+      : '処理結果を確認できませんでした。操作履歴と一覧をご確認ください。');
   };
   const handleEditNovel = async (id: string, patch: EditorialFields, _original: EditorialFields) => {
     if (!isAdminAuthenticated) {
@@ -1059,7 +1080,9 @@ const App: React.FC = () => {
         {view !== 'admin' && view !== 'read' && view !== 'post' && view !== 'ryuseigai' && view !== 'ryuseigai-read' && (<>
         {/* 上部ナビ (右寄せ: オリジナルCGI準拠) */}
         <div className="top-nav">
-          <a href={BASE_PATH + '/post'} onClick={(e) => { e.preventDefault(); navigate('/post'); }}>&gt;&gt;新規投稿</a> ｜ <a href={BASE_PATH + '/admin'} onClick={(e) => { e.preventDefault(); navigate('/admin'); }}>&gt;&gt;管理者用</a> ｜ <button type="button" className="help-link-btn" onClick={() => setShowHelp(true)}>&gt;&gt;設定 / ヘルプ</button>{isAdminAuthenticated && <> ｜ <button type="button" className="help-link-btn" aria-label="ログアウト" onClick={handleAdminLogout}>&gt;&gt;ログアウト</button></>}
+          {isSupabaseMode && isAdminAuthenticated
+            ? <a href={BASE_PATH + '/admin?draft=new'} onClick={e=>{e.preventDefault();navigate('/admin?draft=new');}}>&gt;&gt;新しい原稿</a>
+            : <a href={BASE_PATH + '/post'} onClick={(e) => { e.preventDefault(); navigate('/post'); }}>&gt;&gt;新規投稿</a>} ｜ <a href={BASE_PATH + '/admin'} onClick={(e) => { e.preventDefault(); navigate('/admin'); }}>&gt;&gt;管理者用</a> ｜ <button type="button" className="help-link-btn" onClick={() => setShowHelp(true)}>&gt;&gt;設定 / ヘルプ</button>{isAdminAuthenticated && <> ｜ <button type="button" className="help-link-btn" aria-label="ログアウト" onClick={handleAdminLogout}>&gt;&gt;ログアウト</button></>}
         </div>
 
         {/* タイトル領域 (中央) */}
@@ -1135,6 +1158,7 @@ const App: React.FC = () => {
         )}
         {view === 'post' && (
           <Suspense fallback={<ViewFallback />}>
+            {isAdminAuthenticated && isSupabaseMode && <p role="note">一般投稿画面です。端末の一時保存は暗号化されません。非公開原稿は「自分の原稿」で執筆してください。</p>}
             <PostForm onComplete={() => { setListNotice('投稿が完了しました。'); navigate('/'); }} leaveGuard={draftLeaveGuard} onPost={handlePost} footnoteMode={footnoteMode} />
           </Suspense>
         )}
@@ -1183,6 +1207,7 @@ const App: React.FC = () => {
             <button className="admin-primary" type="button" disabled={!isSupabaseMode || !authUserId} onClick={() => void leaveDrafts(() => setShowAdminDrafts(true))}>＋ 自分の原稿</button>
             <button type="button" className="classic-button"
               onClick={() => void leaveDrafts(() => setShowAdminDrafts(false))} aria-current={!showAdminDrafts ? 'page' : undefined}>作品管理</button>
+            {isSupabaseMode && <button type="button" className="classic-button" onClick={()=>void leaveDrafts(()=>navigate('/post'))}>一般投稿画面</button>}
             </aside><div className="admin-content">
             {showAdminDrafts && isSupabaseMode && authUserId ? <AdminDrafts key={authUserId} userId={authUserId} leaveGuard={draftLeaveGuard}
               onPublished={() => { announceChange(); clearNovelReadCache(); void fetchAllForAdmin(); }} /> : (
