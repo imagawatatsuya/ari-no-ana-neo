@@ -213,7 +213,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
       return;
     }
     if (!validate()) return;
-    if (!window.confirm(local.temporary ? '一時編集中です。端末に保存されません。この内容で投稿しますか？' : 'この内容で投稿しますか？')) return;
+    if (!window.confirm(local.temporary ? '一時編集中です。端末に保存されません。この内容で投稿しますか？' : '投稿後の編集・削除はできません。この内容で投稿しますか？')) return;
     void handleSubmit();
   };
 
@@ -289,10 +289,10 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
           </details>}
         </fieldset>
       </div>
-      <div className="post-form-toolbar">
       {mode==='preview' && <div className="post-final-note" id="post-final-note">
         <strong>投稿後の編集・削除はできません。</strong> 誤字脱字や個人情報の記載を確認し、原稿はお手元にも保存してください。
       </div>}
+      <div className="post-form-toolbar">
       <div className="post-form-tabs" role="tablist" aria-label="投稿モード">
         <button
           type="button"
@@ -374,7 +374,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
               <tr><td colSpan={2}>
                 <details className="post-optional" open={!!(description || authorMessage) || undefined}>
                   <summary>副題・作者からのメッセージ（任意）</summary>
-                  <table className="form-table"><tbody>
+                  <table style={{width:'100%'}}><tbody>
               <tr>
                 <td className="form-label">副題</td>
                 <td>
