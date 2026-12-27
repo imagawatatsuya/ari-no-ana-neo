@@ -1,3 +1,4 @@
+import { journal, StaleVersion, type RecordVersion } from './draftJournal';
 import { AuthorIndentMode, normalizeAuthorIndentMode } from '../types';
 import { scopedStorageKey } from './storageKey';
 
@@ -12,9 +13,9 @@ export type PostDraft = {
   authorIndentMode: AuthorIndentMode;
 };
 
-export function readPostDraft(): PostDraft | null {
+export function readPostDraft(source?: string): PostDraft | null {
   try {
-    const raw = localStorage.getItem(DRAFT_KEY);
+    const raw = source ?? localStorage.getItem(DRAFT_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PostDraft;
     if (typeof parsed.title !== 'string' || typeof parsed.body !== 'string') return null;
@@ -33,18 +34,81 @@ export function readPostDraft(): PostDraft | null {
   }
 }
 
-export function writePostDraft(draft: PostDraft): void {
-  try {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-  } catch {
-    // ignore
+export type LocalDraft = RecordVersion & { fields: PostDraft };
+const records = journal<LocalDraft>('ari-post-drafts-v2');
+const preference = scopedStorageKey('ari-no-post-storage');
+export function privateMode() {
+  try { return localStorage.getItem(preference) === '1'; } catch { return false; }
+}
+export function rememberPrivate(value: boolean) {
+  if (value) localStorage.setItem(preference, '1'); else localStorage.removeItem(preference);
+}
+
+async function migrateLegacy() {
+  const raw = localStorage.getItem(DRAFT_KEY);
+  if (raw !== null) {
+    const fields = readPostDraft(raw);
+    if (!fields) throw new Error('legacy');
+    const parsed = JSON.parse(raw);
+    if (Object.keys(parsed).some(key => !Object.prototype.hasOwnProperty.call(fields, key))) throw new Error('legacy');
+    for (const key of ['authorMessage','description','name']) {
+      if (parsed[key] !== undefined && typeof parsed[key] !== 'string') throw new Error('legacy');
+    }
+    if (parsed.authorIndentMode !== undefined && parsed.authorIndentMode !== fields.authorIndentMode)
+      throw new Error('legacy');
+    // Deterministic import key also makes two tabs migrating concurrently safe.
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+    const id = 'legacy-' + Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2,'0')).join('');
+    try {
+      await records.change(id, null, { id, fields, version: crypto.randomUUID(), updated: Date.now() });
+    } catch (e) { if (!(e instanceof StaleVersion)) throw e; }
+    const restored = (await records.list()).find(row => row.id === id);
+    if (JSON.stringify(restored?.fields) !== JSON.stringify(fields)) throw new Error('legacy');
+    if (localStorage.getItem(DRAFT_KEY) === raw) localStorage.removeItem(DRAFT_KEY);
   }
 }
 
-export function clearPostDraft(): void {
-  try {
-    localStorage.removeItem(DRAFT_KEY);
-  } catch {
-    // ignore
+export async function loadLocalDrafts() {
+  let legacyFailed = false;
+  try { await migrateLegacy(); } catch { legacyFailed = true; }
+  return { items: await records.list(), legacyFailed };
+}
+
+export function postWriter() {
+  let current: LocalDraft | undefined;
+  let queue = Promise.resolve();
+  let serial = 0;
+  function schedule(fn: () => Promise<void>) {
+    const result = queue.then(fn);
+    queue = result.catch(() => {});
+    return result;
   }
+  return {
+    current: () => current,
+    flush: () => queue,
+    select(row?: LocalDraft) { current = row; },
+    save(fields: PostDraft) {
+      const token = ++serial;
+      return schedule(async () => {
+        if (token !== serial) return;
+        const row = { id: current?.id ?? crypto.randomUUID(), version: crypto.randomUUID(), updated: Date.now(), fields };
+        await records.change(row.id, current?.version ?? null, row);
+        current = row;
+      });
+    },
+    clear() {
+      return schedule(async () => {
+        if (current) await records.change(current.id, current.version);
+        current = undefined;
+      });
+    },
+  };
+}
+
+export function downloadDraft(draft: PostDraft) {
+  const { body, ...metadata } = draft;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(metadata, null, 2), '\n\n', body], { type: 'text/plain;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url; link.download = 'ari-manuscript.txt'; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
 }

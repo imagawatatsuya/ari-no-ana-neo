@@ -1954,3 +1954,9 @@ select:focus-visible {
 .ryuseigai-nav-bottom {
   margin-top: 12px;
 }
+
+.post-fields, .draft-storage fieldset { margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+.draft-storage { font-size: .9rem; margin-block: .5rem; overflow-wrap: anywhere; }
+.draft-storage fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.draft-storage summary { cursor: pointer; }
+.draft-storage button { max-inline-size: 100%; white-space: normal; }
