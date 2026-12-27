@@ -13,6 +13,7 @@ import { loadReaderBookmark, saveReaderBookmark } from '../services/readerBookma
 
 interface NovelReaderProps {
   novel: Novel;
+  pendingComment?: React.MutableRefObject<{ text: string; name: string; vote: number | null } | null>;
   comments: Comment[];
   onComment: (comment: Comment) => Promise<boolean>;
   footnoteMode?: FootnoteMode;
@@ -52,6 +53,7 @@ const badgeClass = (v: number): string => {
 
 export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
   novel,
+  pendingComment,
   comments,
   onComment,
   footnoteMode,
@@ -59,9 +61,12 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
   onIndentModeChange,
   onOpenReaderSettings,
 }) => {
-  const [commentText, setCommentText] = useState('');
-  const [commentName, setCommentName] = useState('');
-  const [vote, setVote] = useState<number | null>(null);
+  const [commentText, setCommentText] = useState(pendingComment?.current?.text ?? '');
+  const [commentName, setCommentName] = useState(pendingComment?.current?.name ?? '');
+  const [vote, setVote] = useState<number | null>(pendingComment?.current?.vote ?? null);
+  React.useLayoutEffect(() => {
+    if (pendingComment) pendingComment.current = { text: commentText, name: commentName, vote };
+  }, [pendingComment, commentText, commentName, vote]);
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [bodyPresentation, setBodyPresentation] = useState<'continuous' | 'fragments'>('continuous');
@@ -83,7 +88,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
     setBookmarkResumeMessage('');
   }, [novel.id]);
 
-  const bookmarkIndex = bookmarkState.novelId === novel.id ? bookmarkState.fragmentIndex : null;
+  const bookmarkIndex = !novel.isHidden && bookmarkState.novelId === novel.id ? bookmarkState.fragmentIndex : null;
 
   const handleBookmarkToggle = useCallback((fragmentIndex: number, excerpt?: string) => {
     const nextBookmarkIndex = bookmarkIndex === fragmentIndex ? null : fragmentIndex;
@@ -198,6 +203,8 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
       return;
     }
 
+    if (pendingComment?.current?.text === commentText && pendingComment.current.name === commentName &&
+        pendingComment.current.vote === vote) pendingComment.current = null;
     setCommentText('');
     setCommentName('');
     setVote(null);
@@ -291,7 +298,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
                 formatBody={formatReaderBody}
                 segmentBody={bodyPresentation === 'fragments' ? fragmentText : undefined}
                 bookmarkedFragmentIndex={bodyPresentation === 'fragments' ? bookmarkIndex : null}
-                onBookmarkToggle={bodyPresentation === 'fragments' ? handleBookmarkToggle : undefined}
+                onBookmarkToggle={!novel.isHidden && bodyPresentation === 'fragments' ? handleBookmarkToggle : undefined}
               />
             </td>
           </tr>

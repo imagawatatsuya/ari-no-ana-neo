@@ -1,3 +1,4 @@
+import { announceChange, invalidateViews, observeVisibility } from './lib/cache/visibility';
 import { collectArticles } from './lib/articlePages';
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Novel, ViewMode, Comment, NovelListState, SubmitResult, ReaderIndentMode, normalizeAuthorIndentMode } from './types';
@@ -142,7 +143,13 @@ const App: React.FC = () => {
   const [readerIndentMode, setReaderIndentMode] = useState<ReaderIndentMode>(() => loadReaderIndentMode());
   const [isLocalDataLoaded, setIsLocalDataLoaded] = useState(isSupabaseMode);
   const readRequestIdRef = useRef(0);
-  const readNovelIdRef = useRef<string | null>(null);
+  const [revision, setRevision] = useState(() => { if (isSupabaseMode) clearNovelListCache(); return 0; });
+  const [checking, setChecking] = useState(false);
+  const [networkFailure, setNetworkFailure] = useState(false);
+  const [adminPending, setAdminPending] = useState(false);
+  const validation = useRef(0);
+  // Keep unsent feedback in memory through a failed revalidation only for this reader and work.
+  const pendingComment = useMemo(() => ({ current: null }), [activeNovelId, authUserId, view]);
   const readNovelRef = useRef<Novel | null>(null);
   const activeOwner = useRef<string | null>(null);
   const prefetchTimersRef = useRef<Map<string, number>>(new Map());
@@ -154,6 +161,7 @@ const App: React.FC = () => {
       () => ({ page: currentPage, search: searchQuery, isRyuseigai: false, pageSize: NOVELS_PER_PAGE }),
       [currentPage, searchQuery],
     ),
+    revision,
   );
 
   useLayoutEffect(() => {
@@ -172,8 +180,9 @@ const App: React.FC = () => {
       () => ({ page: 1, search: '', isRyuseigai: true, pageSize: RYUSEIGAI_LIST_LIMIT }),
       [],
     ),
+    revision,
   );
-  readNovelIdRef.current = readNovel?.id ?? null;
+
   readNovelRef.current = readNovel;
 
   // 脚注表示モード（管理者設定）
@@ -214,14 +223,23 @@ const App: React.FC = () => {
       // INITIAL_SESSION and subsequent changes use one ordered source.
       const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
         const next = session?.user.id ?? null;
-        if (activeOwner.current === next) return;
+        if (activeOwner.current === next) {
+          if (next && _event !== 'INITIAL_SESSION') {
+            validation.current++;
+            readRequestIdRef.current++;
+            invalidateViews();
+            setAdminPending(true);
+            setRevision(v => v + 1);
+          }
+          return;
+        }
         activeOwner.current = next;
         adminFetchGeneration.current++;
         readRequestIdRef.current++;
-        clearNovelReadCache(); clearNovelListCache();
+        invalidateViews(); setRevision(v => v + 1);
         setAdminComplete(false); setIsAdminAuthenticated(false);
         setAdminNovels([]); setAdminComments([]); setHiddenNovelIds([]);
-        setReadNovel(null); setReadComments([]); setErrorMsg(null);
+        setReadNovel(null); setReadComments([]); setErrorMsg(null); setChecking(false);
         setAdminEmailInput(''); setAdminPassInput('');
         setAuthUserId(next);
       });
@@ -241,34 +259,52 @@ const App: React.FC = () => {
 
   useEffect(() => {
     if (!isSupabaseMode || !supabase) return;
-    let cancelled = false;
-    adminFetchGeneration.current++;
-    setIsAdminAuthenticated(false);
-    if (authUserId) {
-      void supabase.from('admin_users').select('user_id').eq('user_id', authUserId).maybeSingle()
-        .then(({ data, error }) => {
-          if (cancelled || activeOwner.current !== authUserId) return;
-          setIsAdminAuthenticated(!error && !!data);
-          if (error || !data) setErrorMsg('管理者権限を確認できませんでした。このアカウントの登録を管理者に確認してください。');
-          else setErrorMsg(null);
-        });
-    }
-    return () => { cancelled = true; };
-  }, [authUserId, isSupabaseMode]);
+    const ticket = ++validation.current;
+    if (!authUserId) { setAdminPending(false); return; }
+    setAdminPending(true);
+    const validate = async () => {
+      try {
+        const session = await supabase!.auth.getSession();
+        if (ticket !== validation.current) return;
+        if (session.error || session.data.session?.user.id !== authUserId) throw Error();
+        const { data, error } = await supabase!.from('admin_users').select('user_id').eq('user_id', authUserId).maybeSingle();
+        if (ticket !== validation.current || activeOwner.current !== authUserId) return;
+        if (error) throw error;
+        setIsAdminAuthenticated(data?.user_id === authUserId);
+        if (data?.user_id !== authUserId) {
+          adminFetchGeneration.current++;
+          setAdminNovels([]); setAdminComments([]); setHiddenNovelIds([]);
+          setAdminComplete(false);
+          setErrorMsg('管理者権限を確認できませんでした。このアカウントの登録を管理者に確認してください。');
+        } else setErrorMsg(null);
+        setAdminPending(false);
+      } catch {
+        if (ticket === validation.current) setErrorMsg('管理者権限の確認に失敗しました。接続を確認してください。');
+      }
+    };
+    void validate();
+    return () => { validation.current++; };
+  }, [authUserId, isSupabaseMode, revision]);
+
+  useLayoutEffect(() => {
+    if (!isSupabaseMode) return;
+    return observeVisibility(() => {
+      invalidateViews();
+      finishHomePreview();
+      readRequestIdRef.current++;
+      validation.current++;
+      if (activeOwner.current) setAdminPending(true);
+      if (activeNovelId && (view === 'read' || view === 'ryuseigai-read')) setChecking(true);
+      setRevision(v => v + 1);
+    });
+  }, [isSupabaseMode, view, activeNovelId]);
 
   useEffect(() => {
     if (!isSupabaseMode || (view !== 'read' && view !== 'ryuseigai-read')) return;
-    const refresh = () => {
-      if (document.visibilityState !== 'hidden') setReadRefresh((value) => value + 1);
-    };
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
-    const timer = window.setInterval(refresh, 30_000);
-    return () => {
-      window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', refresh);
-      window.clearInterval(timer);
-    };
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setReadRefresh(value => value + 1);
+    }, 30_000);
+    return () => window.clearInterval(timer);
   }, [isSupabaseMode, view]);
 
   // Supabaseモード: 作品閲覧時はキャッシュがあれば即描画し、同一 ID では消さない
@@ -277,6 +313,7 @@ const App: React.FC = () => {
     if (view !== 'read' && view !== 'ryuseigai-read') return;
     if (!activeNovelId) return;
 
+    setChecking(false);
     setReadCommentsLoadFailed(false);
 
     const cached = peekNovelReadCache(activeNovelId);
@@ -287,7 +324,7 @@ const App: React.FC = () => {
       return;
     }
 
-    if (readNovelIdRef.current === activeNovelId) return;
+    setNetworkFailure(false);
 
     setReadNovel(null);
     setReadComments([]);
@@ -302,39 +339,33 @@ const App: React.FC = () => {
     const requestId = ++readRequestIdRef.current;
     const novelId = activeNovelId;
 
+    const fail = (unavailable = false) => {
+      if (requestId !== readRequestIdRef.current) return;
+      evictNovelReadCache(novelId);
+      clearNovelListCache();
+      setNetworkFailure(!unavailable);
+      setReadNovel(null); setReadComments([]);
+      setChecking(false); setIsLoading(false);
+    };
     void loadNovelForRead(novelId, {
       revalidate: true,
-      onNovel: (novel) => {
+      onNovel: novel => {
         if (requestId !== readRequestIdRef.current) return;
         setReadNovel(novel);
-        setIsLoading(false);
+        setReadComments([]);
+        setChecking(false); setIsLoading(false);
       },
-    }).then((result) => {
+    }).then(result => {
       if (requestId !== readRequestIdRef.current) return;
-      if (!result.ok) {
-        console.error('Supabase Error (read):', result.message);
-        if (result.unavailable || !peekNovelReadCache(novelId)) {
-          setReadNovel(null);
-          setReadComments([]);
-        }
-        setIsLoading(false);
-        return;
-      }
+      if (!result.ok) return fail(result.unavailable);
+      setNetworkFailure(false);
       setReadNovel(result.novel);
       setReadComments(result.comments);
       setReadCommentsLoadFailed(!!result.commentsFailed);
-      setIsLoading(false);
-    }).catch((err) => {
-      if (requestId !== readRequestIdRef.current) return;
-      console.error('Supabase Error (read):', err);
-      if (!peekNovelReadCache(novelId)) {
-        setReadNovel(null);
-        setReadComments([]);
-      }
-      setIsLoading(false);
-    });
+      setChecking(false); setIsLoading(false);
+    }).catch(() => fail());
     return () => { readRequestIdRef.current += 1; };
-  }, [view, activeNovelId, isSupabaseMode, authUserId, readRefresh]);
+  }, [view, activeNovelId, isSupabaseMode, authUserId, readRefresh, revision]);
 
   // Supabaseモード: 管理画面 진입 시 전건 취득
   useEffect(() => {
@@ -514,6 +545,9 @@ const App: React.FC = () => {
       );
 
       if (error) {
+        if (['23502','23514','22001','42501'].includes(error.code ?? '')) {
+          return { ok:false, rejected:true, message:'今回の投稿は拒否されました。入力内容と投稿権限を確認してください。原稿は保持しています。' };
+        }
         // Compare only public fields. A collision or hidden row never confirms delivery.
         const { data: existing } = await supabase.from('novels')
           .select('id,title,body,author,description,author_message,author_indent_mode')
@@ -526,12 +560,12 @@ const App: React.FC = () => {
         }
       }
 
-      clearNovelListCache();
+      announceChange();
       return { ok: true, novelId: novelToSave.id, notice };
     } else {
       if (!isLocalDataLoaded) return { ok: false, message: '保存領域を確認できません。原稿を手元に保管してください。' };
       try { localStorage.setItem(scopedStorageKey('bunsho_novels_v2'), JSON.stringify([novelToSave, ...novels])); }
-      catch { return { ok: false, message: '端末に保存できません。原稿は保持されています。' }; }
+      catch { return { ok: false, rejected:true, message: '端末に保存できません。原稿は保持されています。' }; }
       setNovels([novelToSave, ...novels]);
     }
     return { ok: true, novelId: novelToSave.id };
@@ -540,6 +574,8 @@ const App: React.FC = () => {
   const handleComment = useCallback(async (comment: Comment): Promise<boolean> => {
     const commentToSave = { ...comment, date: getJSTISOString() };
     if (isSupabaseMode && supabase) {
+      const owner = activeOwner.current;
+      const request = readRequestIdRef.current;
       const { error } = await supabase.from('comments').insert([
         {
           id: commentToSave.id,
@@ -553,8 +589,13 @@ const App: React.FC = () => {
       if (error) {
         return false;
       }
+      if (owner !== activeOwner.current || request !== readRequestIdRef.current) {
+        announceChange();
+        setRevision(v => v + 1);
+        return true;
+      }
       evictNovelReadCache(commentToSave.novelId);
-      clearNovelListCache();
+      announceChange();
       if (readNovelRef.current?.id !== commentToSave.novelId) return true;
       setReadComments((prev) => {
         if (readNovelRef.current?.id !== commentToSave.novelId) return prev;
@@ -600,7 +641,7 @@ const App: React.FC = () => {
       setNovels((prev) => editNovelInList(prev, id, patch));
     }
     evictNovelReadCache(id);
-    clearNovelListCache();
+    announceChange();
   };
 
   const handleDeleteNovel = async (id: string) => {
@@ -623,7 +664,7 @@ const App: React.FC = () => {
     }
     setHiddenNovelIds((prev) => prev.filter((hiddenId) => hiddenId !== id));
     evictNovelReadCache(id);
-    clearNovelListCache();
+    announceChange();
     if (activeNovelId === id) {
       navigate('/');
     }
@@ -645,7 +686,7 @@ const App: React.FC = () => {
     }
 
     evictNovelReadCache(id);
-    clearNovelListCache();
+    announceChange();
   };
 
   const handleBulkToggleHide = async (ids: string[], nextHidden: boolean) => {
@@ -670,7 +711,7 @@ const App: React.FC = () => {
     }
 
     for (const id of ids) evictNovelReadCache(id);
-    clearNovelListCache();
+    announceChange();
   };
 
   const handleResetSeedData = () => {
@@ -704,7 +745,7 @@ const App: React.FC = () => {
     }
 
     evictNovelReadCache(id);
-    clearNovelListCache();
+    announceChange();
   };
 
   // --- 検索ハンドラ ---
@@ -822,7 +863,7 @@ const App: React.FC = () => {
 
   // 作品閲覧: Supabaseモードは readNovel（ID一致時のみ） / オフラインは visibleNovels から検索
   const activeNovel = isSupabaseMode
-    ? (readNovel?.id === activeNovelId ? readNovel : null)
+    ? (readNovel?.id === activeNovelId && (!readNovel.isHidden || isAdminAuthenticated) ? readNovel : null)
     : visibleNovels.find((n) => n.id === activeNovelId) ?? null;
   const activeComments = isSupabaseMode
     ? (readNovel?.id === activeNovelId ? readComments : [])
@@ -830,10 +871,10 @@ const App: React.FC = () => {
 
   // 流星垓作品閲覧: 本文を共通キャッシュから取得する。
   const activeRyuseigaiNovel = isSupabaseMode
-    ? (readNovel?.id === activeNovelId && readNovel.isRyuseigai ? readNovel : null)
+    ? (activeNovel?.isRyuseigai ? activeNovel : null)
     : offlineRyuseigaiNovels.find((n) => n.id === activeNovelId) ?? null;
   const movedNovelId = view === 'read' ? activeRyuseigaiNovel?.id : undefined;
-  const countedNovelId = view === 'read' && activeNovel && !activeNovel.isRyuseigai ? activeNovel.id : null;
+  const countedNovelId = view === 'read' && activeNovel && !activeNovel.isHidden && !activeNovel.isRyuseigai ? activeNovel.id : null;
 
   useLayoutEffect(() => {
     if (movedNovelId) navigate(`/ryuseigai/read/${encodeURIComponent(movedNovelId)}`, { replace: true });
@@ -844,7 +885,7 @@ const App: React.FC = () => {
   }, [countedNovelId]);
 
   // SEO: document.title / meta / canonical / favicon / JSON-LD を動的切替
-  useEffect(() => {
+  useLayoutEffect(() => {
     const SITE_NAME = '文章アリの穴NEO';
     const BASE_URL = 'https://ari.denmei.org/';
     const defaultTitle = SITE_NAME;
@@ -856,7 +897,8 @@ const App: React.FC = () => {
     const ryuseigaiIcon = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☄️</text></svg>";
 
     // 現在閲覧中の作品（通常 or 流星垓）
-    const readingNovel = view === 'read' ? activeNovel : view === 'ryuseigai-read' ? activeRyuseigaiNovel : null;
+    const displayed = view === 'read' ? activeNovel : view === 'ryuseigai-read' ? activeRyuseigaiNovel : null;
+    const readingNovel = checking || displayed?.isHidden ? null : displayed;
     const isRyuseigaiView = view === 'ryuseigai' || view === 'ryuseigai-read' || !!movedNovelId;
     let canonicalUrl: string | undefined;
     if (readingNovel && !readingNovel.isHidden && !isRyuseigaiView) {
@@ -948,7 +990,7 @@ const App: React.FC = () => {
       script.textContent = JSON.stringify(ld);
       document.head.appendChild(script);
     }
-  }, [view, currentPage, activeNovel, activeRyuseigaiNovel, movedNovelId]);
+  }, [view, currentPage, activeNovel, activeRyuseigaiNovel, movedNovelId, checking]);
 
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -985,8 +1027,8 @@ const App: React.FC = () => {
   const handleAdminLogout = async () => {
     adminFetchGeneration.current++;
     activeOwner.current = null; setAuthUserId(null);
-    readRequestIdRef.current++; clearNovelReadCache(); clearNovelListCache();
-    setReadNovel(null); setReadComments([]); setHiddenNovelIds([]);
+    readRequestIdRef.current++; invalidateViews(); setRevision(v => v + 1);
+    setReadNovel(null); setReadComments([]); setHiddenNovelIds([]); setChecking(false);
     setIsAdminAuthenticated(false); setAdminComplete(false);
     setAdminNovels([]);
     setAdminComments([]);
@@ -1004,8 +1046,13 @@ const App: React.FC = () => {
     setAdminPassInput('');
   };
 
+  const masked = isSupabaseMode && (view === 'admin' ? adminPending :
+    (view === 'read' || view === 'ryuseigai-read') && (checking || (readNovel?.isHidden && adminPending)));
   return (
-    <div className={`site-shell${view === 'admin' ? ' admin-workspace' : ''}${view === 'ryuseigai' || view === 'ryuseigai-read' ? ' site-shell-ryuseigai' : ''}`}>
+    <>
+    {masked && <style>{'body > .footnote-tooltip { display:none !important }'}</style>}
+    {masked && <div role="status">{errorMsg || '表示権限を確認しています。'} <button type="button" onClick={() => setRevision(v => v + 1)}>再確認</button></div>}
+    <div style={masked ? {visibility:'hidden'} : undefined} className={`site-shell${view === 'admin' ? ' admin-workspace' : ''}${view === 'ryuseigai' || view === 'ryuseigai-read' ? ' site-shell-ryuseigai' : ''}`}>
       <a href="#main-content" className="skip-link">本文へスキップ</a>
       <div className="site-panel">
         {/* 作品ページ（read/post）と流星垓には通常ヘッダを表示しない */}
@@ -1139,10 +1186,10 @@ const App: React.FC = () => {
               onClick={() => void leaveDrafts(() => setShowAdminDrafts(false))} aria-current={!showAdminDrafts ? 'page' : undefined}>作品管理</button>
             </aside><div className="admin-content">
             {showAdminDrafts && isSupabaseMode && authUserId ? <AdminDrafts key={authUserId} userId={authUserId} leaveGuard={draftLeaveGuard}
-              onPublished={() => { clearNovelListCache(); clearNovelReadCache(); void fetchAllForAdmin(); }} /> : (
+              onPublished={() => { announceChange(); clearNovelReadCache(); void fetchAllForAdmin(); }} /> : (
             <AdminDashboard key={authUserId ?? 'local'} owner={authUserId ?? ''} leaveGuard={draftLeaveGuard}
               complete={!isSupabaseMode || adminComplete}
-              onCorrected={isSupabaseMode ? async () => { clearNovelListCache(); clearNovelReadCache(); return fetchAllForAdmin(); } : undefined}
+              onCorrected={isSupabaseMode ? async () => { announceChange(); clearNovelReadCache(); return fetchAllForAdmin(); } : undefined}
               novels={isSupabaseMode ? adminNovels : novels}
               comments={isSupabaseMode ? adminComments : comments}
               hiddenNovelIds={hiddenNovelIds}
@@ -1170,6 +1217,8 @@ const App: React.FC = () => {
             )}
             <Suspense fallback={<ViewFallback />}>
               <NovelReader
+                key={activeNovel.id}
+                pendingComment={pendingComment}
                 novel={activeNovel}
                 comments={activeComments}
                 onComment={handleComment}
@@ -1181,7 +1230,7 @@ const App: React.FC = () => {
             </Suspense>
           </>
         )}
-        {view === 'read' && !activeNovel && !isLoading && <div style={{ padding: 8 }}>投稿が見つからないか、非表示に設定されています。<a href={BASE_PATH + '/'} onClick={(e) => { e.preventDefault(); navigate('/'); }}>一覧へ戻る</a></div>}
+        {view === 'read' && !activeNovel && !isLoading && <div style={{ padding: 8 }}>{networkFailure ? '通信に失敗しました。接続を確認してください。' : '投稿が見つからないか、非表示に設定されています。'}{networkFailure && <button type="button" onClick={() => setReadRefresh(v => v+1)}>再読み込み</button>}<a href={BASE_PATH + '/'} onClick={(e) => { e.preventDefault(); navigate('/'); }}>一覧へ戻る</a></div>}
         {view === 'read' && !activeNovel && isLoading && <div style={{ padding: 8 }}>読み込み中...</div>}
 
         {/* 流星垓 */}
@@ -1200,7 +1249,7 @@ const App: React.FC = () => {
           </Suspense>
         )}
         {view === 'ryuseigai-read' && !activeRyuseigaiNovel && !isLoading && (
-          <div className="ryuseigai-shell"><div className="ryuseigai-panel" style={{ padding: 18, textAlign: 'center' }}>ここには何もない。あるいは、まだ誰も辿り着いていない。</div></div>
+          <div className="ryuseigai-shell"><div className="ryuseigai-panel" style={{ padding: 18, textAlign: 'center' }}>{networkFailure ? '通信に失敗しました。接続を確認してください。' : 'ここには何もない。あるいは、まだ誰も辿り着いていない。'}</div></div>
         )}
         {view === 'ryuseigai-read' && !activeRyuseigaiNovel && isLoading && (
           <div className="ryuseigai-shell"><div className="ryuseigai-panel" style={{ padding: 18, textAlign: 'center' }}>……</div></div>
@@ -1252,6 +1301,7 @@ const App: React.FC = () => {
         )}
       </div>
     </div>
+    </>
   );
 };
 

@@ -151,7 +151,8 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
       });
 
       if (!result.ok) {
-        setUncertain(true);
+        if (result.rejected && !uncertain) pending.current = undefined;
+        setUncertain(!!pending.current);
         setFormMessage({ type: 'error', text: result.message });
         setIsSubmitting(false);
         return;

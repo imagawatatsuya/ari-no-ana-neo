@@ -46,7 +46,24 @@
     return { data: value, error: null };
   }).catch(() => ({ data: null, error: { code: '', message: '作品一覧の取得に失敗しました。' } }));
   window.__ariFastHomeRequest = request;
+  let channel;
+  const discard = () => {
+    controller.abort();
+    channel?.close();
+    doc.removeAttribute('data-fast-home');
+    document.getElementById('fast-home-list')?.replaceChildren();
+    delete window.__ariFastHomeRequest;
+  };
+  try {
+    channel = new BroadcastChannel('ari-visibility-v1');
+    channel.onmessage = event => { if (event.data === 'refresh') discard(); };
+    const mounted = new MutationObserver(() => {
+      if (!doc.hasAttribute('data-fast-home')) { channel.close(); mounted.disconnect(); }
+    });
+    mounted.observe(doc, {attributes:true,attributeFilter:['data-fast-home']});
+  } catch { /* optional */ }
   void request.then((result) => {
+    if (!doc.hasAttribute('data-fast-home')) return;
     if (document.getElementById('fast-home-list')) return paint(result);
     // DOMContentLoaded waits for deferred modules; never tie early paint to it.
     const observer = new MutationObserver(() => {
@@ -56,9 +73,5 @@
     });
     observer.observe(doc, { subtree: true, childList: true });
   });
-  addEventListener('pagehide', () => {
-    controller.abort();
-    doc.removeAttribute('data-fast-home');
-    delete window.__ariFastHomeRequest;
-  }, { once: true });
+  addEventListener('pagehide', discard, { once: true });
 })();
