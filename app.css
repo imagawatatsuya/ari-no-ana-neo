@@ -1960,3 +1960,7 @@ select:focus-visible {
 .draft-storage fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .draft-storage summary { cursor: pointer; }
 .draft-storage button { max-inline-size: 100%; white-space: normal; }
+
+.draft-storage details { min-width: 0; max-width: 100%; }
+.draft-diff { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(17rem,100%),1fr)); gap: 1rem; }
+.draft-diff pre { font: inherit; white-space: pre-wrap; max-height: 40vh; overflow: auto; }

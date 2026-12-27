@@ -192,6 +192,7 @@ test('only the original administrator can resume an interrupted correction', asy
   await page.getByLabel('退避用パスフレーズ').fill('only-for-test-recovery');
   await page.getByText('暗号化して退避を開始').click();
   await page.locator('#admin-edit-body').fill('未保存の入力');
+  await page.locator('#admin-edit-body').evaluate((el:HTMLTextAreaElement)=>el.setSelectionRange(1,4));
   await expect(page.getByText('端末に暗号化して退避済み')).toBeVisible();
   const stored = await page.evaluate(() => new Promise<string>((resolve,reject) => {
     const db = indexedDB.open('ari-correction-recovery-v1');
@@ -209,6 +210,8 @@ test('only the original administrator can resume an interrupted correction', asy
   await page.getByRole('button',{name:/内容を比較/}).click();
   await page.getByRole('button',{name:'校正を再開',exact:true}).click();
   await expect(page.locator('#admin-edit-body')).toHaveValue('未保存の入力');
+  await expect.poll(()=>page.locator('#admin-edit-body').evaluate((el:HTMLTextAreaElement)=>[el.selectionStart,el.selectionEnd])).toEqual([1,4]);
+  await expect(page.locator('.admin-edit-buttons').getByText('端末に暗号化して退避済み')).toBeInViewport();
   await logout();
   account = 2;
   await login();
@@ -492,4 +495,38 @@ test('投稿応答が失われても再読み込み後に同じIDで照合する
   await expect(page).toHaveURL(/\/$/);
   expect(ids).toHaveLength(2);
   expect(ids[0]).toBe(ids[1]);
+});
+
+test('投稿の応答待ちに別タブが保存した新版は削除しない',async({page,context})=>{
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{ release=resolve; });
+  let sent=false;
+  await context.route('http://127.0.0.1:54329/**',async route=>{
+    const req=route.request();
+    if(req.method()==='POST' && new URL(req.url()).pathname.endsWith('/novels')){
+      sent=true;
+      await wait;
+      return route.fulfill({status:201,json:[]});
+    }
+    return route.fulfill({json:[]});
+  });
+  const selector='textarea[maxlength="100000"]';
+  await page.goto('/post');
+  await page.locator('.form-table input[type=text]').first().fill('架空投稿');
+  await page.locator(selector).fill('投稿対象');
+  await expect(page.getByText(/この端末に保存済み/)).toBeVisible();
+  const other=await context.newPage();
+  await other.goto('/post');
+  await expect(other.locator(selector)).toHaveValue('投稿対象');
+  page.on('dialog',d=>d.accept());
+  await page.getByRole('tab',{name:'プレビュー'}).click();
+  await page.getByRole('button',{name:'投稿する'}).click();
+  try {
+    await expect.poll(()=>sent).toBe(true);
+    await other.locator(selector).fill('送信後の変更');
+    await expect(other.getByText(/この端末に保存済み/)).toBeVisible();
+  } finally { release(); }
+  await expect(page).toHaveURL(/\/$/);
+  await other.reload();
+  await expect(other.locator(selector)).toHaveValue('送信後の変更');
 });
