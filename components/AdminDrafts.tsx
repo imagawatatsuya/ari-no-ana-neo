@@ -71,6 +71,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const [writer] = useState(() => ({ current: recoveryWriter(userId) }));
   const durable = useRef(false);
   const [candidates, setCandidates] = useState<Recovery[]>([]);
+  const [inconsistent,setInconsistent]=useState(new Set<Recovery>());
   const [origin, setOrigin] = useState<Snapshot>();
   const [selected, setSelected] = useState<Recovery | null>(null);
   const [comparison, setComparison] = useState<{ local: Snapshot; server?: DraftFields; same: boolean } | null>(null);
@@ -149,7 +150,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const lock = () => {
     writer.current.leaving(); void preserve();
     generation.current++;
-    setOrigin(undefined); setConflict(null); setListFailed(false); setCandidates([]); setSelected(null); setComparison(null); setRecovering(false); setProposal(null); setHint('');
+    setOrigin(undefined); setConflict(null); setListFailed(false); setCandidates([]); setInconsistent(new Set()); setSelected(null); setComparison(null); setRecovering(false); setProposal(null); setHint('');
     setLoginEmail(''); setLoginPassword(''); setReauth(false);
     passwordRef.current = '';
     setPassword(''); setUnlocked(false); setEntries([]); setCurrent(null); baseFields.current=undefined; setBaseline(''); setFields(emptyDraft());
@@ -269,7 +270,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     const local = await recoveries(userId);
     if (!valid()) return;
     writer.current = recoveryWriter(userId);
-    reason.current = 'editing'; setCandidates(local.rows);
+    reason.current = 'editing'; setCandidates(local.rows); setInconsistent(local.conflicts);
     setBackup(local.offline ? '端末の復旧領域を利用できません。' : '');
     durable.current = false; setPendingRecovery(local.rows.length > 0 && local.offline); setSaveFailed(false);
     setMessage('');
@@ -548,12 +549,12 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
         same = r.id === local.current.id && !r.trashedAt && r.revision === local.current.revision && !r.publishedId;
       } catch { /* Missing, unreadable or inaccessible originals can only be copied. */ }
     }
-    if (valid()) { setSelected(item); setComparison({ local, server, same }); }
+    if (valid()) { setSelected(item); setComparison({ local, server, same: same && !inconsistent.has(item) }); }
   });
   const resume = (copy = false) => {
     if (!comparison || dirty || busy || uncertain) return;
     const { local } = comparison;
-    const same = !copy && comparison.same;
+    const same = !copy && comparison.same && !!selected && !inconsistent.has(selected);
     setOrigin(local); reason.current = local.kind ?? 'editing';
     resetEditor(); setComparison(null); setRecovering(true);
     setBaseline(local.fields.body); setFields(local.fields); setCurrent(same ? local.current : null);
@@ -591,7 +592,8 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     {pendingNotice.trim() && <p>{pendingNotice}</p>}
     {candidates.length > 0 && !uncertain && !recovering && <details className="draft-recovery" open>
       <summary>未保存の退避原稿があります（{candidates.length}件）</summary>
-      {candidates.map(item => <div key={item.id+item.version}>{new Date(item.updated).toLocaleString()}
+      {candidates.map((item,index) => <div key={item.id+item.version+index}>
+        {inconsistent.has(item) && <strong>同じ版に異なる内容があります。両方を保全しています。 </strong>}{new Date(item.updated).toLocaleString()}
         <button disabled={busy || dirty} onClick={() => inspect(item)}>内容を比較</button>
       </div>)}
       {comparison && selected && <>
@@ -600,9 +602,12 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
         <Comparison local={comparison.local.fields} server={comparison.server} />
         <button disabled={busy || dirty} onClick={()=>resume()}>続きを編集する</button>
         {comparison.same && <button disabled={busy || dirty} onClick={()=>resume(true)}>新しい下書きとして復旧</button>}
-        <button disabled={busy || dirty} onClick={() => void run(async valid => {
-          if (!window.confirm('この端末の選択した退避データだけを破棄しますか？')) return;
-          await removeRecovery(selected);
+        <button disabled={busy || dirty || inconsistent.has(selected)} onClick={() => void run(async valid => {
+          if (inconsistent.has(selected) || !window.confirm('この端末の選択した退避データだけを破棄しますか？')) return;
+          try { await removeRecovery(selected); } catch {
+            if (valid()) setMessage('破棄を確認できません。再解除して退避を確認してください。');
+            return;
+          }
           if (valid()) { setCandidates(rows => rows.filter(r => r.id !== selected.id || r.version !== selected.version)); setSelected(null); setComparison(null); }
         })}>この退避だけを破棄</button>
       </>}

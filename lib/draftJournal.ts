@@ -45,11 +45,11 @@ export function journal<T extends RecordVersion>(name: string) {
       const request = s.getAll(prefix ? IDBKeyRange.bound(prefix, prefix + '\uffff') : undefined);
       request.onsuccess = () => done(prefix ? request.result.sort((a,b) => b.updated - a.updated) : request.result);
     }),
-    change: (id: string, expected: string | null, next?: T) =>
+    change: (id: string, expected: string | null, next?: T, matches?: (current:T)=>boolean) =>
       transaction<void>('readwrite', (s, done) => {
         const request = s.get(id);
         request.onsuccess = () => {
-          if ((request.result ? request.result.version : null) !== expected || (next && next.id !== id)) {
+          if ((request.result ? request.result.version : null) !== expected || (matches && !matches(request.result)) || (next && next.id !== id)) {
             s.transaction.abort(); return;
           }
           if (next) s.put(next); else s.delete(id);

@@ -17,23 +17,45 @@ function clearFallback(row: Sealed) {
 const context = (owner: string, row: RecordVersion) =>
   JSON.stringify(['ari-recovery-v1', owner, row.id, row.version, row.updated]);
 
-export async function recoveries(owner: string) {
-  const prefix = owner + ':';
-  const rows = new Map<string, Sealed>();
-  let offline = false;
-  try { for (const row of await records.list(prefix)) rows.set(row.id, row); }
-  catch { offline = true; }
+function same(a:Sealed,b:Sealed) {
+  return a.id===b.id && a.version===b.version && a.updated===b.updated && a.ciphertext===b.ciphertext;
+}
+
+async function scan(owner:string) {
+  const prefix=owner+':';
+  const rows:Sealed[]=[];
+  const groups=new Map<string,Sealed[]>();
+  let offline=false;
+  function add(row:Sealed) {
+    if (typeof row?.id!=='string' || !row.id.startsWith(prefix) || typeof row.version!=='string' ||
+        !row.version || !Number.isSafeInteger(row.updated) || typeof row.ciphertext!=='string') {
+      offline=true; return;
+    }
+    const key=JSON.stringify([row.id,row.version]);
+    const group=groups.get(key)??[];
+    if (group.some(other=>same(row,other))) return;
+    group.push(row); groups.set(key,group); rows.push(row);
+  }
+  let db:Sealed[]=[];
+  try { db=await records.list(prefix); db.forEach(add); }
+  catch { offline=true; }
   try {
     for (const key of Object.keys(localStorage).filter(k=>k.startsWith(fallback+prefix))) {
       try {
-        const row = JSON.parse(localStorage.getItem(key)!) as Sealed;
-        if (fallbackKey(row)!==key || !row.id.startsWith(prefix) || typeof row.ciphertext!=='string') throw Error();
-        rows.set(key,row);
-      } catch { offline = true; }
+        const row=JSON.parse(localStorage.getItem(key)!);
+        if (fallbackKey(row)===key) add(row);
+        else offline=true;
+      } catch { offline=true; }
     }
-  } catch { offline = true; }
-  for (const [id, row] of memory) if (id.startsWith(prefix)) { offline = true; rows.set(id, row); }
-  return { rows: Array.from(rows.values()).sort((a,b)=>b.updated-a.updated), offline };
+  } catch { offline=true; }
+  for (const [id,row] of memory) if(id.startsWith(prefix)) add(row);
+  const conflicts=new Set([...groups.values()].filter(group=>group.length>1).flat());
+  return {rows:rows.sort((a,b)=>b.updated-a.updated),offline,db,conflicts};
+}
+
+export async function recoveries(owner:string) {
+  const {rows,offline,conflicts}=await scan(owner);
+  return {rows,offline:offline || rows.some(row=>memory.get(row.id)===row),conflicts};
 }
 
 export async function readRecovery(owner: string, row: Sealed, secret: string) {
@@ -42,11 +64,20 @@ export async function readRecovery(owner: string, row: Sealed, secret: string) {
 }
 
 export async function removeRecovery(row: Sealed) {
-  if (typeof localStorage !== 'undefined' && localStorage.getItem(fallbackKey(row)) !== null) {
-    clearFallback(row); return;
-  }
-  if (memory.get(row.id)?.version === row.version) { memory.delete(row.id); return; }
-  await records.change(row.id, row.version);
+  const owner=row.id.split(':')[0];
+  const before=await scan(owner);
+  const match=(other:Sealed)=>same(row,other);
+  if (!owner || before.offline || !before.rows.some(match) || [...before.conflicts].some(match))
+    throw Error('退避の一致を確認できません。');
+  if (before.db.some(match)) await records.change(row.id,row.version,undefined,match);
+  const key=fallbackKey(row);
+  const value=localStorage.getItem(key);
+  if (value!==null && match(JSON.parse(value))) localStorage.removeItem(key);
+  const current=memory.get(row.id);
+  if (current && match(current)) memory.delete(row.id);
+  const after=await scan(owner);
+  if (after.offline || after.rows.some(r=>r.id===row.id && r.version===row.version))
+    throw Error('退避の破棄を確認できません。');
 }
 
 // One independent slot per editing session, never shared with a duplicated tab.

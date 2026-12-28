@@ -22,8 +22,8 @@ test('superseded recovery cannot confirm a failed replacement; encrypted fallbac
   await assert.rejects(readRecovery('admin-a', { ...row, version: 'different' }, secret));
   await assert.rejects(readRecovery('admin-a', row, 'wrong'));
   assert.deepEqual(await readRecovery('admin-a', row, secret), snapshot);
-  await removeRecovery(row);
-  assert.equal((await recoveries('admin-a')).rows.length, 0);
+  await assert.rejects(removeRecovery(row));
+  assert.equal((await recoveries('admin-a')).rows.length,1);
 });
 
 test('emergency storage survives reopening without exposing protected draft fields',async()=>{
@@ -46,4 +46,40 @@ test('emergency storage survives reopening without exposing protected draft fiel
     if(previous)Object.defineProperty(globalThis,'localStorage',previous);
     else delete globalThis.localStorage;
   }
+});
+
+test('discard exact sealed replicas, preserve different versions and refuse conflicts',async t=>{
+  const row={id:'sim:one',version:'v1',updated:1,ciphertext:'simulated'};
+  let db={...row};
+  const key='ari-emergency-v1:sim:one:v1';
+  const storage={getItem(k){return this[k]??null},removeItem(k){delete this[k]},[key]:JSON.stringify(row)};
+  for(const [name,value] of Object.entries({localStorage:storage,IDBKeyRange:{bound(){}},indexedDB:{
+    open(){
+      const open={result:{close(){},transaction(){
+        const tx={abort(){tx.onabort()},objectStore(){
+          function request(result){
+            const req={result};queueMicrotask(()=>{req.onsuccess();tx.oncomplete()});return req;
+          }
+          return {transaction:tx,getAll:()=>request(db?[db]:[]),get:()=>request(db),delete(){db=null}};
+        }};return tx;
+      }}};
+      queueMicrotask(()=>open.onsuccess());return open;
+    }
+  }})){
+    const previous=Object.getOwnPropertyDescriptor(globalThis,name);
+    Object.defineProperty(globalThis,name,{value,configurable:true});
+    t.after(()=>previous?Object.defineProperty(globalThis,name,previous):delete globalThis[name]);
+  }
+  assert.equal((await recoveries('sim')).rows.length,1);
+  await removeRecovery(row);
+  assert.equal((await recoveries('sim')).rows.length,0);
+  storage[key]=JSON.stringify(row);
+  db={...row,ciphertext:'other'};
+  assert.equal((await recoveries('sim')).rows.length,2);
+  await assert.rejects(removeRecovery(row));
+  assert.ok(storage[key]); assert.ok(db);
+  db={...row,version:'v2'};
+  await removeRecovery(row);
+  assert.equal(db.version,'v2');
+  assert.equal((await recoveries('sim')).rows.length,1);
 });
