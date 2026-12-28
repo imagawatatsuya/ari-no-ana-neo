@@ -18,6 +18,7 @@ function index(table, rows) {
   return result;
 }
 function stable(table,row) {
+  if (table==='article_events') row={after_revision:null,after_hidden:null,after_archive:null,after_trash:null,batch_size:null,...row};
   if (table==='novels') {
     const {view_count, ...other}=row;
     row={revision:1,trashed_at:null,...other};

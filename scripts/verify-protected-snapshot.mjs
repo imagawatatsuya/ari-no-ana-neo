@@ -54,7 +54,7 @@ async function verify() {
     if (flag === '--previous' && args[++i] && !args[i].startsWith('--')) continue;
     if (mode !== 'archive') throw Error();
     if (flag === '--latest') mode = 'latest';
-    else if (flag === '--migration' && ['v14-v15','v15-v16'].includes(args[i+1])) mode = args[++i];
+    else if (flag === '--migration' && ['v14-v15','v15-v16','v16-v17'].includes(args[i+1])) mode = args[++i];
     else throw Error();
   }
   const strict = mode.startsWith('v');

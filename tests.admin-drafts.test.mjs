@@ -221,6 +221,9 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
   await db.exec('reset role');
   await db.exec(await file('./supabase/migrations/20261231000000_publishing_safety.sql'));
   await db.exec('set role authenticated');
+  await db.exec('reset role');
+  await db.exec(await file('./supabase/migrations/20270101000000_receipt_integrity.sql'));
+  await db.exec('set role authenticated');
   const expected = {id:'historic',revision:1,comments:1,hidden:false,archive:false};
   const state = (action,row=expected) => db.query("select public.admin_novel_mutate('historic',$1,$2::jsonb,$3::jsonb)",
     [action,JSON.stringify(Array.isArray(row)?row:[row]),JSON.stringify({op:crypto.randomUUID(),value:true})]);
@@ -231,9 +234,10 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
   await assert.rejects(change(revised,revised),/publication_conflict/);
   await assert.rejects(state('bulk_hide',[expected,expected]),/publication_conflict/);
   await state('trash');
-  const receipts = async()=> (await db.query('select public.admin_article_receipts() as rows')).rows[0].rows;
+  const receipts = async()=> (await db.query('select public.admin_receipt_page() as rows')).rows[0].rows;
   const [receipt]=await receipts();
   assert.equal(receipt.action,'trash');
+  assert.deepEqual([receipt.after_revision,receipt.after_hidden,receipt.after_archive,receipt.after_trash,receipt.batch_size],[2,true,false,true,1]);
   assert.ok(!('body' in receipt) && !('owner_id' in receipt));
   await assert.rejects(db.query("select public.admin_novel_mutate('historic','restore',$1::jsonb,$2::jsonb)",
     [JSON.stringify([{...expected,revision:2,hidden:true}]),JSON.stringify({op:receipt.operation_id})]),/publication_conflict/);
@@ -255,6 +259,11 @@ test('private draft RPC isolates owners and publishes only checked revisions', a
   assert.equal((await db.query('select count(*)::int n from draft_internal.article_events')).rows[0].n,2);
   await db.exec('set role anon');
   await assert.rejects(receipts(),/permission denied/);
+  await db.exec("reset role; insert into public.novels(id,title,body,author,date) select 'batch-'||i,'sample','sample','sample',now() from generate_series(1,100) i; set role authenticated");
+  await state('bulk_hide',Array.from({length:100},(_,i)=>({...expected,id:'batch-'+(i+1)})));
+  const batch=(await receipts()).filter(r=>r.action==='bulk_hide');
+  assert.equal(batch.length,100);
+  assert.ok(batch.every(r=>r.batch_size===100 && r.after_hidden && r.after_revision===2));
   await db.exec("reset role; delete from auth.sessions; set role authenticated");
   await assert.rejects(receipts());
   assert.equal((await db.query("select id from public.novels where id='historic'")).rows.length,0);
