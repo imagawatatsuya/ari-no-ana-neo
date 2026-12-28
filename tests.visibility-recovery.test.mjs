@@ -2,18 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { snapshotFields, unpackSnapshot, compareGenerations } from './scripts/snapshot-format.mjs';
-import { peekNovelReadCache, writeNovelReadCache } from './lib/cache/novelReadCache.ts';
-import { writeNovelListCache, readNovelListCache } from './lib/cache/novelListCache.ts';
+import * as reader from './lib/cache/novelReadCache.ts';
+import * as list from './lib/cache/novelListCache.ts';
 import { PGlite } from '@electric-sql/pglite';
 import { readFile } from 'node:fs/promises';
 
-test('hidden rows and their comments cannot enter either cache', () => {
-  const row = { id:'fake',isHidden:true };
-  const params = {page:1,isRyuseigai:false,search:''};
-  writeNovelListCache(params,[row],1);
-  writeNovelReadCache(row.id,row,[{text:'private'}]);
-  assert.equal(readNovelListCache(params), null);
-  assert.equal(peekNovelReadCache(row.id), null);
+test('no article, comment or list content can be retained in a shared cache', () => {
+  assert.deepEqual(Object.keys(reader).sort(),['clearNovelReadCache','evictNovelReadCache','novelReadCacheRevision']);
+  assert.deepEqual(Object.keys(list).sort(),['clearNovelListCache','listGeneration','novelListParamsKey']);
+  const generation = list.listGeneration();
+  list.clearNovelListCache();
+  assert.notEqual(generation,list.listGeneration());
 });
 
 test('snapshot SQL bundles one generation, detects alterations and reports losses', async () => {

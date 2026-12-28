@@ -10,7 +10,7 @@ globalThis.localStorage = {
 };
 
 import { formatStarRatingFromAggregate } from './utils.ts';
-import { clearNovelListCache, readNovelListCache, writeNovelListCache, novelListParamsKey } from './lib/cache/novelListCache.ts';
+import { clearNovelListCache, novelListParamsKey } from './lib/cache/novelListCache.ts';
 import { readPostDraft } from './lib/draftStorage.ts';
 import { novelsToSummaries, LIST_NOVEL_COLUMNS, LIST_COMMENT_COLUMNS } from './features/novels/novelSummaries.ts';
 
@@ -55,31 +55,6 @@ test('novelsToSummaries: aggregates comment votes per novel', () => {
   assert.equal(summaries[0].voteSum, 1);
 });
 
-test('novel list cache: keeps multiple parameter sets', () => {
-  storage.clear();
-  const paramsA = { page: 1, search: '', isRyuseigai: false };
-  const paramsB = { page: 2, search: 'test', isRyuseigai: false };
-  const item = {
-    id: '1',
-    title: 'T',
-    author: 'A',
-    date: '2025-01-01T00:00:00+09:00',
-    viewCount: 0,
-    commentCount: 0,
-    voteSum: 0,
-  };
-
-  writeNovelListCache(paramsA, [item], 1);
-  writeNovelListCache(paramsB, [{ ...item, id: '2', title: 'S' }], 2);
-  const cachedA = readNovelListCache(paramsA);
-  const cachedB = readNovelListCache(paramsB);
-
-  assert.ok(cachedA);
-  assert.equal(cachedA?.items[0].title, 'T');
-  assert.equal(cachedB?.items[0].title, 'S');
-  assert.equal(cachedB?.totalCount, 2);
-});
-
 test('novel list cache: discards only the old cache without reading titles', () => {
   storage.clear();
   localStorage.setItem('ari_novel_list_cache_v1', JSON.stringify({
@@ -100,41 +75,10 @@ test('novel list cache: discards only the old cache without reading titles', () 
     totalCount: 1,
   }));
 
-  const cached = readNovelListCache({ page: 1, search: '', isRyuseigai: false, pageSize: 20 });
-  assert.equal(cached, null);
   localStorage.setItem('draft', 'preserve');
   clearNovelListCache();
   assert.equal(storage.has('ari_novel_list_cache_v1'), false);
   assert.equal(storage.get('draft'), 'preserve');
-});
-
-test('novel list cache: bounds the number of stored parameter sets', () => {
-  storage.clear();
-  const item = {
-    id: '1',
-    title: 'T',
-    author: 'A',
-    date: '2025-01-01T00:00:00+09:00',
-    viewCount: 0,
-    commentCount: 0,
-    voteSum: 0,
-  };
-
-  for (let page = 1; page <= 25; page += 1) {
-    writeNovelListCache({ page, search: '', isRyuseigai: false }, [item], 25);
-  }
-
-  assert.equal(storage.size, 0);
-  for (let page = 1; page <= 25; page++) {
-    assert.equal(!!readNovelListCache({page, search:'', isRyuseigai:false}), page > 5);
-  }
-});
-
-test('novel list cache: invalid JSON is ignored', () => {
-  storage.clear();
-  localStorage.setItem('ari_novel_list_cache_v1', '{invalid');
-  const cached = readNovelListCache({ page: 1, search: '', isRyuseigai: false });
-  assert.equal(cached, null);
 });
 
 test('novelListParamsKey: isolates page, search, list type, and page size', () => {

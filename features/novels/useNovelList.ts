@@ -1,7 +1,6 @@
 import { NovelListState } from '../../types';
 import {
   clearNovelListCache, listGeneration,
-  writeNovelListCache,
   novelListParamsKey,
 } from '../../lib/cache/novelListCache';
 import { fetchNovelListPage, NovelListQueryParams, type InitialHomeRpc } from '../../services/supabase/novelQueries';
@@ -65,7 +64,6 @@ export function useNovelList(
         const result = await fetchNovelListPage(params, initialRequest);
         if (!current()) return;
         if (!result.ok) return fail();
-        writeNovelListCache(params, result.items, result.totalCount);
         setTotalCount(result.totalCount);
         setListState(result.totalCount ? { status: 'success', items: result.items, totalCount: result.totalCount } : { status: 'empty' });
       } catch { fail(); }

@@ -1,5 +1,5 @@
-import { ViewMasked } from './lib/viewMask';
-import { createPortal, flushSync } from 'react-dom';
+import { ProtectedView } from './components/ProtectedView';
+import { flushSync } from 'react-dom';
 import { announceChange, invalidateViews, observeVisibility } from './lib/cache/visibility';
 import { rememberOperation, forgetOperation } from './components/OperationHistory';
 import { adminIndex } from './services/adminArticles';
@@ -17,7 +17,7 @@ import { annotationSummary, FootnoteMode } from './components/FootnoteRenderer';
 import { BASE_PATH, getLegacyHashPath, navigate, parseRoute as parseAppRoute } from './router';
 import { finishHomePreview, useNovelList } from './features/novels/useNovelList';
 import { novelsToSummaries } from './features/novels/novelSummaries';
-import { clearNovelReadCache, evictNovelReadCache, writeNovelReadCache } from './lib/cache/novelReadCache';
+import { clearNovelReadCache, evictNovelReadCache } from './lib/cache/novelReadCache';
 import { clearNovelListCache } from './lib/cache/novelListCache';
 import { scopedStorageKey } from './lib/storageKey';
 import {
@@ -91,15 +91,9 @@ const localSeedNovels: Novel[] = import.meta.env.DEV && import.meta.env.MODE ===
   }]
   : SEED_NOVELS;
 
-// Detach protected DOM during revalidation without destroying in-progress form state.
-function ProtectedView({masked,children}:React.PropsWithChildren<{masked:boolean}>) {
-  const mount = useRef<HTMLDivElement>(null);
-  const [host] = useState(()=>document.createElement('div'));
-  useLayoutEffect(()=>{
-    if (!masked) mount.current?.appendChild(host);
-    return ()=>host.remove();
-  },[masked,host]);
-  return <div ref={mount} style={{display:'contents'}}>{createPortal(<ViewMasked.Provider value={masked}>{children}</ViewMasked.Provider>,host)}</div>;
+function preloadReaders() {
+  void loadNovelReader();
+  void loadRyuseigaiReader();
 }
 
 const App: React.FC = () => {
@@ -187,7 +181,6 @@ const App: React.FC = () => {
   const pendingComment = useMemo(() => ({ current: null }), [activeNovelId, authUserId, view]);
   const readNovelRef = useRef<Novel | null>(null);
   const activeOwner = useRef<string | null>(null);
-  const prefetchTimersRef = useRef<Map<string, number>>(new Map());
   const [readCommentsLoadFailed, setReadCommentsLoadFailed] = useState(false);
 
   const { listState: supabaseListState, totalCount: supabaseTotalCount, refresh: refreshList } = useNovelList(
@@ -387,7 +380,6 @@ const App: React.FC = () => {
       setChecking(false); setIsLoading(false);
     };
     void loadNovelForRead(novelId, {
-      revalidate: true,
       onNovel: novel => {
         if (requestId !== readRequestIdRef.current) return;
         if (checking) setReadComments([]);
@@ -619,12 +611,7 @@ const App: React.FC = () => {
       if (readNovelRef.current?.id !== commentToSave.novelId) return true;
       setReadComments((prev) => {
         if (readNovelRef.current?.id !== commentToSave.novelId) return prev;
-        const next = [...prev, commentToSave];
-        const currentNovel = readNovelRef.current;
-        if (currentNovel?.id === commentToSave.novelId) {
-          writeNovelReadCache(commentToSave.novelId, currentNovel, next);
-        }
-        return next;
+        return [...prev, commentToSave];
       });
     } else {
       setComments((prev) => [...prev, commentToSave]);
@@ -789,47 +776,13 @@ const App: React.FC = () => {
 
   const openReaderSettings = useCallback(() => setShowHelp(true), []);
 
-  const prefetchNovel = useCallback((id: string) => {
-    if (!isSupabaseMode) return;
-
-    const timers = prefetchTimersRef.current;
-    const existing = timers.get(id);
-    if (existing !== undefined) {
-      window.clearTimeout(existing);
-    }
-
-    const timerId = window.setTimeout(() => {
-      timers.delete(id);
-      void loadNovelReader();
-      void loadRyuseigaiReader();
-      // Preload reader code only. Article access must be checked on navigation.
-    }, 150);
-    timers.set(id, timerId);
-  }, [isSupabaseMode]);
-
   useEffect(() => {
-    const prefetchReaders = () => {
-      void loadNovelReader();
-      void loadRyuseigaiReader();
-    };
     if (typeof requestIdleCallback === 'function') {
-      const idleId = requestIdleCallback(prefetchReaders);
-      return () => {
-        cancelIdleCallback(idleId);
-        for (const timerId of prefetchTimersRef.current.values()) {
-          window.clearTimeout(timerId);
-        }
-        prefetchTimersRef.current.clear();
-      };
+      const id = requestIdleCallback(preloadReaders);
+      return () => cancelIdleCallback(id);
     }
-    const timeoutId = window.setTimeout(prefetchReaders, 200);
-    return () => {
-      window.clearTimeout(timeoutId);
-      for (const timerId of prefetchTimersRef.current.values()) {
-        window.clearTimeout(timerId);
-      }
-      prefetchTimersRef.current.clear();
-    };
+    const timer = window.setTimeout(preloadReaders, 200);
+    return () => window.clearTimeout(timer);
   }, []);
 
   // --- ページング計算（モード分岐） ---
@@ -1150,7 +1103,7 @@ const App: React.FC = () => {
           <NovelList
             state={listStateForView}
             onRetry={isSupabaseMode ? refreshList : undefined}
-            onPrefetch={isSupabaseMode ? prefetchNovel : undefined}
+            onPrefetch={isSupabaseMode ? preloadReaders : undefined}
           />
         )}
         {view === 'list' && totalPages > 1 && (
@@ -1273,7 +1226,7 @@ const App: React.FC = () => {
 
         {/* 流星垓 */}
         {view === 'ryuseigai' && (
-          <RyuseigaiList state={ryuseigaiListStateForView} onPrefetch={isSupabaseMode ? prefetchNovel : undefined} />
+          <RyuseigaiList state={ryuseigaiListStateForView} onPrefetch={isSupabaseMode ? preloadReaders : undefined} />
         )}
         {view === 'ryuseigai-read' && activeRyuseigaiNovel && (
           <Suspense fallback={<ViewFallback />}>
