@@ -67,6 +67,7 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           
+      - run: node scripts/check-release.mjs
       - name: Setup Pages
         if: vars.ARI_DEPLOY_TARGET != 'workers'
         uses: actions/configure-pages@v5
