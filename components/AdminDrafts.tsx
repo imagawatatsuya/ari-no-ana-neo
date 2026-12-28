@@ -1,3 +1,4 @@
+import { exportRescue, importRescue, rescueLimit } from '../lib/draftRescue';
 import { Comparison } from './DraftComparison';
 import { isAuthorIndentMode } from '../types';
 import { recoveryWriter, recoveries, readRecovery, removeRecovery, type Current, type Snapshot, type RecoveryKind } from '../lib/adminRecovery';
@@ -75,6 +76,9 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const [origin, setOrigin] = useState<Snapshot>();
   const [selected, setSelected] = useState<Recovery | null>(null);
   const [comparison, setComparison] = useState<{ local: Snapshot; server?: DraftFields; same: boolean } | null>(null);
+  const [backupFailed,setBackupFailed]=useState(false);
+  const rescueFile=useRef<HTMLInputElement>(null);
+  const lastCheckpoint=useRef<number>();
   const [backup, setBackup] = useState('');
   const [pendingRecovery, setPendingRecovery] = useState(false);
   const [recovering, setRecovering] = useState(false);
@@ -123,10 +127,14 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     const job = slot.save({ fields: fieldsRef.current, current: currentRef.current, generation, kind: reason.current }, passwordRef.current)
       .then(committed => {
         if (!committed || !matches()) return false;
-        durable.current = true; setPendingRecovery(false); setBackup('端末に暗号化して退避済み');
+        lastCheckpoint.current=Date.now(); setBackupFailed(false); durable.current = true; setPendingRecovery(false); setBackup('端末に暗号化して退避済み');
         return true;
       }, () => {
-        if (matches()) setBackup('端末への退避に失敗しました。空き容量を確認し、この画面を閉じずに保存してください。');
+        if (matches()) {
+          setBackupFailed(true);
+          setBackup('端末への退避に失敗しました。画面を閉じずに保存してください。'+
+            (lastCheckpoint.current ? ' 前回の退避 '+new Date(lastCheckpoint.current).toLocaleTimeString() : ''));
+        }
         return false;
       }).finally(() => { if (pending.current?.job === job) pending.current = undefined; });
     pending.current = { slot, version:generation, job };
@@ -134,6 +142,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   };
   const finishRecovery = () => {
     durable.current = false;
+    lastCheckpoint.current=undefined; setBackupFailed(false);
     reason.current = 'editing';
     const old = writer.current;
     writer.current = recoveryWriter(userId);
@@ -269,9 +278,11 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     await writer.current.flush();
     const local = await recoveries(userId);
     if (!valid()) return;
+    lastCheckpoint.current=undefined; setBackupFailed(false);
     writer.current = recoveryWriter(userId);
     reason.current = 'editing'; setCandidates(local.rows); setInconsistent(local.conflicts);
-    setBackup(local.offline ? '端末の復旧領域を利用できません。' : '');
+    setBackup(local.offline ? '一部の退避を確認できません。画面を閉じる前に復旧候補を確認してください。' :
+      pendingRecovery && !durable.current ? '直前の退避が未確認です。保存済みの版と比較してください。' : '');
     durable.current = false; setPendingRecovery(local.rows.length > 0 && local.offline); setSaveFailed(false);
     setMessage('');
     const keys: string[] = [];
@@ -561,6 +572,29 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     editVersion.current++; dirtyRef.current = true; fieldsRef.current = local.fields; currentRef.current = same ? local.current : null; setDirty(true);
     setMessage(same ? '復旧内容を確認して保存してください。' : '新しい下書きとして復旧しました。確認して保存してください。');
   };
+  const downloadRescue = () => void run(async valid=>{
+    const version=editVersion.current;
+    const encrypted=await exportRescue(fieldsRef.current,userId,passwordRef.current);
+    if (!valid() || version!==editVersion.current) return;
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(new Blob([encrypted],{type:'application/octet-stream'}));
+    link.download='ari-rescue-'+crypto.randomUUID()+'.asc';
+    try { link.click(); setMessage('ダウンロード先を確認してください。救出ファイルは「救出ファイルを開く」で読み込めます。'); }
+    finally { window.setTimeout(()=>URL.revokeObjectURL(link.href),30000); }
+  });
+  const openRescue = (file:File) => void run(async valid=>{
+    if (dirtyRef.current || op.current || !passwordRef.current) return;
+    try {
+      if (file.size>rescueLimit) throw Error();
+      const value=await importRescue(await file.text(),userId,passwordRef.current);
+      if (!valid() || dirtyRef.current || op.current) return;
+      resetEditor(); setOrigin(undefined); setSelected(null); setComparison(null);
+      setRecovering(true); durable.current=false; reason.current='editing';
+      editVersion.current++; fieldsRef.current=value; currentRef.current=null; dirtyRef.current=true;
+      setFields(value); setDirty(true);
+      setMessage('別の下書きとして開きました。内容を確認して保存してください。');
+    } catch { if(valid()) setMessage('救出ファイルを開けません。同じ管理者と解除情報で作成したファイルを選んでください。'); }
+  });
   const renewLogin = () => void run(async valid => {
     if (!supabase) return;
     const { data: before } = await supabase.auth.getUser();
@@ -589,6 +623,10 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       <Comparison base={baseFields.current} local={fields} server={conflict} />
       <p>手元の内容は「別の下書きとして保存」で残せます。</p></details>}
     {backup && <p role="status">{backup}</p>}
+    {dirty && (backupFailed || saveFailed) && <div role="group" aria-label="原稿の救出">
+      <button disabled={busy || uncertain} onClick={()=>void preserve()}>退避を再試行</button>
+      <button disabled={busy} onClick={downloadRescue}>暗号化して救出</button>
+    </div>}
     {pendingNotice.trim() && <p>{pendingNotice}</p>}
     {candidates.length > 0 && !uncertain && !recovering && <details className="draft-recovery" open>
       <summary>未保存の退避原稿があります（{candidates.length}件）</summary>
@@ -624,6 +662,11 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       if (dirtyRef.current && !await save(valid)) return;
       if (valid()) resetEditor();
     })}>新しい下書き</button>
+    <input ref={rescueFile} type="file" hidden accept=".asc" onChange={event=>{
+      const file=event.target.files?.[0]; event.target.value='';
+      if(file) openRescue(file);
+    }} />
+    <button disabled={busy || uncertain || dirty} onClick={()=>rescueFile.current?.click()}>救出ファイルを開く</button>
     <div className="draft-workspace"><div className="draft-list"><h3>原稿一覧</h3>
     <ul>{entries.map(e => <li key={e.id}><strong>{e.title || '無題'}</strong><div className="admin-meta">{e.trashedAt ? 'ごみ箱' : e.publishedId ? '公開済み' : '下書き'}　{new Date(e.updatedAt).toLocaleString()}</div>
       {e.damaged ? <><span>復号できません。原稿は保持されています。</span>
