@@ -336,7 +336,6 @@ for (const width of [390,1366]) test('delayed correction and failed refresh ' + 
   await expect(page.locator('#admin-edit-body')).toBeVisible();
   unblock();
   await expect(page.getByText(/反映済みです/)).toBeVisible();
-    await expect(page.locator('.receipt-list')).toContainText('ゴミ箱（第2版）');
   await expect(page.locator('#admin-edit-body')).toBeDisabled();
   await page.getByRole('button',{name:'一覧を再取得'}).click();
   await expect(page.locator('#admin-edit-body')).toHaveCount(0);
@@ -741,6 +740,7 @@ for (const width of [390,1366]) test('ゴミ箱から非表示に復元 '+width,
     await expect(page.getByText(/記録はまだありません/)).toBeVisible();
     await button('再送せず操作結果を確認').click();
     await expect(page.getByText(/反映済みです/)).toBeVisible();
+    await expect(page.locator('.receipt-list')).toContainText('ゴミ箱（第2版）');
   }
   await button(/^ゴミ箱 .*1/).click();
   await button('内容を確認').click();
