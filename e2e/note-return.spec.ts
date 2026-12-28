@@ -7,6 +7,7 @@ for (const width of [1366, 375]) for (const [name, body] of Object.entries(sampl
     await page.setViewportSize({ width, height: 850 });
     await page.goto('/');
     await expect(page.locator('.entry-title-link').first()).toBeVisible();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('bunsho_novels_v2') || '[]')?.length > 0);
     await page.evaluate(({ name, body }) => {
       const key = 'bunsho_novels_v2';
       const novels = JSON.parse(localStorage.getItem(key)!);

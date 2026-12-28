@@ -8,6 +8,7 @@ for (const viewport of [{ width: 1366, height: 850 }, { width: 375, height: 667 
       await page.setViewportSize(viewport);
       await page.goto('/');
       await expect(page.locator('.entry-title-link').first()).toBeVisible();
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem('bunsho_novels_v2') || '[]')?.length > 0);
       await page.evaluate(({ name, body }) => {
         const key = 'bunsho_novels_v2';
         const novels = JSON.parse(localStorage.getItem(key)!);
