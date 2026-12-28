@@ -478,6 +478,7 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
     if (await page.locator('.draft-compare').getByText('未保存テスト',{exact:false}).count()) break;
   }
   await expect(page.locator('.draft-compare')).toContainText('未保存テスト');
+  await expect(button('新しい下書きとして復旧')).toBeVisible();
   await button('続きを編集する').click();
   await expect(body).toHaveValue('未保存テスト');
   fail = false;
