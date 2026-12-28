@@ -1,3 +1,4 @@
+import {privateIndex,type NamedEntry} from '../lib/managedKeys';
 import { OperationHistory } from './OperationHistory';
 import { adminDetail, auditIndex } from '../services/adminArticles';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -14,7 +15,7 @@ import { usePreviewReturn } from './usePreviewReturn';
 import { NearbyPreview } from './NearbyPreview';
 import { PreviewReturnButton } from './PreviewReturnButton';
 
-type FilterTab = 'all' | 'published' | 'hidden' | 'archive' | 'trash';
+type FilterTab = 'drafts' | 'all' | 'published' | 'hidden' | 'archive' | 'trash';
 type EditFields = Pick<Novel, 'title' | 'description' | 'authorMessage' | 'author' | 'body'>;
 // Only in this tab's memory, never in web storage. Release on explicit discard.
 type Interrupted = { original: Novel; fields: EditFields };
@@ -25,6 +26,8 @@ const MAX_AUTHOR_MESSAGE = 500;
 const rowControl = (id: string, control: string) => 'admin-' + control + '-' + encodeURIComponent(id);
 
 interface AdminDashboardProps {
+  previous?:{id:string;query:string;filter:'all'|'drafts'};
+  onDraft:(id:string,query:string,cache:NamedEntry[],filter:'all'|'drafts')=>void;
   onCorrected?: (id: string) => Promise<boolean>;
   owner: string;
   complete: boolean; pending?: boolean; refreshIndex: () => Promise<boolean>;
@@ -43,7 +46,7 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
-  onCorrected, owner, complete, leaveGuard,
+  previous,onDraft,onCorrected, owner, complete, leaveGuard,
   novels: allRows, pending, refreshIndex, comments, hiddenNovelIds, onEditNovel, onDeleteNovel, onToggleHideNovel,
   onBulkToggleHide, onToggleRyuseigai, footnoteMode, onChangeFootnoteMode,
 }) => {
@@ -64,9 +67,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [recoveryGeneration, setRecoveryGeneration] = useState(0);
   const [awaitingRefresh, setAwaitingRefresh] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [filterTab, setFilterTab] = useState<FilterTab>('all');
+  const [filterTab, setFilterTab] = useState<FilterTab>(previous?.filter??'all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(previous?.query??'');
+  const [privateRows,setPrivateRows]=useState<NamedEntry[]>();
+  const [indexFailed,setIndexFailed]=useState(false);
+  const [reload,setReload]=useState(0);
+  useEffect(()=>{
+    let live=true;
+    if(owner){
+      setIndexFailed(false);setPrivateRows(undefined);
+      void privateIndex(owner,()=>live).then(rows=>{
+        if(!live)return;
+        setPrivateRows(rows);
+        if(previous && !reload)requestAnimationFrame(()=>{
+          if(live)document.getElementById('private-'+previous.id)?.focus();
+        });
+      },()=>{if(live)setIndexFailed(true);});
+    }
+    return ()=>{live=false;};
+  },[owner,reload]);
+  const manuscripts=privateRows?.filter(r=>!r.trashedAt)??[];
+  const matches=manuscripts.filter(r=>r.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const showPrivate=owner && (filterTab==='all'||filterTab==='drafts');
   const [page, setPage] = useState(1);
   const [menuId, setMenuId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
@@ -112,6 +135,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return counts;
   }, [comments]);
   const filtered = useMemo(() => {
+    if(filterTab==="drafts")return [];
     const term = query.trim().toLocaleLowerCase();
     return (filterTab==='trash' ? allRows.filter(n=>n.trashedAt) : novels).filter(n => (n.title + ' ' + n.author).toLocaleLowerCase().includes(term)
       && (filterTab === 'all' || filterTab==='trash' || (filterTab==='archive' ? n.isRyuseigai :
@@ -485,7 +509,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }}>未保存の校正を破棄</button>
     </section>}
     <fieldset disabled={!!resume} style={{border:0, padding:0, margin:0, minWidth:0}}>
-    {onCorrected && <CorrectionRecovery blocked={busy || awaitingRefresh} onOpen={async (id, snapshot) => {
+    {onCorrected && <CorrectionRecovery owner={owner} blocked={busy || awaitingRefresh} onOpen={async (id, snapshot) => {
       const summary = novels.find(item => item.id === id);
       const n = summary && await adminDetail(owner,summary);
       if (!n) return '対象記事を確認できません。';
@@ -536,7 +560,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </>}
     </section>}
     <label className="admin-search">作品名・投稿者を検索
-      <input ref={search} type="search" value={query} placeholder="作品名・投稿者を検索"
+      <input ref={search} type="search" autoComplete="off" value={query} placeholder="作品名・投稿者を検索"
         onChange={e => { const value = e.target.value; changeView(() => setQuery(value)); }} />
     </label>
     <details className="admin-settings"><summary>表示設定</summary><div>
@@ -546,17 +570,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <label><input type="radio" name="footnoteMode" checked={footnoteMode === 'tooltip'} onChange={() => onChangeFootnoteMode('tooltip')} /> ツールチップ</label>
     </div></details>
     <div className="admin-filter-tabs" aria-label="状態で絞り込み">
-      {([['all', '全て', novels.length], ['published', '公開中', novels.filter(n=>!n.isRyuseigai && !hiddenSet.has(n.id)).length], ['hidden', '非表示', novels.filter(n=>hiddenSet.has(n.id)).length], ['archive','流星垓',novels.filter(n=>n.isRyuseigai).length]] as const).map(([key, label, count]) =>
+      {([['all', '全て', novels.length+manuscripts.length], ['published', '公開中', novels.filter(n=>!n.isRyuseigai && !hiddenSet.has(n.id)).length], ['hidden', '非表示', novels.filter(n=>hiddenSet.has(n.id)).length], ['archive','流星垓',novels.filter(n=>n.isRyuseigai).length]] as const).map(([key, label, count]) =>
         <button key={key} type="button" aria-pressed={filterTab === key} className={'admin-tab' + (filterTab === key ? ' admin-tab-active' : '')}
           onClick={() => { if (key !== filterTab) changeView(() => setFilterTab(key)); }}>{label} ({count})</button>)}
+      {owner && <button type="button" className="admin-tab" aria-pressed={filterTab==='drafts'} onClick={()=>changeView(()=>setFilterTab('drafts'))}>下書き・原稿 ({privateRows?manuscripts.length:indexFailed?'!':'…'})</button>}
       {owner && <button className="admin-tab" type="button" aria-pressed={filterTab==='trash'} onClick={()=>changeView(()=>setFilterTab('trash'))}>ゴミ箱 ({trash.length})</button>}
       {owner && !editingId && <button type="button" className="admin-tab" disabled={busy} onClick={()=>void run(async()=>{
-        if (!await refreshIndex()) throw Error('一覧を取得できません。');
+        setReload(n=>n+1);if (!await refreshIndex()) throw Error('一覧を取得できません。');
       },()=>{setSelectedIds(new Set());setInspected(undefined);setAudit(false);})}>一覧を再取得</button>}
     </div>
     {inspected && <section><button onClick={()=>setInspected(undefined)}>閉じる</button><h2>{inspected.title}</h2><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{inspected.body}</pre></section>}
     <p className="admin-feedback" role="status">{notice}</p>
     {error && <p id="admin-operation-error" className="admin-error" role="alert" tabIndex={-1}>{error}</p>}
+    {showPrivate && <section className="private-index" aria-label="自分の原稿">
+      <header><strong>自分の原稿{privateRows?' · '+matches.length:''}</strong>
+      <button type="button" disabled={busy} onClick={()=>onDraft('',query,[],filterTab==='drafts'?'drafts':'all')}>履歴・退避・ごみ箱</button></header>
+      {indexFailed?<p role="alert">原稿を取得できません。<button onClick={()=>setReload(n=>n+1)}>再試行</button></p>:!privateRows?<p role="status">原稿を確認中…</p>:!matches.length?<p>{query?'該当する原稿がありません':'下書きはありません'}</p>:
+        <div>{matches.map(row=><button key={row.id} id={'private-'+row.id} type="button" disabled={busy}
+          onClick={()=>onDraft(row.damaged?'':row.id,query,privateRows,filterTab==='drafts'?'drafts':'all')}>
+          <small>{row.damaged?'要確認':row.publishedId?'公開元原稿':'下書き'}</small><strong>{row.title||'無題'}</strong>
+          <time>{new Date(row.updatedAt).toLocaleDateString('ja-JP')}</time><span aria-hidden="true">›</span>
+        </button>)}</div>}
+    </section>}
+    {filterTab!=='drafts' && <div hidden={!!showPrivate && !filtered.length && matches.length>0}>
     <div style={filterTab==='trash'?{display:'none'}:undefined} className={'admin-selection' + (selectedIds.size ? ' has-selection' : '')}>
       <label><input ref={selectAll} type="checkbox" checked={allSelected} disabled={!visible.length || busy} onChange={toggleAll} /> このページを全選択</label>
       {selectedIds.size > 0 && <>
@@ -621,6 +657,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <span aria-current="page">{currentPage} / {pageCount} ページ</span>
       <button type="button" disabled={currentPage === pageCount || busy} onClick={() => changePage(currentPage + 1)}>次へ</button>
     </nav>}
+    </div>}
     </fieldset>
   </section>;
 };

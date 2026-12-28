@@ -110,6 +110,7 @@ const App: React.FC = () => {
   const [adminPassInput, setAdminPassInput] = useState('');
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
   const [showAdminDrafts, setShowAdminDrafts] = useState(false);
+  const [draftRequest,setDraftRequest]=useState<{id:string;query:string;cache:import('./lib/managedKeys').NamedEntry[];owner:string;filter:'all'|'drafts'}>();
   const draftLeaveGuard = useRef<(() => Promise<boolean>) | null>(null);
   const leaveDrafts = async (next: () => void) => {
     if (!draftLeaveGuard.current || await draftLeaveGuard.current()) next();
@@ -156,6 +157,7 @@ const App: React.FC = () => {
     return () => { generation++; window.removeEventListener('popstate', protect, true); };
   }, []);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
+  useEffect(()=>{setDraftRequest(undefined);},[authUserId,view]);
   useEffect(() => { setShowAdminDrafts(view==='admin' && location.search==='?draft=new'); }, [authUserId, view]);
   const [readRefresh, setReadRefresh] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
@@ -1130,7 +1132,7 @@ const App: React.FC = () => {
         )}
         {view === 'post' && (
           <Suspense fallback={<ViewFallback />}>
-            {isAdminAuthenticated && isSupabaseMode && <p role="note">一般投稿画面です。端末の一時保存は暗号化されません。非公開原稿は「自分の原稿」で執筆してください。</p>}
+            {isAdminAuthenticated && isSupabaseMode && <p role="note">一般投稿画面です。端末の一時保存は暗号化されません。非公開原稿は「作品管理」の「新しい原稿」で執筆してください。</p>}
             <PostForm onComplete={() => { setListNotice('投稿が完了しました。'); navigate('/'); }} leaveGuard={draftLeaveGuard} onPost={handlePost} footnoteMode={footnoteMode} />
           </Suspense>
         )}
@@ -1176,14 +1178,15 @@ const App: React.FC = () => {
         {view === 'admin' && isAdminAuthenticated && (
           <Suspense fallback={<ViewFallback />}>
             <div className={showAdminDrafts?"admin-layout writing":"admin-layout"}><aside className="admin-sidebar">
-            <button className="admin-primary" type="button" disabled={!isSupabaseMode || !authUserId} onClick={() => void leaveDrafts(() => setShowAdminDrafts(true))}>＋ 自分の原稿</button>
+            {!showAdminDrafts && <button className="admin-primary" type="button" disabled={!isSupabaseMode || !authUserId} onClick={() => void leaveDrafts(() => {setDraftRequest(undefined);setShowAdminDrafts(true);})}>＋ 新しい原稿</button>}
             <button type="button" className="classic-button"
               onClick={() => void leaveDrafts(() => setShowAdminDrafts(false))} aria-current={!showAdminDrafts ? 'page' : undefined}>作品管理</button>
             {isSupabaseMode && <button type="button" className="classic-button" onClick={()=>void leaveDrafts(()=>navigate('/post'))}>一般投稿画面</button>}
             </aside><div className="admin-content">
-            {showAdminDrafts && isSupabaseMode && authUserId ? <AdminDrafts key={authUserId} userId={authUserId} leaveGuard={draftLeaveGuard}
+            {showAdminDrafts && isSupabaseMode && authUserId ? <AdminDrafts request={draftRequest?.owner===authUserId?draftRequest:{id:'new',query:'',cache:[]}} key={authUserId} userId={authUserId} leaveGuard={draftLeaveGuard}
               onPublished={() => { announceChange(); clearNovelReadCache(); void fetchAllForAdmin(); }} /> : (
-            <AdminDashboard key={authUserId ?? 'local'} owner={authUserId ?? ''} leaveGuard={draftLeaveGuard}
+            <AdminDashboard previous={draftRequest?.owner===authUserId?draftRequest:undefined}
+              onDraft={(id,query,cache,filter)=>void leaveDrafts(()=>{if(authUserId && authUserId===activeOwner.current){setDraftRequest({owner:authUserId,id,query,cache,filter});setShowAdminDrafts(true);}})} key={authUserId ?? 'local'} owner={authUserId ?? ''} leaveGuard={draftLeaveGuard}
               pending={adminPending} refreshIndex={fetchAllForAdmin} complete={!isSupabaseMode || adminComplete}
               onCorrected={isSupabaseMode ? async () => { announceChange(); clearNovelReadCache(); return fetchAllForAdmin(); } : undefined}
               novels={isSupabaseMode ? adminNovels : novels}

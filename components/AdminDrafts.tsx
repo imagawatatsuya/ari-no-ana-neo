@@ -1,3 +1,4 @@
+import {legacyRecovery} from '../lib/legacyRecovery';
 import { exportRescue, importRescue, rescueLimit } from '../lib/draftRescue';
 import { DraftLibrary } from './DraftLibrary';
 import { countBodyCharacters,formatManuscriptPages } from '../utils';
@@ -6,7 +7,7 @@ import { isAuthorIndentMode } from '../types';
 import { recoveryWriter, recoveries, readRecovery, removeRecovery, type Current, type Snapshot, type RecoveryKind } from '../lib/adminRecovery';
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
-import { emptyDraft, sealDraft, unsealDraft, type DraftFields } from '../lib/adminDraftCrypto';
+import { emptyDraft, sealManaged, sealDraft, unsealDraft, type DraftFields } from '../lib/adminDraftCrypto';
 import { FootnoteRenderer } from './FootnoteRenderer';
 import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
@@ -20,9 +21,9 @@ import { publicationErrors } from '../lib/manuscriptValidation';
 class DraftError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
-type Entry = { damaged?: boolean; id: string; revision: number; label: string; updatedAt: string; trashedAt: string | null; publishedId: string | null };
+import {managedKey,decodeLabels,type Entry,type NamedEntry} from '../lib/managedKeys';
 type Reply = { trashedAt?: string | null; id: string; revision: number; body: string; label: string; novelId?: string; publishedId: string | null };
-type Props = { userId: string; onPublished: () => void; leaveGuard: React.MutableRefObject<(() => Promise<boolean>) | null> };
+type Props = { request?:{id:string;query:string;cache:NamedEntry[]}; userId: string; onPublished: () => void; leaveGuard: React.MutableRefObject<(() => Promise<boolean>) | null> };
 
 const reasons: Record<RecoveryKind,string> = {
   editing:'編集中', history:'選択した履歴', original:'復元前の原稿', conflict:'競合時の原稿', proposal:'復元候補の編集',
@@ -45,8 +46,8 @@ function RecoveryCaption({item,owner,password}:{item:Recovery;owner:string;passw
   },[item,owner,password]);
   return <strong ref={label}>{caption}</strong>;
 }
-export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
-  const [password, setPassword] = useState('');
+export function AdminDrafts({ request, userId, onPublished, leaveGuard }: Props) {
+  const initial=useRef(request?.id);
   const [unlocked, setUnlocked] = useState(false);
   const [compact,setCompact]=useState(()=>matchMedia('(max-width: 760px)').matches);
   useEffect(()=>{
@@ -238,7 +239,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     setOrigin(undefined); setConflict(null); setListFailed(false); setCandidates([]); setInconsistent(new Set()); setSelected(null); setComparison(null); setRecovering(false); setProposal(null); setHint('');
     setLoginEmail(''); setLoginPassword(''); setReauth(false);
     passwordRef.current = '';
-    setPassword(''); setUnlocked(false); setEntries([]); setCurrent(null); baseFields.current=undefined; setBaseline(''); setFields(emptyDraft());
+    setUnlocked(false); setEntries([]); setCurrent(null); baseFields.current=undefined; setBaseline(''); setFields(emptyDraft());
     setPreview(false); setConfirm(false); setHistory(null); setDirty(false); setMessage('原稿を施錠しました。');
   };
   const manualLock = () => void run(async valid => {
@@ -319,17 +320,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   });
   async function refresh(secret: string, valid: () => boolean) {
     const rows = await call('list') as Entry[];
-    const decoded: (Entry & { title: string })[] = [];
-    for (let i = 0; valid() && i < rows.length; i += 2) {
-      decoded.push(...await Promise.all(rows.slice(i, i + 2).map(async row => {
-        try {
-          const known=entries.find(item=>!item.damaged && item.id===row.id && item.label===row.label);
-          const title = known?.title ?? await unsealDraft<string>(row.label, secret, context(row.id, 'label'));
-          if (typeof title !== 'string') throw new Error();
-          return { ...row, title };
-        } catch { return { ...row, title: '復号できない原稿', damaged: true }; }
-      })));
-    }
+    const decoded=await decodeLabels(rows,userId,secret,valid,entries.length?entries:request?.cache);
     if (valid()) { setEntries(decoded); setListFailed(false); }
   }
   async function refreshAfter(valid: () => boolean) {
@@ -338,17 +329,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     catch { if (valid()) setListFailed(true); }
   }
   const unlock = () => void run(async valid => {
-    if (password.length < 16) throw new Error('16文字以上の解除用パスフレーズを入力してください。');
-    let check = await call('key_check') as { ciphertext: string } | null;
-    if (!check) {
-      if (!window.confirm('初回の解除情報を登録します。パスワード管理アプリに保管しましたか？')) return;
-      const ciphertext = await sealDraft('verified', password, context('key', 'check'));
-      if (!valid()) return;
-      check = await call('key_register', { encrypted_body: ciphertext }) as { ciphertext: string };
-    }
-    if (!valid()) return;
-    const verified = await unsealDraft<string>(check.ciphertext, password, context('key', 'check')).catch(() => null);
-    if (verified !== 'verified') throw new Error('解除情報を確認できませんでした。');
+    const password=await managedKey(userId);
     if (!valid()) return;
     await refresh(password, valid);
     if (!valid()) return;
@@ -417,9 +398,9 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (op.current) { setUncertain(true); setMessage('公開結果を確認してください。'); }
     if (!valid()) return;
 
-    if(op.current || location.search==='?draft=new') showEditor(true);
+    if(op.current || initial.current==='new' || location.search==='?draft=new') showEditor(true);
     else setEditing(false);
-    passwordRef.current = password; setPassword(''); setUnlocked(true);
+    passwordRef.current = password; setUnlocked(true);
   });
   const change = (patch: Partial<DraftFields>) => {
     if (running.current || op.current || !passwordRef.current) return;
@@ -440,8 +421,8 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     const id = target?.id ?? crypto.randomUUID();
     const secret = passwordRef.current;
     const [body, label] = await Promise.all([
-      sealDraft(snapshot, secret, context(id, 'body')),
-      sealDraft(snapshot.title, secret, context(id, 'label')),
+      sealManaged(snapshot, secret, context(id, 'body')),
+      sealManaged(snapshot.title, secret, context(id, 'label')),
     ]);
     if (!valid()) return null;
     const r = await call(target ? (automatic ? 'autosave' : 'save') : 'create', {
@@ -484,6 +465,16 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     setHint(r.hint ?? '');
     requestAnimationFrame(() => editor.current?.reveal(r, scroll));
   };
+  useEffect(()=>{
+    const timer=setTimeout(unlock,0);
+    return ()=>clearTimeout(timer);
+  },[userId]);
+  useEffect(()=>{
+    if(!unlocked || busy || !initial.current)return;
+    const id=initial.current;
+    initial.current=undefined;
+    if(id!=='new' && !op.current)open(id);
+  },[unlocked,busy]);
   const saveClick = () => void run(async valid => { await save(valid, fields, current, false, true); if (valid()) await refreshAfter(valid); });
   useEffect(() => {
     if (!unlocked || !dirty) return;
@@ -634,7 +625,10 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (dirty || uncertain) return;
     setSelected(null); setComparison(null);
     const secret = passwordRef.current;
-    const local = await readRecovery(userId, item, secret);
+    const local = await readRecovery(userId, item, secret).catch(e=>{
+      if(!valid())throw e;
+      return legacyRecovery(key=>readRecovery(userId,item,key));
+    });
     if (!valid()) return;
     let server: DraftFields | undefined;
     let same = false;
@@ -672,7 +666,9 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (dirtyRef.current || op.current || !passwordRef.current) return;
     try {
       if (file.size>rescueLimit) throw Error();
-      const value=await importRescue(await file.text(),userId,passwordRef.current);
+      const contents=await file.text();
+      const read=(key:string)=>importRescue(contents,userId,key);
+      const value=await read(passwordRef.current).catch(e=>{if(!valid())throw e;return legacyRecovery(read);});
       if (!valid() || dirtyRef.current || op.current) return;
       showEditor(); resetEditor(); setOrigin(undefined); setSelected(null); setComparison(null);
       setRecovering(true); durable.current=false; reason.current='editing';
@@ -695,14 +691,14 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     }
     if (valid()) { setReauth(false); setLoginEmail(''); setMessage('本人確認が完了しました。操作をもう一度実行してください。'); }
   });
-  if (!unlocked) return <section className="admin-drafts"><h2>自分の原稿</h2><p>専用の解除用パスフレーズを入力してください。初回は十分に長い値をパスワード管理アプリで生成し、安全に保管してください。同じ値で別端末でも開けます。紛失すると復元できません。</p>
+  if (!unlocked) return <section className="admin-drafts"><h2>自分の原稿</h2><p>{busy?"管理者権限を確認中…":"原稿を閉じています。"}</p>
     {reauth && <form onSubmit={e => { e.preventDefault(); renewLogin(); }}>
       <p>初回登録には管理者の再ログインが必要です。</p>
       <input type="email" autoComplete="username" required value={loginEmail} onChange={e => setLoginEmail(e.target.value)} aria-label="管理者メール" />
       <input type="password" autoComplete="current-password" required value={loginPassword} onChange={e => setLoginPassword(e.target.value)} aria-label="管理者パスワード" />
       <button disabled={busy}>本人確認</button>
     </form>}
-    <form onSubmit={e => { e.preventDefault(); unlock(); }}><input type="password" autoComplete="off" value={password} onChange={e => setPassword(e.target.value)} aria-label="解除用パスフレーズ" /><button disabled={busy}>原稿を開く</button></form><p role="status">{message} {backup}</p></section>;
+    <button disabled={busy} onClick={unlock}>原稿を開く</button><p role="status">{message} {backup}</p></section>;
   return <section ref={workspace} className="admin-drafts draft-studio"><header className="draft-heading"><h2>自分の原稿</h2><button disabled={busy} onClick={manualLock}>施錠する</button></header>
     {listFailed && <p role="alert">一覧の更新に失敗しました。<button disabled={busy} onClick={() => void run(refreshAfter)}>一覧を再取得</button></p>}
     {conflict && <details open><summary>別の端末の変更と比較</summary>
@@ -741,7 +737,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       <button disabled={busy}>本人確認</button>
     </form>}
     <div className={'draft-workspace'+(editing?' editing':'')+(collapsed?' expanded':'')}>
-    <DraftLibrary entries={entries} current={current?.id} blocked={busy||uncertain} dirty={dirty}
+    <DraftLibrary initialQuery={request?.query} entries={entries} current={current?.id} blocked={busy||uncertain} dirty={dirty}
       open={open} action={action} rescue={e=>void run(async valid=>{
           const versions = await call('history', { draft_id: e.id }) as { revision: number }[];
           for (const { revision } of versions) {

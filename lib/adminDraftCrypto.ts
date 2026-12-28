@@ -17,8 +17,12 @@ export async function sealDraft(value: unknown, password: string, context: strin
   });
 }
 
+export async function sealManaged(value:unknown,key:string,context:string) {
+  return 'ari2:'+await sealDraft(value,key,context);
+}
+
 export async function unsealDraft<T>(ciphertext: string, password: string, context: string, maxDecompressedMessageSize?:number): Promise<T> {
-  const message = await openpgp.readMessage({ armoredMessage: ciphertext });
+  const message = await openpgp.readMessage({ armoredMessage: ciphertext.replace(/^ari2:/,"") });
   const { data } = await openpgp.decrypt({ message, passwords: [password], format: 'utf8', config:maxDecompressedMessageSize ? {maxDecompressedMessageSize} : {} });
   const result = JSON.parse(data) as { context: string; value: T };
   if (result.context !== context) throw new Error('原稿の識別情報が一致しません。');

@@ -1,5 +1,5 @@
 import {test,expect} from 'playwright/test';
-import {emptyDraft,sealDraft} from '../lib/adminDraftCrypto';
+import {emptyDraft,sealManaged} from '../lib/adminDraftCrypto';
 if(process.env.ARI_COST) for(const width of (process.env.ARI_MATRIX?[320,375,430,768,1024,1920]:process.env.ARI_TOUCH?[390]:[1366,390])) test.describe('width '+width,()=>{
   test.use({hasTouch:width<=430,isMobile:width<=430 && !!process.env.ARI_MOBILE,colorScheme:process.env.ARI_MATRIX?"dark":"light"});
   test('原稿操作計測 '+width, async({page})=>{
@@ -7,7 +7,7 @@ if(process.env.ARI_COST) for(const width of (process.env.ARI_MATRIX?[320,375,430
   const height=width<=430?844:850;
   await page.setViewportSize({width,height});
   const owner='00000000-0000-0000-0000-000000000001';
-  const seal=(v:unknown,id:string,kind:string)=>sealDraft(v,'synthetic-only-123456',JSON.stringify(['ari-draft-v1',owner,id,kind]));
+  const seal=(v:unknown,id:string,kind:string)=>sealManaged(v,'a'.repeat(64),JSON.stringify(['ari-draft-v1',owner,id,kind]));
   let check='';
   const target='雨の図書室';
   const titles=['風の記録','月夜の帰り道','小さな灯り','午後の停留所','海辺の手紙'];
@@ -23,6 +23,7 @@ if(process.env.ARI_COST) for(const width of (process.env.ARI_MATRIX?[320,375,430
     page.on('dialog', d => d.accept());
   await page.context().route('http://127.0.0.1:54329/**', async route => {
     const url = new URL(route.request().url());
+    if(url.pathname.endsWith('/rpc/admin_manuscript_key'))return route.fulfill({json:'a'.repeat(64)});
     const method = route.request().method();
     const id = '00000000-0000-0000-0000-000000000001';
     if (url.pathname.endsWith('/token')) {
@@ -49,13 +50,6 @@ if(process.env.ARI_COST) for(const width of (process.env.ARI_MATRIX?[320,375,430
   await page.locator('input[type=password]').fill('test-password');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await button('ログイン').click();
-  const unlock = async () => {
-    await page.getByLabel('解除用パスフレーズ').fill('synthetic-only-123456');
-    await button('原稿を開く').click();
-    await expect(page.locator('.draft-list li').first()).toBeVisible({ timeout: 90000 });
-  };
-  await button('＋ 自分の原稿').click();
-  await unlock();
 
   await page.evaluate(()=>{
     const w=window as any;
@@ -73,16 +67,20 @@ if(process.env.ARI_COST) for(const width of (process.env.ARI_MATRIX?[320,375,430
   });
   const shot=async(name:string)=>{if(process.env.ARI_SHOTS)await page.screenshot({path:process.env.ARI_SHOTS+'/'+process.env.ARI_COST+'-'+width+'-'+name+'.png'})};
   const stats=async()=>page.evaluate(()=>(window as any).stats);
+  const fromLogin=Date.now();
+  await expect(page.locator('.private-index time').first()).toBeVisible({timeout:90000});
+  console.log(width,'open',JSON.stringify(await stats()),Date.now()-fromLogin);
   const body=page.locator('.admin-drafts textarea[aria-label="本文"]');
   await shot('list');
-  const start=Date.now();
+  const start=fromLogin;
   const activate=async (loc:import('playwright/test').Locator)=>width<=430?loc.tap({timeout:7500}):loc.click();
-  const search=page.getByRole('searchbox',{name:'原稿を検索'});
+  const search=page.getByRole('searchbox',{name:'作品名・投稿者を検索'});
   if(await search.count()){await activate(search);await search.fill(target);}
   const item=page.locator('.draft-list li').filter({hasText:target});
-  await activate(item.getByRole('button',{name:'編集',exact:true}));
+  await activate(page.locator('.private-index button').filter({hasText:target}));
   await expect(body).toHaveValue(/最後の一行/,{timeout:30000});
   if(!await body.evaluate(el=>el===document.activeElement)){await body.evaluate(el=>el.scrollIntoView({block:'center'}));await activate(body);}
+  console.log(width,'editing',JSON.stringify(await stats()),Date.now()-start);
   await body.press('Control+End');await body.press('X');
   await shot('edit');
   await activate(button('保存'));
@@ -101,7 +99,8 @@ if(process.env.ARI_COST) for(const width of (process.env.ARI_MATRIX?[320,375,430
   await page.waitForTimeout(400);
   console.log(width,'cycle',await stats(),(await end.boundingBox())?.y);
   await expect(end).toBeInViewport();
-  if(width<=430 && await search.count()){
+  if(width<=430){
+    const search=page.getByRole("searchbox",{name:"原稿を検索"});
     await page.goBack();
     await expect(item.locator('.draft-choice')).toBeFocused({timeout:30000});
     await expect(search).toHaveValue(target);

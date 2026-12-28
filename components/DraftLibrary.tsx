@@ -1,11 +1,11 @@
 import {useState,type ReactNode} from 'react';
 
 export type LibraryEntry={id:string;title:string;updatedAt:string;trashedAt:string|null;publishedId:string|null;damaged?:boolean};
-export function DraftLibrary<T extends LibraryEntry>({entries,current,blocked,dirty,open,action,rescue,children}:{
-  entries:T[];current?:string;blocked:boolean;dirty:boolean;open:(id:string)=>void;
+export function DraftLibrary<T extends LibraryEntry>({initialQuery,entries,current,blocked,dirty,open,action,rescue,children}:{
+  initialQuery?:string;entries:T[];current?:string;blocked:boolean;dirty:boolean;open:(id:string)=>void;
   action:(entry:T,action:'restore'|'trash'|'delete')=>void;rescue:(entry:T)=>void;children:ReactNode;
 }){
-  const [query,setQuery]=useState('');
+  const [query,setQuery]=useState(initialQuery??'');
   const match=(e:T)=>e.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
   const active=entries.filter(e=>!e.trashedAt && match(e));
   const trash=entries.filter(e=>e.trashedAt && match(e));

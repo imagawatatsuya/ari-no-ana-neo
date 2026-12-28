@@ -18,7 +18,7 @@ export async function unpackSnapshot(input) {
   }
   const events = Object.hasOwn(data,'article_events');
   if (data.history?.includes('20261230000000_editorial_guardrails') && !events) throw Error();
-  const fields = events ? snapshotFields : snapshotFields.slice(0,-1);
+  const fields = data.history?.includes('20270102000000_managed_manuscripts') ? [...snapshotFields,'keyring','legacy_copies'] : events ? snapshotFields : snapshotFields.slice(0,-1);
   if ((!legacy && Object.keys(data.counts).length !== fields.length) || Object.keys(data).length !== fields.length + (legacy ? 1 : 4) ||
       data.security_health !== true || fields.some(key =>
         !Array.isArray(data[key]) || (!legacy && data[key].length !== data.counts[key]))) throw Error();
@@ -28,5 +28,5 @@ export async function unpackSnapshot(input) {
 export function compareGenerations(current, previous) {
   if (current.legacy || previous.legacy || previous.data.generation === current.data.generation ||
       Date.parse(previous.data.created) >= Date.parse(current.data.created)) throw Error();
-  return snapshotFields.filter(key => (current.data.counts[key] ?? -1) < previous.data.counts[key]);
+  return [...snapshotFields,"keyring","legacy_copies"].filter(key => (current.data.counts[key] ?? -1) < previous.data.counts[key]);
 }

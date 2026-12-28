@@ -1,0 +1,18 @@
+-- Run once as database owner, in the same transaction as the initial migration.
+-- Never regenerate keys if the keyring or Vault is damaged.
+do $$ declare u uuid; k text; sid uuid; pub bytea:=extensions.dearmor('__PUBLIC_KEY__
+'); begin
+ lock table draft_internal.keyring in access exclusive mode;
+ if exists(select from draft_internal.keyring) or exists(select from draft_internal.drafts where ciphertext like 'ari2:%')
+ or exists(select from draft_internal.correction_backups where ciphertext like 'ari2:%') then raise exception 'Already provisioned'; end if;
+ if not exists(select from public.admin_users) then raise exception 'No administrator'; end if;
+ for u in select user_id from public.admin_users loop
+   k:=encode(extensions.gen_random_bytes(32),'hex');
+   sid:=vault.create_secret(k);
+   insert into draft_internal.keyring values(u,sid,
+     encode(extensions.pgp_pub_encrypt(jsonb_build_object('owner',u,'secret',k)::text,pub),'base64'),
+     sha256(convert_to(k,'UTF8')));
+   insert into draft_internal.key_checks values(u,'managed-v2-no-user-passphrase') on conflict do nothing;
+   if not exists(select from vault.decrypted_secrets where id=sid and decrypted_secret=k) then raise exception 'Vault check failed'; end if;
+ end loop;
+end $$;

@@ -1,7 +1,9 @@
+import {legacyRecovery} from '../lib/legacyRecovery';
 import { latestArticle } from '../services/adminArticles';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
-import { sealDraft, unsealDraft } from '../lib/adminDraftCrypto';
+import {managedKey} from '../lib/managedKeys';
+import { sealManaged, unsealDraft } from '../lib/adminDraftCrypto';
 import type { Novel } from '../types';
 import { compatibleEdit } from '../lib/compatibleEdit';
 
@@ -22,7 +24,6 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
 }) {
   const live = useRef(false);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
   const [saved, setSaved] = useState<string | null>(null);
   const pending = useRef<string | null>(null);
@@ -40,8 +41,7 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
   const submit = async (intent: 'initial'|'check'|'retry' = 'initial') => {
     if ((intent === 'initial') !== !pending.current || (intent === 'retry' && !retryAllowed)) return;
     const checking = intent === 'check';
-    if (!supabase || busy || (!saved && !checking && !password)) return;
-    if (!saved && !checking && password.length < 16) { setMessage('新しいバックアップには16文字以上のパスフレーズを使ってください。'); return; }
+    if (!supabase || busy) return;
     if (!saved && !checking && !compatibleEdit(novel.body, patch.body)) { setMessage('新しい指摘、注釈の対応変更、文字数超過を確認してください。'); return; }
     if (!lock()) return;
     if (saved && saved !== JSON.stringify(patch)) {
@@ -80,7 +80,8 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
           setRetryAllowed(true);
           setMessage('反映の完了を確認できませんでした。再試行すると記事が更新されます。'); return;
         }
-        const backup = frozen.current?.backup ?? await sealDraft(expected, password, context);
+        const password=await managedKey(owner);
+        const backup = frozen.current?.backup ?? await sealManaged(expected, password, context);
         const check = await unsealDraft<Snapshot>(backup, password, context);
         if (JSON.stringify(check) !== JSON.stringify(expected)) throw new Error('backup');
         if (!live.current) return;
@@ -105,7 +106,7 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
         if (result.error || result.data?.done !== true) throw new Error('update');
       }
       if (!live.current) return;
-      setPassword(''); pending.current = null; pendingPatch.current = null;
+      pending.current = null; pendingPatch.current = null;
       setSaved(JSON.stringify(patch));
       if (!await onDone()) setMessage('反映済みです。一覧の更新に失敗しました。再取得してください。');
     } catch {
@@ -130,10 +131,7 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
       <p>変更項目　{changed.join('、') || 'なし'}</p>
       {changed.includes('body') && <details><summary>本文の変更を確認</summary>
         <pre>{expected.body}</pre><pre>{patch.body}</pre></details>}
-      <label>復元用の暗号化パスフレーズ
-        <input type="password" autoComplete="off" disabled={busy || !!pending.current} value={password} onChange={e => setPassword(e.target.value)} />
-      </label>
-      <p>復元にはこのパスフレーズが必要です。安全な場所に保管してください。反映には直近の管理者ログインが必要です。</p>
+      <p>復元用の控えを自動で暗号化します。反映には直近の管理者ログインが必要です。</p>
       {reauth && <form onSubmit={async e => {
         e.preventDefault();
         if (!supabase || !lock()) return;
@@ -155,11 +153,11 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
         <label>管理者パスワード<input type="password" autoComplete="current-password" required value={loginPassword} onChange={e => setLoginPassword(e.target.value)} /></label>
         <button disabled={busy}>本人確認</button>
       </form>}
-      <button type="button" disabled={busy || reauth || (!pending.current && (!password || !changed.length))} onClick={() => void submit(pending.current ? 'check' : 'initial')}>
+      <button type="button" disabled={busy || reauth || (!pending.current && !changed.length)} onClick={() => void submit(pending.current ? 'check' : 'initial')}>
         {pending.current ? '反映結果を確認' : '暗号化バックアップを作成して反映'}
       </button>
       {retryAllowed && pending.current && <button type="button" disabled={busy || reauth} onClick={() => void submit('retry')}>反映を再試行</button>}
-      <button type="button" disabled={busy || !!pending.current} onClick={() => { setPassword(''); setConfirm(false); }}>戻る</button>
+      <button type="button" disabled={busy || !!pending.current} onClick={() => { setConfirm(false); }}>戻る</button>
     </>}
     <p role="status">{message}</p>
     {pending.current && <p>操作番号　{pending.current}</p>}
@@ -167,13 +165,12 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
 }
 
 // Recovery only opens a local editing proposal. It never writes to a publication.
-export function CorrectionRecovery({ onOpen, blocked }: { blocked: boolean;
+export function CorrectionRecovery({ owner, onOpen, blocked }: { owner:string; blocked: boolean;
   onOpen: (id: string, snapshot: Snapshot) => Promise<string | null> }) {
   const [id, setId] = useState('');
   const [op, setOp] = useState('');
   const live = useRef(false);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [items, setItems] = useState<Recovery[]>([]);
@@ -192,19 +189,22 @@ export function CorrectionRecovery({ onOpen, blocked }: { blocked: boolean;
     finally { setBusy(false); }
   };
   const restore = async () => {
-    if (!supabase || busy || !id || !op || !password) return;
+    if (!supabase || busy || !id || !op) return;
     setBusy(true); setMessage('');
     try {
       const { data, error } = await supabase.rpc('admin_correct_novel', {
         target_id: id, operation_id: op, expected: {}, patch: {}, backup: '', action: 'restore',
       });
       if (error || !data?.ciphertext) throw new Error();
-      const snapshot = await unsealDraft<Snapshot>(data.ciphertext, password, contextFor(id, op));
+      const password=await managedKey(owner);
+      const read=(key:string)=>unsealDraft<Snapshot>(data.ciphertext,key,contextFor(id,op));
+      if(!live.current)return;
+      const snapshot = data.ciphertext.startsWith('ari2:') ? await read(password) : await legacyRecovery(read);
       if (!snapshot.title || typeof snapshot.body !== 'string' || typeof snapshot.author !== 'string') throw new Error();
       if (!live.current) return;
       const failure = await current.current(id, snapshot);
-      if (failure) { setMessage(failure); return; } setPassword(''); setMessage('復元候補を編集画面に開きました。');
-    } catch { setMessage('復元できません。操作番号、パスフレーズ、管理者の再ログインを確認してください。'); }
+      if (failure) { setMessage(failure); return; } setMessage('復元候補を編集画面に開きました。');
+    } catch { setMessage('復元できません。操作番号と管理者の再ログインを確認してください。'); }
     finally { setBusy(false); }
   };
   return <details><summary>校正前のバックアップを開く</summary>
@@ -213,8 +213,7 @@ export function CorrectionRecovery({ onOpen, blocked }: { blocked: boolean;
     {items.map(x => <button key={x.op} type="button" onClick={() => { setId(x.id); setOp(x.op); }}>{x.id}　{x.op}</button>)}
     <label>記事 ID<input value={id} onChange={e => setId(e.target.value.trim())} /></label>
     <label>操作番号<input value={op} onChange={e => setOp(e.target.value.trim())} /></label>
-    <label>復元用パスフレーズ<input type="password" autoComplete="off" disabled={busy} value={password} onChange={e => setPassword(e.target.value)} /></label>
-    <button type="button" disabled={busy || !id || !op || !password} onClick={() => void restore()}>復元候補を開く</button>
+    <button type="button" disabled={busy || !id || !op} onClick={() => void restore()}>復元候補を開く</button>
     </fieldset><p role="status">{message}</p>
   </details>;
 }
