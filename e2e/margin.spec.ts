@@ -300,7 +300,7 @@ test.describe('mobile annotations', () => {
     const anchor = page.locator('.margin-anchor');
     const panel = page.locator('.margin-layer');
     const positions = () => anchor.evaluate(button => {
-      const tail = button.parentElement!.nextSibling!;
+      const tail = button.closest('.note-unit')!.nextSibling!;
       const range = document.createRange();
       range.selectNodeContents(tail);
       const lines = Array.from(range.getClientRects()).filter(r => r.width > 0);

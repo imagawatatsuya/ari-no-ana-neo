@@ -154,6 +154,17 @@ const renderDashes = (text: string, keyPrefix: string): React.ReactNode => {
   });
 };
 
+// JLREQ cl-20: keep only the last grapheme (or indivisible ruby/dash run)
+// with its reference marks. Never add joiner characters to manuscript text.
+const graphemes = typeof Intl.Segmenter === 'function'
+  ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : null;
+function splitNoteEnd(text: string) {
+  if (!text) return ['', ''];
+  const unit = /(?:｜[^｜《》\r\n]+《[^｜《》\r\n]+》|—{2,}|―{2,})$/u.exec(text);
+  const at = unit?.index ?? graphemes?.segment(text).containing(text.length - 1)?.index ?? 0;
+  return [text.slice(0, at), text.slice(at)];
+}
+
 const renderTextWithLinks = (text: string): React.ReactNode => {
   if (!text.includes('https://')) {
     return renderRubyAndDashes(text, 'plain');
@@ -1064,15 +1075,35 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
         </Fragment>);
       };
       let cursor = 0;
+      let cluster: React.ReactNode[] = [];
+      const flush = () => {
+        if (cluster.length) nodes.push(<span key={nodes.length} className="note-unit">{cluster}</span>);
+        cluster = [];
+      };
       for (const match of text.matchAll(reference)) {
-        plain(text.slice(cursor, match.index));
+        const before = text.slice(cursor, match.index);
         cursor = match.index! + match[0].length;
         const { key, term } = sourceOf(match);
-        const label = term && <span className="note-term">{renderRubyAndDashes(term, 'source')}</span>;
         const note = margins[marginIndex];
+        const footnote = footnoteById.get(key);
+        if (key !== note?.id && !footnote) {
+          flush(); plain(before + match[0]); continue;
+        }
+        if (before || term) flush();
+        // Older references have no explicit term. Preserve links and hard breaks.
+        if (!term && before && !/\s$|https:\/\/\S+$/u.test(before)) {
+          const [head, tail] = splitNoteEnd(before);
+          plain(head);
+          cluster.push(<Fragment key="tail">{renderRubyAndDashes(tail, 'tail')}</Fragment>);
+        } else plain(before);
+        const [head, tail] = splitNoteEnd(term || '');
+        const label = term && <span className="note-term">
+          {head && <span className="note-prefix">{renderRubyAndDashes(head, 'prefix')}</span>}
+          {renderRubyAndDashes(tail, 'source')}
+        </span>;
         if (note && key === note.id) {
           marginIndex++;
-          nodes.push(<span className={open?.note === note ? 'margin-source note-open' : 'margin-source'} key={nodes.length} data-margin-index={note.index}
+          cluster.push(<span className={open?.note === note ? 'margin-source note-open' : 'margin-source'} key={cluster.length} data-margin-index={note.index}
             onClick={event => {
               if (!(event.target as Element).closest('.note-term') || !window.getSelection()?.isCollapsed) return;
               event.currentTarget.querySelector('button')?.click();
@@ -1114,16 +1145,11 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
                 }
               }}>※{note.index}</button>
           </span>);
-        } else {
-          const footnote = footnoteById.get(key);
-          if (!footnote) {
-            plain(match[0]);
-            continue;
-          }
+        } else if (footnote) {
           const count = (occurrences.get(footnote.index) ?? 0) + 1;
           occurrences.set(footnote.index, count);
           const suffix = count === 1 ? '' : '-' + count;
-          nodes.push(<Fragment key={nodes.length}>
+          cluster.push(<Fragment key={cluster.length}>
             {label}
             <sup id={'footnote-ref-' + footnote.index + suffix}>
               <a href={'#footnote-' + footnote.index} className="footnote-ref-link"
@@ -1150,6 +1176,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
           </Fragment>);
         }
       }
+      flush();
       plain(text.slice(cursor));
       return nodes;
     };

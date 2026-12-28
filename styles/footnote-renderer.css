@@ -64,11 +64,15 @@
   line-height: var(--line-height-read);
 }
 
+/* Keep note marks with the final text unit, including across inline controls. */
+.note-unit { white-space: nowrap; }
+.note-unit .note-prefix { white-space: normal; }
+.note-unit :is(sup, .footnote-ref-link, .margin-anchor) { white-space: nowrap; }
+
 .footnote-ref-link {
   color: var(--footnote-ref);
   font-weight: bold;
   font-size: 0.8125rem;
-  margin-left: 2px;
   text-decoration: none;
 }
 .footnote-ref-link:hover {

@@ -437,7 +437,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               onChange={e => { setFields({ ...fields, body: e.target.value }); setHint(''); }} />
           </ManuscriptEditor>
         </AnnotationTools>}
-      {!preview && <NearbyPreview area={area} disabled={busy} onPreview={() => { previewReturn.capture(); setPreview(true); }} />}
+      {!preview && <NearbyPreview area={area} pointer={previewReturn.pointer} disabled={busy} onPreview={() => { previewReturn.capture(); setPreview(true); }} />}
       {preview && <PreviewReturnButton footer disabled={busy} onReturn={() => returnToEdit()} />}
     </fieldset>
     {awaitingRefresh && !busy && <button type="button" onClick={cancelEdit}>反映済みの編集を閉じる</button>}
