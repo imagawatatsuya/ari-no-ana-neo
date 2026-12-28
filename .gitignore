@@ -59,3 +59,7 @@ typography-references.md
 *.asc
 backup-key.json
 ari-recovery.html
+*.har
+trace.zip
+storageState.json
+.auth/
