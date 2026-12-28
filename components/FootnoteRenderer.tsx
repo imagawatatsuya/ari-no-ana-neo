@@ -1350,8 +1350,10 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
 
   React.useLayoutEffect(() => {
     if (!previewPosition || !root.current) return;
-    let second = 0;
+    let second = 0, retry = 0;
+    const initialY=window.scrollY;
     const frame = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
+    if (window.scrollY!==initialY) return;
     const source = content.replace(/\r\n?/g, '\n');
     const fields = noteFields(source);
     const field = fields.find((f, i) => previewPosition.offset >= f.start &&
@@ -1441,14 +1443,16 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
             window.scrollBy({ top: bounds.top - window.innerHeight / 2, behavior: 'instant' });
           };
           reveal();
-          window.setTimeout(reveal, 100);
+          // A late layout adjustment must not undo a new reading position.
+          const restoredY=window.scrollY;
+          retry=window.setTimeout(()=>{if(window.scrollY===restoredY) reveal();},100);
         }
         break;
       }
       cursor += node.length;
     }
     }); });
-    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(second); };
+    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(second); window.clearTimeout(retry); };
   }, [previewPosition, content, open, wide]);
 
   return (

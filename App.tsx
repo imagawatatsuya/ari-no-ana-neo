@@ -859,9 +859,14 @@ const App: React.FC = () => {
     if (movedNovelId) navigate(`/ryuseigai/read/${encodeURIComponent(movedNovelId)}`, { replace: true });
   }, [movedNovelId]);
 
+  // Count the visit once even if a refresh temporarily drops the cached article.
+  const countedVisit = useRef<string | null>(null);
   useEffect(() => {
-    if (countedNovelId) void incrementViewCount(countedNovelId);
-  }, [countedNovelId]);
+    if (view !== 'read' || activeNovelId !== countedVisit.current) countedVisit.current = null;
+    if (!countedNovelId || countedNovelId !== activeNovelId || countedVisit.current === countedNovelId) return;
+    countedVisit.current = countedNovelId;
+    void incrementViewCount(countedNovelId);
+  }, [view, activeNovelId, countedNovelId]);
 
   // SEO: document.title / meta / canonical / favicon / JSON-LD を動的切替
   useLayoutEffect(() => {
