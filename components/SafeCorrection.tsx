@@ -1,6 +1,7 @@
 import {legacyRecovery} from '../lib/legacyRecovery';
 import { latestArticle } from '../services/adminArticles';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { ViewMasked } from './FootnoteRenderer';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
 import {managedKey} from '../lib/managedKeys';
 import { sealManaged, unsealDraft } from '../lib/adminDraftCrypto';
@@ -45,10 +46,10 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
     if (!saved && !checking && !compatibleEdit(novel.body, patch.body)) { setMessage('新しい指摘、注釈の対応変更、文字数超過を確認してください。'); return; }
     if (!lock()) return;
     if (saved && saved !== JSON.stringify(patch)) {
-      unlock(); setMessage('反映後に入力が変わりました。原稿を保持しました。最新の作品と照合してください。'); return;
+      unlock(); setMessage('更新後に入力が変わりました。原稿を保持しました。最新の作品と照合してください。'); return;
     }
     if (saved) {
-      try { if (!await onDone()) setMessage('反映済みです。一覧の再取得に失敗しました。'); }
+      try { if (!await onDone()) setMessage('更新済みです。一覧の再取得に失敗しました。'); }
       finally { unlock(); }
       return;
     }
@@ -70,15 +71,15 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
       if (pendingPatch.current !== fingerprint) {
         if (prior.data?.done) {
           pending.current = null; pendingPatch.current = null;
-          setMessage('前の反映は完了しています。現在の編集内容を保持しています。再読み込みして確認してください。');
+          setMessage('前の更新は完了しています。現在の編集内容を保持しています。再読み込みして確認してください。');
           return;
         }
-        setMessage('前の反映を確認できません。入力が変わったため再送を停止しています。'); return;
+        setMessage('前の更新を確認できません。入力が変わったため再送を停止しています。'); return;
       }
       if (!prior.data?.done) {
         if (checking) {
           setRetryAllowed(true);
-          setMessage('反映の完了を確認できませんでした。再試行すると記事が更新されます。'); return;
+          setMessage('更新の完了を確認できませんでした。再試行すると記事が更新されます。'); return;
         }
         const password=await managedKey(owner);
         const backup = frozen.current?.backup ?? await sealManaged(expected, password, context);
@@ -87,7 +88,7 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
         if (!live.current) return;
         if (!frozen.current && !await checkpoint(op, password)) {
           pending.current = null; pendingPatch.current = null;
-          setMessage('端末に退避できないため反映を中止しました。入力は保持しています。'); return;
+          setMessage('端末に退避できないため更新を中止しました。入力は保持しています。'); return;
         }
         frozen.current = { backup };
         const { data: active } = await supabase.auth.getSession();
@@ -108,12 +109,45 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
       if (!live.current) return;
       pending.current = null; pendingPatch.current = null;
       setSaved(JSON.stringify(patch));
-      if (!await onDone()) setMessage('反映済みです。一覧の更新に失敗しました。再取得してください。');
+      if (!await onDone()) setMessage('更新済みです。一覧の更新に失敗しました。再取得してください。');
     } catch {
       setMessage('結果を確認できません。同じ操作で再確認してください。原稿は保持しています。');
     } finally { unlock(); }
   };
-  return <section aria-label="安全な校正反映">
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const masked = useContext(ViewMasked);
+  useEffect(() => {
+    const element = dialog.current;
+    if (!confirm || masked || !element?.isConnected) return;
+    element.showModal();
+    return () => element.close();
+  }, [confirm, masked]);
+  const close = () => {
+    if (busy) return;
+    setLoginPassword('');
+    setConfirm(false);
+    requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));
+  };
+  const labels = {title:'タイトル',body:'本文',author:'作者名',description:'副題',authorMessage:'作者メッセージ'};
+  return <>
+    <button ref={trigger} type="button" className="admin-primary" disabled={busy || (!pending.current && !saved && !changed.length)}
+      onClick={()=>setConfirm(true)}>{saved ? '一覧を再取得' : pending.current ? '更新結果を確認' : '更新する'}</button>
+    {confirm && <dialog className="article-confirm" ref={dialog} aria-labelledby="update-title"
+      onCancel={event=>{event.preventDefault();close();}}>
+    <h2 id="update-title">{saved ? '記事を更新しました' : pending.current ? '更新結果の確認' :
+      novel.isHidden ? '非表示のまま更新しますか？' : novel.isRyuseigai ? '流星垓の記事を更新しますか？' : '公開中の記事を更新しますか？'}</h2>
+    <strong>{patch.title}</strong>
+    {!saved && <>
+      <p>変更項目　{changed.map(key=>labels[key]).join('、')}</p>
+      <p>更新前の内容は復元できます。</p>
+      <details><summary>変更箇所を確認</summary>
+        {changed.map(key=><div key={key}><b>{labels[key]}</b><div className="draft-diff">
+          <div>変更前<pre>{expected[key]}</pre></div>
+          <div>変更後<pre>{patch[key]}</pre></div>
+        </div></div>)}
+      </details>
+    </>}
     {conflict && <>
       <button type="button" disabled={busy} onClick={async()=>{
         if (!lock()) return;
@@ -127,12 +161,8 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
         <pre>{[entry.title,entry.author,entry.description,entry.authorMessage,entry.body].join('\n')}</pre>
       </div>)}</div>}
     </>}
-    {saved ? <button type="button" disabled={busy} onClick={() => void submit()}>一覧を再取得</button> : !confirm ? <button type="button" onClick={() => setConfirm(true)}>変更差分を確認</button> : <>
-      <p>変更項目　{changed.join('、') || 'なし'}</p>
-      {changed.includes('body') && <details><summary>本文の変更を確認</summary>
-        <pre>{expected.body}</pre><pre>{patch.body}</pre></details>}
-      <p>復元用の控えを自動で暗号化します。反映には直近の管理者ログインが必要です。</p>
-      {reauth && <form onSubmit={async e => {
+    <p role="status">{busy ? '処理中…' : message}</p>
+    {reauth && <form onSubmit={async e => {
         e.preventDefault();
         if (!supabase || !lock()) return;
         try {
@@ -146,22 +176,24 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
             if (!error) await supabase.auth.signOut();
             setMessage('同じ管理者で本人確認してください。'); return;
           }
-          setReauth(false); setEmail(''); setMessage('本人確認が完了しました。もう一度反映してください。');
+          setReauth(false); setEmail(''); setMessage('本人確認が完了しました。もう一度更新してください。');
         } catch { setMessage('本人確認に失敗しました。'); } finally { unlock(); }
       }}>
         <label>管理者メール<input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></label>
         <label>管理者パスワード<input type="password" autoComplete="current-password" required value={loginPassword} onChange={e => setLoginPassword(e.target.value)} /></label>
         <button disabled={busy}>本人確認</button>
       </form>}
-      <button type="button" disabled={busy || reauth || (!pending.current && !changed.length)} onClick={() => void submit(pending.current ? 'check' : 'initial')}>
-        {pending.current ? '反映結果を確認' : '暗号化バックアップを作成して反映'}
-      </button>
-      {retryAllowed && pending.current && <button type="button" disabled={busy || reauth} onClick={() => void submit('retry')}>反映を再試行</button>}
-      <button type="button" disabled={busy || !!pending.current} onClick={() => { setConfirm(false); }}>戻る</button>
-    </>}
-    <p role="status">{message}</p>
-    {pending.current && <p>操作番号　{pending.current}</p>}
-  </section>;
+    <div className="article-decisions">
+      <button type="button" disabled={busy} onClick={close}>{saved || pending.current ? '閉じる' : '編集に戻る'}</button>
+      {saved ? <button type="button" disabled={busy} onClick={() => void submit()}>一覧を再取得</button> :
+        <button type="button" className="admin-primary" disabled={busy || reauth || conflict || (!pending.current && !changed.length)}
+          onClick={() => void submit(pending.current ? 'check' : 'initial')}>
+          {pending.current ? '更新結果を確認' : '更新する'}
+        </button>}
+      {retryAllowed && pending.current && <button type="button" disabled={busy || reauth} onClick={() => void submit('retry')}>更新を再試行</button>}
+    </div>
+    </dialog>}
+  </>;
 }
 
 // Recovery only opens a local editing proposal. It never writes to a publication.
@@ -207,7 +239,7 @@ export function CorrectionRecovery({ owner, onOpen, blocked }: { owner:string; b
     } catch { setMessage('復元できません。操作番号と管理者の再ログインを確認してください。'); }
     finally { setBusy(false); }
   };
-  return <details><summary>校正前のバックアップを開く</summary>
+  return <details><summary>更新前の記事を復元</summary>
     <fieldset disabled={busy || blocked}>
     <button type="button" disabled={busy} onClick={() => void list()}>保存済み一覧を取得</button>
     {items.map(x => <button key={x.op} type="button" onClick={() => { setId(x.id); setOp(x.op); }}>{x.id}　{x.op}</button>)}

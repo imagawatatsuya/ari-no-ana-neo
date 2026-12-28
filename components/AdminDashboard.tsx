@@ -1,3 +1,4 @@
+import { ArticleProof, ProofSelector, type ProofWidth } from './ArticleLayout';
 import {privateIndex,type NamedEntry} from '../lib/managedKeys';
 import { OperationHistory } from './OperationHistory';
 import { adminDetail, auditIndex } from '../services/adminArticles';
@@ -28,6 +29,7 @@ const rowControl = (id: string, control: string) => 'admin-' + control + '-' + e
 interface AdminDashboardProps {
   previous?:{id:string;query:string;filter:'all'|'drafts'};
   onDraft:(id:string,query:string,cache:NamedEntry[],filter:'all'|'drafts')=>void;
+  requestedArticle?: string; consumeRequest: () => void;
   onCorrected?: (id: string) => Promise<boolean>;
   owner: string;
   complete: boolean; pending?: boolean; refreshIndex: () => Promise<boolean>;
@@ -46,7 +48,7 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
-  previous,onDraft,onCorrected, owner, complete, leaveGuard,
+  requestedArticle,consumeRequest,previous,onDraft,onCorrected, owner, complete, leaveGuard,
   novels: allRows, pending, refreshIndex, comments, hiddenNovelIds, onEditNovel, onDeleteNovel, onToggleHideNovel,
   onBulkToggleHide, onToggleRyuseigai, footnoteMode, onChangeFootnoteMode,
 }) => {
@@ -97,6 +99,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [selectionNotice, setSelectionNotice] = useState('');
   const [error, setError] = useState('');
   const [preview, setPreview] = useState(false);
+  const [layout,setLayout]=useState<ProofWidth>("auto");
   const [directEdit, setDirectEdit] = useState(true);
   const [hint, setHint] = useState('');
   const resumed = useRef<React.ComponentProps<typeof CorrectionJournal>['resumed']['current']>(null);
@@ -179,6 +182,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         target?.focus({ preventScroll: true });
         const bar = selectAll.current?.closest('.admin-selection')?.getBoundingClientRect();
         const topInset = bar && bar.top <= 1 ? bar.bottom + 12 : 12;
+        if (!bounds && onCorrected) {
+          setNotice('対象の記事は現在の一覧にありません。検索条件を確認してください。');
+          target?.scrollIntoView({block:'center'});
+        }
         if (bounds && (bounds.top < topInset || bounds.bottom > window.innerHeight - 12)) {
           row?.scrollIntoView({ block: 'center', behavior: 'instant' });
         }
@@ -199,7 +206,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const showRowNotice = (id: string, text: string) => {
     setRowNotice({ id, text });
     focusRow.current = id;
-    pendingFocus.current = editControl(id);
+    pendingFocus.current = onCorrected ? rowControl(id,'edit') : editControl(id);
   };
   useLayoutEffect(() => {
     if (!editingId || !titleInput.current) return;
@@ -210,6 +217,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     const bar = selectAll.current?.closest('.admin-selection')?.getBoundingClientRect();
     const topInset = bar && bar.top <= 1 ? bar.bottom + 12 : 12;
     input.focus({ preventScroll: true });
+    if (onCorrected) {
+      const box = input.closest('.article-editor');
+      if (box && (box.getBoundingClientRect().top < 0 || inputBounds.bottom > window.innerHeight * .65)) {
+        box.scrollIntoView({block:'start'});
+      }
+      return;
+    }
     if (rowBounds && (rowBounds.top < topInset || inputBounds.bottom > window.innerHeight - 12)) {
       row?.scrollIntoView({ block: 'start', behavior: 'instant' });
     }
@@ -310,11 +324,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     setMenuId(null); setFields(value); setOriginal(value); setError(''); setNotice(''); setRowNotice(null);
     setEditingId(n.id);
   };
-  const requestEdit = (n:Novel, issue=false) => {
+  const requestEdit = (n:Novel, issue=false, linked=false) => {
     if (!owner || n.id===editingId) { startEdit(n,issue); return; }
     let detail:Novel;
     void run(async()=>{detail=await adminDetail(owner,n);},()=>{
-      startEdit(detail,issue);
+      startEdit(detail,issue || linked);
       if (issue) requestAnimationFrame(()=>editor.current?.firstIssue());
     });
   };
@@ -335,6 +349,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       running.current = false; setBusy(false);
     }
   };
+  useEffect(() => {
+    if (!requestedArticle || !onCorrected || !owner || !complete || pending || busy || running.current || editingId || resume) return;
+    consumeRequest();
+    const article = novels.find(n=>n.id === requestedArticle);
+    if (article) requestEdit(article, false, true);
+    else setError('掲載記事が見つかりません。公開元の下書きは残っています。');
+  }, [requestedArticle,owner,complete,pending,busy,editingId,resume,novels]);
   const save = () => {
     if (!editingId) return;
     if (!compatibleEdit(original.body, fields.body)) {
@@ -400,8 +421,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setNotice(action === 'delete' ? !owner ? '投稿を削除しました。' : n.trashedAt ? '非表示で復元しました。' : 'ゴミ箱に移動しました。' : '状態を更新しました。');
     }, action === 'delete' || (action === 'hide' && filterTab !== 'all') ? adjacent(n) : rowControl(n.id, 'menu'));
   };
-  const editForm = editingId && <div className="admin-edit-box">
-    <h2>投稿を編集</h2>
+  const editForm = editingId && <div className={onCorrected ? 'admin-edit-box article-editor' : 'admin-edit-box'}>
+    <h2>{onCorrected ? '記事の編集' : '投稿を編集'}</h2>
     {bodyLimit(original.body) > 100000 && <p>長文の既存記事です。元の長さ（{bodyLimit(original.body)}文字）まで保存できます。</p>}
     {audit && <small>既存の指摘を残して誤字を直せます。注釈の対象語・順序・説明欄を変える場合は対応を確認してください。</small>}
     {audit && <button type="button" onClick={() => {
@@ -409,25 +430,57 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: 'center' });
     }}>点検結果に戻る</button>}
-    <fieldset className="admin-edit-fields" disabled={busy || awaitingRefresh} aria-label="投稿の編集">
       <div ref={editActions} className={'admin-edit-actions' + (actionsFloating ? ' is-floating' : '')}>
         <div className="admin-edit-buttons">
+          {onCorrected && <div className="draft-context">
+            <strong>{editNovel?.isHidden ? '非表示' : editNovel?.isRyuseigai ? '流星垓' : '公開中'}</strong>
+            {preview && <ProofSelector layout={layout} setLayout={setLayout} />}
+          </div>}
           {owner && editNovel && onCorrected && <CorrectionJournal key={JSON.stringify([editingId,recoveryGeneration])}
             resumed={resumed} preview={preview} marginIndex={previewReturn.previewPosition?.marginIndex} owner={owner} novel={editNovel} fields={fields} area={area} dirty={dirty} checkpoint={checkpoint} complete={completeCopy} />}
 
-          <button type="button" disabled={busy} onClick={() => {
+          {onCorrected && <button type="button" disabled={busy || awaitingRefresh} onClick={cancelEdit}>キャンセル</button>}
+          <button type="button" disabled={busy || awaitingRefresh} onClick={() => {
             if (preview) returnToEdit();
             else { previewReturn.capture(); setPreview(true); }
           }}>{preview ? '← 編集に戻る' : 'プレビュー'}</button>
           {!onCorrected && <button type="button" className="admin-primary" disabled={busy} onClick={save}>{busy ? '保存中...' : '保存'}</button>}
-          <button type="button" disabled={busy} onClick={cancelEdit}>キャンセル</button>
+          {!onCorrected && <button type="button" disabled={busy} onClick={cancelEdit}>キャンセル</button>}
+          {onCorrected && editNovel && editingId && <SafeCorrection checkpoint={(op,password) => checkpoint.current?.(op,password) ?? Promise.resolve(false)} key={JSON.stringify([editingId,recoveryGeneration])} owner={owner} busy={busy}
+              lock={() => {
+                if (running.current) return false;
+                running.current = true; setBusy(true); return true;
+              }}
+              unlock={() => { running.current = false; setBusy(false); }} novel={editNovel} patch={{
+              title: fields.title, body: fields.body, author: fields.author,
+              description: fields.description || '', authorMessage: fields.authorMessage || '',
+            }} onDone={async () => {
+              if (latest.current.fields === fields && latest.current.editNovel === editNovel) completeCopy.current?.();
+              setAwaitingRefresh(true);
+              if (!await onCorrected(editingId)) return false;
+              if (latest.current.fields !== fields || latest.current.editNovel !== editNovel) {
+                setError('更新後の入力を保持しました。最新の原稿と照合してください。');
+                return true;
+              }
+              resetEdit(); showRowNotice(editingId, '記事を更新しました');
+              return true;
+            }} />}
         </div>
       </div>
+    <fieldset className="admin-edit-fields" disabled={busy || awaitingRefresh} aria-label="投稿の編集">
+      {(!preview || !onCorrected) && <>
       <label>タイトル<input ref={titleInput} type="text" value={fields.title} onChange={e => setFields({ ...fields, title: e.target.value })} /></label>
+      <label>{onCorrected ? '作者名' : '名前'}<input type="text" value={fields.author} onChange={e => setFields({ ...fields, author: e.target.value })} /></label>
+      <details open={!onCorrected} className="draft-meta"><summary>副題・作者メッセージ{(fields.description||fields.authorMessage)?'（設定あり）':''}</summary>
       <label>副題<input type="text" maxLength={MAX_DESCRIPTION} value={fields.description || ''} onChange={e => setFields({ ...fields, description: e.target.value })} /></label>
       <label>作者からのメッセージ<textarea maxLength={MAX_AUTHOR_MESSAGE} value={fields.authorMessage || ''} onChange={e => setFields({ ...fields, authorMessage: e.target.value })} /></label>
-      <label>名前<input type="text" value={fields.author} onChange={e => setFields({ ...fields, author: e.target.value })} /></label>
-      {preview ? <FootnoteRenderer content={fields.body} preview indentMode="author" authorIndentMode={novels.find(n => n.id === editingId)?.authorIndentMode} formatBody={formatReaderBody}
+      </details></>}
+      {preview && onCorrected ? <ArticleProof layout={layout} title={fields.title} description={fields.description}
+        content={fields.body} indentMode="author" authorIndentMode={editNovel?.authorIndentMode}
+        previewPosition={previewReturn.previewPosition} footnoteMode={footnoteMode}
+        onPreviewEdit={directEdit && !busy && !awaitingRefresh ? returnToEdit : undefined}
+        onEditNote={busy || awaitingRefresh ? undefined : target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />
+        : preview ? <FootnoteRenderer content={fields.body} preview indentMode="author" authorIndentMode={novels.find(n => n.id === editingId)?.authorIndentMode} formatBody={formatReaderBody}
         previewPosition={previewReturn.previewPosition}
         onPreviewEdit={directEdit ? returnToEdit : undefined}
         footnoteMode={footnoteMode} onEditNote={target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />
@@ -440,28 +493,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {!preview && <NearbyPreview area={area} pointer={previewReturn.pointer} disabled={busy} onPreview={() => { previewReturn.capture(); setPreview(true); }} />}
       {preview && <PreviewReturnButton footer disabled={busy} onReturn={() => returnToEdit()} />}
     </fieldset>
-    {awaitingRefresh && !busy && <button type="button" onClick={cancelEdit}>反映済みの編集を閉じる</button>}
-    {onCorrected && editNovel && editingId && (() => {
-      return <SafeCorrection checkpoint={(op,password) => checkpoint.current?.(op,password) ?? Promise.resolve(false)} key={JSON.stringify([editingId,recoveryGeneration])} owner={owner} busy={busy}
-        lock={() => {
-          if (running.current) return false;
-          running.current = true; setBusy(true); return true;
-        }}
-        unlock={() => { running.current = false; setBusy(false); }} novel={editNovel} patch={{
-        title: fields.title, body: fields.body, author: fields.author,
-        description: fields.description || '', authorMessage: fields.authorMessage || '',
-      }} onDone={async () => {
-        if (latest.current.fields === fields && latest.current.editNovel === editNovel) completeCopy.current?.();
-        setAwaitingRefresh(true);
-        if (!await onCorrected(editingId)) return false;
-        if (latest.current.fields !== fields || latest.current.editNovel !== editNovel) {
-          setError('反映後の入力を保持しました。最新の原稿と照合してください。');
-          return true;
-        }
-        resetEdit(); showRowNotice(editingId, '変更を反映しました');
-        return true;
-      }} />;
-    })()}
+    {awaitingRefresh && !busy && <button type="button" onClick={cancelEdit}>更新済みの編集を閉じる</button>}
+
   </div>;
   const changePage = (next: number) => {
     if (busy || !canLeaveEdit()) return;
@@ -491,8 +524,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           el.focus(); el.setSelectionRange(copy.start,copy.end); el.scrollTop = copy.scroll;
         });
       }} />}
-    {resume && <section aria-label="未保存の校正">
-      <p>このタブに未保存の校正があります。元の記事との競合は反映時に確認します。</p>
+    {resume && <section aria-label="未保存の編集">
+      <p>このタブに未保存の編集があります。元の記事との競合は更新時に確認します。</p>
       <button disabled={busy || !complete} onClick={() => {
         const n = novels.find(row => row.id === resume.original.id);
         if (!n) { setError('元の記事を確認できません。入力は保持しています。'); return; }
@@ -503,10 +536,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         setOriginal({ title:b.title, description:b.description || '', authorMessage:b.authorMessage || '', author:b.author, body:b.body });
         setFields(resume.fields); setRecoveryGeneration(v => v + 1);
         interrupted.delete(owner); setResume(undefined);
-      }}>未保存の校正を再開</button>
+      }}>未保存の編集を再開</button>
       <button disabled={busy} onClick={() => {
-        if (window.confirm('未保存の校正を破棄しますか？')) { interrupted.delete(owner); setResume(undefined); }
-      }}>未保存の校正を破棄</button>
+        if (window.confirm('未保存の編集を破棄しますか？')) { interrupted.delete(owner); setResume(undefined); }
+      }}>未保存の編集を破棄</button>
     </section>}
     <fieldset disabled={!!resume} style={{border:0, padding:0, margin:0, minWidth:0}}>
     {onCorrected && <CorrectionRecovery owner={owner} blocked={busy || awaitingRefresh} onOpen={async (id, snapshot) => {
@@ -559,6 +592,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <small>点検による変更はありません。暗号化下書きは対象外です。</small>
       </>}
     </section>}
+    {onCorrected && editForm}
+    {onCorrected && editingId && error && <p className="admin-error" role="alert">{error}</p>}
+    <div hidden={!!(onCorrected && editingId)}>
     <label className="admin-search">作品名・投稿者を検索
       <input ref={search} type="search" autoComplete="off" value={query} placeholder="作品名・投稿者を検索"
         onChange={e => { const value = e.target.value; changeView(() => setQuery(value)); }} />
@@ -628,15 +664,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <td className="admin-date">{formatDate(n.date)}</td>
             <td><span className={hidden ? 'score-neg' : n.isRyuseigai ? 'ryuseigai-badge' : 'score-pos'}>{hidden ? '非表示' : n.isRyuseigai ? '流星垓' : '公開'}</span></td>
             <td className="admin-actions">
-              <button id={rowControl(n.id, 'edit')} type="button" aria-label={n.title + ' を編集'} disabled={busy} onClick={() => requestEdit(n)}>編集</button>
+              <button className={onCorrected ? 'article-edit-link' : undefined} id={rowControl(n.id, 'edit')} type="button" aria-label={n.title + ' を編集'} disabled={busy} onClick={() => requestEdit(n)}>編集</button>
               <button id={rowControl(n.id, 'menu')} type="button" aria-label={n.title + ' の操作'} aria-expanded={menuId === n.id}
                 disabled={busy} onClick={() => menuId === n.id ? closeMenu() : setMenuId(n.id)}>⋯</button>
               {menuId === n.id && <>
                 <div className="admin-menu-backdrop" onClick={closeMenu} aria-hidden="true" />
                 <div ref={menu} className="admin-menu" role="group" aria-label={n.title + ' の操作'}>
                   <strong className="admin-menu-title">{n.title}</strong>
-                  <button type="button" className="admin-mobile-edit" onClick={() => requestEdit(n)}>編集</button>
-                  <button type="button" onClick={() => operate(n, 'hide')}>{hidden ? '表示する' : '非表示にする'}</button>
+                  {!onCorrected && <button type="button" className="admin-mobile-edit" onClick={() => requestEdit(n)}>編集</button>}
+                  <button type="button" onClick={() => operate(n, 'hide')}>{hidden ? (owner ? '再公開する' : '表示する') : '非表示にする'}</button>
                   <button type="button" onClick={() => operate(n, 'ryuseigai')}>{n.isRyuseigai ? '流星垓から戻す' : '流星垓へ移動'}</button>
                   <button type="button" className="admin-danger" onClick={() => operate(n, 'delete')}>{owner ? 'ゴミ箱へ移動' : '削除'}</button>
                   <button type="button" onClick={closeMenu}>閉じる</button>
@@ -644,7 +680,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </>}
             </td>
           </tr>
-          {editingId === n.id && <tr className="admin-editor-row"><td colSpan={5}>{editForm}</td></tr>}
+          {!onCorrected && editingId === n.id && <tr className="admin-editor-row"><td colSpan={5}>{editForm}</td></tr>}
         </React.Fragment>;
       })}
       {!visible.length && <tr className="admin-empty"><td colSpan={5}>該当する作品がありません。{' '}
@@ -658,6 +694,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       <button type="button" disabled={currentPage === pageCount || busy} onClick={() => changePage(currentPage + 1)}>次へ</button>
     </nav>}
     </div>}
+    </div>
     </fieldset>
   </section>;
 };

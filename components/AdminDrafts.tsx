@@ -8,7 +8,7 @@ import { recoveryWriter, recoveries, readRecovery, removeRecovery, type Current,
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
 import { emptyDraft, sealManaged, sealDraft, unsealDraft, type DraftFields } from '../lib/adminDraftCrypto';
-import { ArticleLayout, countedManuscript } from './ArticleLayout';
+import { ArticleProof, ProofSelector, countedManuscript } from './ArticleLayout';
 import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { AuthorIndentModeControl } from './AuthorIndentModeControl';
@@ -22,7 +22,7 @@ class DraftError extends Error {
 }
 import {managedKey,decodeLabels,type Entry,type NamedEntry} from '../lib/managedKeys';
 type Reply = { trashedAt?: string | null; id: string; revision: number; body: string; label: string; novelId?: string; publishedId: string | null };
-type Props = { request?:{id:string;query:string;cache:NamedEntry[]}; userId: string; onPublished: () => void; leaveGuard: React.MutableRefObject<(() => Promise<boolean>) | null> };
+type Props = { onEditArticle: (id:string)=>void; request?:{id:string;query:string;cache:NamedEntry[]}; userId: string; onPublished: () => void; leaveGuard: React.MutableRefObject<(() => Promise<boolean>) | null> };
 
 const reasons: Record<RecoveryKind,string> = {
   editing:'編集中', history:'選択した履歴', original:'復元前の原稿', conflict:'競合時の原稿', proposal:'復元候補の編集',
@@ -45,7 +45,7 @@ function RecoveryCaption({item,owner,password}:{item:Recovery;owner:string;passw
   },[item,owner,password]);
   return <strong ref={label}>{caption}</strong>;
 }
-export function AdminDrafts({ request, userId, onPublished, leaveGuard }: Props) {
+export function AdminDrafts({ onEditArticle, request, userId, onPublished, leaveGuard }: Props) {
   const initial=useRef(request?.id);
   const [unlocked, setUnlocked] = useState(false);
   const [compact,setCompact]=useState(()=>matchMedia('(max-width: 760px)').matches);
@@ -510,6 +510,7 @@ export function AdminDrafts({ request, userId, onPublished, leaveGuard }: Props)
     return () => window.clearTimeout(timer);
   }, [unlocked, dirty, busy, composing, confirm, fields, current, saveFailed, recovering]);
   const prepare = () => void run(async valid => {
+    if (current?.publishedId) return;
     if (!fields.title.trim() || !fields.body.trim() || !fields.author.trim()) throw new Error('タイトル、本文、作者名を入力してください。');
     const next = dirty || !current ? await save(valid) : current;
     if (next && valid()) { if (!preview) previewReturn.capture(); setConfirm(true); setPreview(true); }
@@ -518,7 +519,7 @@ export function AdminDrafts({ request, userId, onPublished, leaveGuard }: Props)
     if ((intent === 'initial') !== !op.current || (intent === 'retry' && !retryAllowed)) return;
     setRetryAllowed(false);
     if (!current || dirty || !confirm) return;
-    if (current.publishedId) throw new Error('公開済み記事の更新は作品管理の校正画面から行ってください。');
+    if (current.publishedId) throw new Error('「掲載記事を編集」から最新版を開いてください。');
     if (intent !== 'check' && publicationErrors(fields.body).length) throw new Error('原稿の点検エラーを修正してから公開してください。');
     if (!op.current) {
       const operation = crypto.randomUUID();
@@ -787,12 +788,7 @@ export function AdminDrafts({ request, userId, onPublished, leaveGuard }: Props)
       <div className="draft-context">
         <button type="button" className="mobile-library" disabled={busy||uncertain}
           onClick={()=>window.history.state?.draftPane?window.history.back():void leaveGuard.current?.().then(ok=>{if(ok)showList();})}>‹ 原稿一覧</button>
-        {preview ? <select aria-label="プレビューの版面" value={layout}
-          onChange={event=>setLayout(event.target.value as typeof layout)}>
-          <option value="auto">この画面</option>
-          <option value="phone">スマホ 390px</option>
-          <option value="desktop">PC 1366px</option>
-        </select> : <button className="desktop-library" aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}>{collapsed?'一覧を表示':'一覧を隠す'}</button>}
+        {preview ? <ProofSelector layout={layout} setLayout={setLayout} /> : <button className="desktop-library" aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}>{collapsed?'一覧を表示':'一覧を隠す'}</button>}
         <strong title={fields.title}>{fields.title||'新しい原稿'}</strong>
         <small>{countBodyCharacters(counted)}字 {formatManuscriptPages(counted)}</small>
       </div>
@@ -807,15 +803,16 @@ export function AdminDrafts({ request, userId, onPublished, leaveGuard }: Props)
 
       </div>
       <div className="draft-command">
-      <button type="button" disabled={busy || uncertain} onClick={saveClick}>{proposal ? 'この内容で保存' : '保存'}</button>
+      <button type="button" disabled={busy || uncertain} onClick={saveClick}>{proposal ? 'この内容で保存' : '下書き保存'}</button>
       {!uncertain && <button type="button" disabled={busy} onClick={() => {
         if (preview) returnToEdit();
         else { previewReturn.capture(); setPreview(true); setConfirm(false); }
       }}>{preview ? '← 編集に戻る' : 'プレビュー'}</button>}
       {proposal && <><span>版 {proposal.revision} を確認中</span><button type="button" disabled={busy} onClick={cancelRestore}>復元を取り消す</button></>}
-      {!confirm && !proposal && <button type="button" className="admin-primary" disabled={busy || uncertain} onClick={prepare}>公開内容を確認</button>}
+      {!confirm && !proposal && current?.publishedId && <button type="button" className="admin-primary" disabled={busy || uncertain} onClick={()=>onEditArticle(current.publishedId!)}>掲載記事を編集</button>}
+      {!confirm && !proposal && !current?.publishedId && <button type="button" className="admin-primary" disabled={busy || uncertain} onClick={prepare}>公開する</button>}
       {confirm && <>
-          <span>{uncertain ? '公開結果を確認してください。確認が終わるまで編集を停止しています。' : current?.publishedId ? '公開済み記事の更新は作品管理の校正画面から行ってください。' : '一般公開するとコピーは回収できません。'}</span>
+          <span>{uncertain ? '公開結果を確認してください。確認が終わるまで編集を停止しています。' : current?.publishedId ? '「掲載記事を編集」から最新版を開いてください。' : '一般公開するとコピーは回収できません。'}</span>
           {(!current?.publishedId || uncertain) && <button type="button" className="admin-primary" disabled={busy} onClick={() => publish(uncertain ? 'check' : 'initial')}>{uncertain ? '公開結果を確認' : '一般公開する'}</button>}
           {uncertain && retryAllowed && <button type="button" disabled={busy} onClick={() => publish('retry')}>公開を再試行</button>}
         {!uncertain && <button type="button" disabled={busy} onClick={() => setConfirm(false)}>戻る</button>}
@@ -823,6 +820,7 @@ export function AdminDrafts({ request, userId, onPublished, leaveGuard }: Props)
       </div>
       {confirm && <strong className="draft-confirm">{fields.title}　／　{fields.author}</strong>}
     </div>
+    {current?.publishedId && <p>公開元の下書きです。下書き保存では掲載記事は変わりません。「掲載記事を編集」で掲載中の最新版を開きます。</p>}
     <fieldset disabled={(busy && !autosaving) || uncertain} onCompositionStart={()=>setComposing(true)} onCompositionEnd={()=>setComposing(false)} onBlur={()=>setComposing(false)}><legend>非公開の編集欄</legend>
       {!preview && <>
       <label className="draft-title"><span>タイトル</span><input placeholder="タイトル" value={fields.title} maxLength={200} onChange={e=>change({title:e.target.value})}/></label>
@@ -836,13 +834,9 @@ export function AdminDrafts({ request, userId, onPublished, leaveGuard }: Props)
         <ManuscriptEditor baseline={baseline} ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
           <textarea ref={area} aria-label="本文" maxLength={100000} value={fields.body} onChange={e => change({ body: e.target.value })} />
         </ManuscriptEditor></AnnotationTools>}
-      {preview && <div className="draft-proof" data-layout={layout}>
-        <div className="site-shell proof-page">
-          <ArticleLayout title={fields.title} description={fields.description} content={fields.body} preview indentMode="author" authorIndentMode={fields.authorIndentMode}
+      {preview && <ArticleProof layout={layout} title={fields.title} description={fields.description} content={fields.body} preview indentMode="author" authorIndentMode={fields.authorIndentMode}
             previewPosition={previewReturn.previewPosition} onPreviewEdit={uncertain || busy ? undefined : returnToEdit}
-            onEditNote={busy || uncertain ? undefined : target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />
-        </div>
-      </div>}
+            onEditNote={busy || uncertain ? undefined : target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />}
       {!preview && <NearbyPreview area={area} pointer={previewReturn.pointer} disabled={(busy && !autosaving) || uncertain} onPreview={() => { previewReturn.capture(); setPreview(true); setConfirm(false); }} />}
       {preview && !uncertain && <PreviewReturnButton footer disabled={busy} onReturn={() => returnToEdit()} />}
       {current && <button disabled={busy} onClick={() => void run(async valid => {

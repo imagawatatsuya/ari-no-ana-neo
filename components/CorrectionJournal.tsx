@@ -57,7 +57,7 @@ export function CorrectionJournal({ owner, novel, fields, dirty, area, checkpoin
       if (ok && ticket === serial.current) {
         latest.current = null;
         setSavedAt(new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'}));
-        setStatus('端末に暗号化して退避済み');
+        setStatus('この端末に一時保存済み');
       }
       return ok;
     } catch { if (ticket === serial.current) setStatus('退避できません。画面を閉じずに保存領域を確認してください。'); return false; }
@@ -69,7 +69,7 @@ export function CorrectionJournal({ owner, novel, fields, dirty, area, checkpoin
     };
     complete.current = () => {
       done.current = true;
-      void Promise.all([writer.clear(), operationSlot.current?.writer.clear()]).catch(() => setStatus('反映済みですが端末に退避が残っています。'));
+      void Promise.all([writer.clear(), operationSlot.current?.writer.clear()]).catch(() => setStatus('更新済みですが端末に退避が残っています。'));
     };
     return () => { checkpoint.current = null; complete.current = null; };
   });
@@ -102,8 +102,8 @@ export function CorrectionJournal({ owner, novel, fields, dirty, area, checkpoin
     };
   }, [secret, fields, dirty, preview, marginIndex]);
   return <div className="correction-indicator">
-    {!secret && !status && <small>自動退避を準備中</small>}
-    <small role="status">{status.endsWith('退避済み') && '✓ '}<span>{status || (secret ? '自動退避オン' : '')}</span>{status.endsWith('退避済み') && ' '+savedAt}</small>
+    {!secret && !status && <small>一時保存を準備中</small>}
+    <small role="status">{status.endsWith('保存済み') && '✓ '}<span>{status || (secret ? '一時保存オン' : '')}</span>{status.endsWith('保存済み') && ' '+savedAt}</small>
   </div>;
 }
 
@@ -117,7 +117,7 @@ export function CorrectionCopies({owner, novels, resume}: {
   useEffect(() => {
     let active = true;
     store.list(scope(owner)+':').then(list => { if (active) setRows(list); },
-      () => { if (active) setMessage('端末の校正履歴を読み込めません。'); });
+      () => { if (active) setMessage('端末の編集履歴を読み込めません。'); });
     return () => { active = false; };
   }, [owner]);
   const mounted = useRef(false);
@@ -143,7 +143,7 @@ export function CorrectionCopies({owner, novels, resume}: {
         const result = await supabase.rpc('admin_correct_novel',{target_id:copy.id,expected:{},patch:{},
           backup:'',operation_id:copy.operation,action:'result'}).setHeader('Authorization','Bearer '+session.access_token);
         if (result.error || typeof result.data?.done !== 'boolean') {
-          setMessage('反映結果を確認できません。退避を残して再試行してください。'); return;
+          setMessage('更新結果を確認できません。退避を残して再試行してください。'); return;
         }
         done = result.data.done;
       }
@@ -166,14 +166,14 @@ export function CorrectionCopies({owner, novels, resume}: {
   const current = opened?.article;
   const same = current && JSON.stringify(correctionSnapshot(current)) === JSON.stringify(opened?.copy.base);
   if (!rows.length) return message ? <p>{message}</p> : null;
-  return <section className="correction-journal" aria-label="退避した校正">
-    <strong>退避した校正（{rows.length}件）</strong>
+  return <section className="correction-journal" aria-label="編集中の記事">
+    <strong>編集中の記事（{rows.length}件）</strong>
     {rows.map((row,i) => <button type="button" key={row.id} disabled={busy} onClick={() => void compare(row)}>
       {i+1}　{new Date(row.updated).toLocaleString()}　内容を比較</button>)}
     <p role="status">{message}</p>
     {opened && <>
       <p><strong>{opened.copy.fields.title || '無題'}</strong>　{new Date(opened.row.updated).toLocaleString()}　本文 {Array.from(opened.copy.fields.body).length}文字</p>
-      <p>{opened.done ? '反映済みです。' : same ? '元の記事と一致しています。' : '元の記事が変更されたか取得できません。手元の内容をコピーして救出してください。'}</p>
+      <p>{opened.done ? '更新済みです。' : same ? '元の記事と一致しています。' : '元の記事が変更されたか取得できません。手元の内容をコピーして救出してください。'}</p>
       <div className="correction-columns">
         {Object.entries({title:'タイトル',description:'副題',authorMessage:'作者からのメッセージ',author:'名前',body:'本文'}).map(([name,label]) => {
           const key = name as keyof Fields;
@@ -181,7 +181,7 @@ export function CorrectionCopies({owner, novels, resume}: {
           return <details key={key} open={!current || (current[key] || '') !== value}>
             <summary>{label}{(opened.copy.base[key] || '') !== value ? '（変更あり）' : ''}</summary>
             {current && <><strong>現在の記事</strong><pre>{current[key]}</pre></>}
-            <strong>退避した校正</strong><pre>{value}</pre>
+            <strong>編集中の記事</strong><pre>{value}</pre>
           </details>;
         })}
       </div>
@@ -200,7 +200,7 @@ export function CorrectionCopies({owner, novels, resume}: {
         } catch { setMessage('コピーできませんでした。元の退避は残っています。'); }
         finally { setBusy(false); }
       }}>暗号化したコピーを救出</button>}
-      {same && current && !opened.done && <button type="button" onClick={() => resume(current,opened.copy,opened.password)}>校正を再開</button>}
+      {same && current && !opened.done && <button type="button" onClick={() => resume(current,opened.copy,opened.password)}>編集を再開</button>}
       <button type="button" onClick={() => setOpened(undefined)}>閉じる</button>
       <button type="button" onClick={async () => {
         if (!window.confirm('この端末の選択した退避だけを破棄しますか？')) return;

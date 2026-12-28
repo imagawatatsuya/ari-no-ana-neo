@@ -110,6 +110,7 @@ const App: React.FC = () => {
   const [adminPassInput, setAdminPassInput] = useState('');
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
   const [showAdminDrafts, setShowAdminDrafts] = useState(false);
+  const [articleRequest,setArticleRequest]=useState<{owner:string;id:string}>();
   const [draftRequest,setDraftRequest]=useState<{id:string;query:string;cache:import('./lib/managedKeys').NamedEntry[];owner:string;filter:'all'|'drafts'}>();
   const draftLeaveGuard = useRef<(() => Promise<boolean>) | null>(null);
   const leaveDrafts = async (next: () => void) => {
@@ -157,7 +158,7 @@ const App: React.FC = () => {
     return () => { generation++; window.removeEventListener('popstate', protect, true); };
   }, []);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
-  useEffect(()=>{setDraftRequest(undefined);},[authUserId,view]);
+  useEffect(()=>{setArticleRequest(undefined);setDraftRequest(undefined);},[authUserId,view]);
   useEffect(() => { setShowAdminDrafts(view==='admin' && location.search==='?draft=new'); }, [authUserId, view]);
   const [readRefresh, setReadRefresh] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
@@ -652,7 +653,7 @@ const App: React.FC = () => {
       throw new Error('管理者認証が必要です。');
     }
 
-    if (isSupabaseMode) throw Error('校正用の保存画面から再度操作してください。');
+    if (isSupabaseMode) throw Error('記事の編集画面から再度操作してください。');
     setNovels((prev) => editNovelInList(prev, id, patch));
     evictNovelReadCache(id);
     announceChange();
@@ -1183,9 +1184,14 @@ const App: React.FC = () => {
               onClick={() => void leaveDrafts(() => setShowAdminDrafts(false))} aria-current={!showAdminDrafts ? 'page' : undefined}>作品管理</button>
             {isSupabaseMode && <button type="button" className="classic-button" onClick={()=>void leaveDrafts(()=>navigate('/post'))}>一般投稿画面</button>}
             </aside><div className="admin-content">
-            {showAdminDrafts && isSupabaseMode && authUserId ? <AdminDrafts request={draftRequest?.owner===authUserId?draftRequest:{id:'new',query:'',cache:[]}} key={authUserId} userId={authUserId} leaveGuard={draftLeaveGuard}
+            {showAdminDrafts && isSupabaseMode && authUserId ? <AdminDrafts onEditArticle={id=>void leaveDrafts(()=>{
+                if (authUserId && authUserId===activeOwner.current) {
+                  setArticleRequest({owner:authUserId,id}); setDraftRequest(undefined); setShowAdminDrafts(false);
+                }
+              })} request={draftRequest?.owner===authUserId?draftRequest:{id:'new',query:'',cache:[]}} key={authUserId} userId={authUserId} leaveGuard={draftLeaveGuard}
               onPublished={() => { announceChange(); clearNovelReadCache(); void fetchAllForAdmin(); }} /> : (
-            <AdminDashboard previous={draftRequest?.owner===authUserId?draftRequest:undefined}
+            <AdminDashboard requestedArticle={articleRequest?.owner===authUserId?articleRequest?.id:undefined}
+              consumeRequest={()=>setArticleRequest(undefined)} previous={draftRequest?.owner===authUserId?draftRequest:undefined}
               onDraft={(id,query,cache,filter)=>void leaveDrafts(()=>{if(authUserId && authUserId===activeOwner.current){setDraftRequest({owner:authUserId,id,query,cache,filter});setShowAdminDrafts(true);}})} key={authUserId ?? 'local'} owner={authUserId ?? ''} leaveGuard={draftLeaveGuard}
               pending={adminPending} refreshIndex={fetchAllForAdmin} complete={!isSupabaseMode || adminComplete}
               onCorrected={isSupabaseMode ? async () => { announceChange(); clearNovelReadCache(); return fetchAllForAdmin(); } : undefined}

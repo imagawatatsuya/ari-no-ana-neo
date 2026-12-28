@@ -1,4 +1,5 @@
 import { expect, test, type Page } from 'playwright/test';
+import {emptyDraft,sealManaged} from '../lib/adminDraftCrypto';
 import { readFileSync } from 'node:fs';
 
 const samples: Record<string,string> = JSON.parse(readFileSync(new URL('./fixtures/fragment-samples.json', import.meta.url), 'utf8'));
@@ -25,7 +26,7 @@ async function geometry(page: Page) {
 
 for(const [sample,story] of Object.entries(samples)) for(const width of [390,1366]) test.describe('校正版面 '+sample+' '+width,()=>{
   test.use({hasTouch:width===390,isMobile:width===390,colorScheme:sample==='article'?'dark':'light'});
-  test('下書きと公開記事の折り返し・校正復帰',async({page,context})=>{
+  for (const linked of [false,true]) test((linked?'掲載記事':'下書き')+'と公開記事の折り返し・校正復帰',async({page,context})=>{
     test.setTimeout(60000);
     const mobile=width===390;
     await page.setViewportSize({width,height:850});
@@ -40,9 +41,10 @@ for(const [sample,story] of Object.entries(samples)) for(const width of [390,136
       localStorage.setItem(key,JSON.stringify(novels));
     },{title,story});
     await reader.goto('http://127.0.0.1:5179/read/proof-sample');
-    await openProof(page,title);
-    const body=page.locator('.admin-drafts textarea[aria-label="本文"]');
-    await body.fill(story);
+    await openProof(page,title,linked?story:undefined);
+    const body=page.locator(linked?'#admin-edit-body':'.admin-drafts textarea[aria-label="本文"]');
+    if(linked) await expect(body).toHaveValue(story);
+    else await body.fill(story);
     await page.getByRole('button',{name:'プレビュー',exact:true}).click();
     const select=page.getByLabel('プレビューの版面');
     const compare=async(w:number)=>{
@@ -111,7 +113,20 @@ for(const [sample,story] of Object.entries(samples)) for(const width of [390,136
   });
 });
 
-async function openProof(page:Page,title:string){
+test('掲載記事の取得失敗時は下書きで代用せず一覧から再試行できる',async({page})=>{
+  await openProof(page,'掲載版',samples.story,true);
+  await expect(page.getByRole('alert').filter({hasText:'一覧を再取得'})).toBeVisible();
+  await expect(page.locator('#admin-edit-body')).toHaveCount(0);
+  await page.getByRole('button',{name:'掲載版 を編集'}).click();
+  await expect(page.locator('#admin-edit-body')).toHaveValue(samples.story);
+});
+
+async function openProof(page:Page,title:string,article?:string,failFirst=false){
+  let failDetail=failFirst;
+  const owner='00000000-0000-0000-0000-000000000001';
+  const sourceId=crypto.randomUUID();
+  const seal=(value:unknown,kind:string)=>sealManaged(value,'a'.repeat(64),JSON.stringify(['ari-draft-v1',owner,sourceId,kind]));
+  const source=article && {id:sourceId,label:await seal('公開元テスト','label'),revision:1,publishedId:'n1',updatedAt:new Date().toISOString()};
   let check='';
   page.on('dialog', d => d.accept());
   await page.context().route('http://127.0.0.1:54329/**', async route => {
@@ -125,12 +140,21 @@ async function openProof(page:Page,title:string){
       await route.fulfill({ json: { access_token: token, refresh_token: 'test-refresh', expires_in: 3600, token_type: 'bearer', user: { id, email: 'admin@example.test', aud: 'authenticated', role: 'authenticated' } } });
     } else if (url.pathname.endsWith('/admin_users')) {
       await route.fulfill({ json: { user_id: id } });
+    } else if (article && url.pathname.endsWith('/rpc/admin_article_page')) {
+      if(failDetail && route.request().postDataJSON().requested){
+        failDetail=false;
+        return route.fulfill({status:403,json:{}});
+      }
+      await route.fulfill({json:{total:1,items:[{id:'n1',title,author:'合成作者',body:article,revision:1,
+        author_indent_mode:'none',date:'2026-01-01',is_hidden:false,is_ryuseigai:false,comment_count:0}]}});
     } else if (url.pathname.endsWith('/rpc/admin_draft_action') && method === 'POST') {
       const a = route.request().postDataJSON();
       const reply = (json: unknown) => route.fulfill({ json });
       if(a.action==='key_register')check=a.encrypted_body;
       if(a.action==='key_register'||a.action==='key_check')return reply(check?{ciphertext:check}:null);
-      if(a.action==='list')return reply([]);
+      if(a.action==='list')return reply(source?[source]:[]);
+      if(source && a.action==='get')return reply({...source,body:await seal({...emptyDraft(),title:'公開元テスト',author:'合成作者',body:'旧版の非公開部分'},'body')});
+      if(source)throw Error('Unexpected source mutation');
       if(a.action==='create'||a.action==='autosave'){
         expect(JSON.stringify(a)).not.toContain(title);
         return reply({id:a.draft_id,revision:(a.expected_revision??0)+1});
@@ -142,8 +166,15 @@ async function openProof(page:Page,title:string){
   await page.locator('input[type=email]').fill('admin@example.test');
   await page.locator('input[type=password]').fill('test-password');
   await page.getByRole('button',{name:'ログイン'}).click();
+  if(article){
+    await page.locator('.private-index button').filter({hasText:'公開元テスト'}).click();
+    await expect(page.getByRole('button',{name:'公開する',exact:true})).toHaveCount(0);
+    await page.getByRole('button',{name:'掲載記事を編集'}).click();
+    if(!failFirst) await expect(page.getByLabel('タイトル',{exact:true})).toHaveValue(title);
+    return;
+  }
   await page.getByRole('button',{name:'＋ 新しい原稿'}).click();
-  await expect(page.getByRole('button',{name:'保存',exact:true})).toBeEnabled();
+  await expect(page.getByRole('button',{name:'下書き保存',exact:true})).toBeEnabled();
   await page.getByLabel('タイトル',{exact:true}).fill(title);
   await page.getByLabel('作者名',{exact:true}).fill('合成作者');
 }
