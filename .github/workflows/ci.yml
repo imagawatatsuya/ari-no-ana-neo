@@ -35,6 +35,7 @@ jobs:
       - run: npm audit --audit-level=moderate
       - run: npm test
       - run: npm run build
+      - run: node scripts/check-release.mjs
       - run: npx playwright install --with-deps chromium webkit
       - run: npm run test:e2e
       - name: Classify failed browser requests without uploading trace data
