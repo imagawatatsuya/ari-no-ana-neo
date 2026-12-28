@@ -75,6 +75,12 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
     fragmentIndex: loadReaderBookmark(novel.id)?.fragmentIndex ?? null,
   }));
   const [pendingBookmarkResume, setPendingBookmarkResume] = useState<PendingBookmarkResume | null>(null);
+  const [bookmarkFeedback,setBookmarkFeedback]=useState('');
+  useEffect(()=>{
+    if(!bookmarkFeedback)return;
+    const timer=window.setTimeout(()=>setBookmarkFeedback(''),2200);
+    return ()=>window.clearTimeout(timer);
+  },[bookmarkFeedback]);
   const [bookmarkResumeMessage, setBookmarkResumeMessage] = useState('');
   const { highlightedId, successMessage, onPostSuccess } = useCommentPostFeedback(comments);
   const authorMessage = novel.authorMessage?.trim() ?? '';
@@ -85,6 +91,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
       fragmentIndex: loadReaderBookmark(novel.id)?.fragmentIndex ?? null,
     });
     setPendingBookmarkResume(null);
+    setBookmarkFeedback('');
     setBookmarkResumeMessage('');
   }, [novel.id]);
 
@@ -106,6 +113,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
       setBookmarkResumeMessage('しおりを保存できません。端末の保存設定をご確認ください。'); return;
     }
     setBookmarkResumeMessage('');
+    setBookmarkFeedback(next?'断片 '+next+' にしおりを付けました。':'しおりを外しました。');
     setBookmarkState({ novelId: novel.id, fragmentIndex: next });
   }, [bookmarkIndex, novel.id,fingerprint]);
 
@@ -273,9 +281,9 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
           </button>
         </div>
       </div>
-      {bookmarkResumeMessage && (
-        <div className="reader-bookmark-status" role="status" aria-live="polite">
-          {bookmarkResumeMessage}
+      {(bookmarkResumeMessage || bookmarkFeedback) && (
+        <div className={bookmarkResumeMessage?'reader-bookmark-status':'reader-bookmark-status bookmark-feedback'} role="status" aria-live="polite">
+          {bookmarkResumeMessage || bookmarkFeedback}
         </div>
       )}
 

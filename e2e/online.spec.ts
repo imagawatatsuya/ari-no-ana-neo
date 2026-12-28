@@ -67,7 +67,8 @@ test('online reader revalidates edits, comments and visibility across visits', a
     if (url.pathname.endsWith('/rpc/list_public_novels')) {
       await route.fulfill({ json: hidden ? [] : [{ ...novel, total_count: 1, comment_count: comments.length, vote_count: 0, vote_sum: 0 }] });
     } else if (url.pathname.endsWith('/rpc/increment_novel_view')) {
-      increments++; await route.fulfill({ status: 204 });
+      if(route.request().method()==='POST') increments++;
+      await route.fulfill({ status: 204 });
     } else if (url.pathname.endsWith('/novels')) {
       reads += 1;
       await route.fulfill(hidden ? { status: 406, json: { code: 'PGRST116', message: 'No rows' } } : { json: novel });
@@ -95,6 +96,8 @@ test('online reader revalidates edits, comments and visibility across visits', a
   await page.locator('.entry-title-link').first().click();
   await expect(page.locator('.article-title')).toHaveText(title);
   await expect(page.getByText('別の端末からの感想', { exact: true })).toBeVisible();
+  // Wait for the second visit's actual POST before advancing the refresh clock.
+  await expect.poll(()=>increments).toBe(2);
   const priorCount = increments;
   await page.locator('textarea').first().fill('未送信の感想');
   title = '開いたままの作品も更新';
@@ -792,3 +795,5 @@ test('一覧の定期確認とページ離脱後の遅延応答で旧記事を�
   await page.clock.fastForward(30_000);
   await expect.poll(()=>calls).toBe(4);
 });
+
+import './draft-cost';

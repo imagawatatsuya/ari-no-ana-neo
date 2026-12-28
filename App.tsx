@@ -859,9 +859,14 @@ const App: React.FC = () => {
     if (movedNovelId) navigate(`/ryuseigai/read/${encodeURIComponent(movedNovelId)}`, { replace: true });
   }, [movedNovelId]);
 
+  // Count the visit once even if a refresh temporarily drops the cached article.
+  const countedVisit = useRef<string | null>(null);
   useEffect(() => {
-    if (countedNovelId) void incrementViewCount(countedNovelId);
-  }, [countedNovelId]);
+    if (view !== 'read' || activeNovelId !== countedVisit.current) countedVisit.current = null;
+    if (!countedNovelId || countedNovelId !== activeNovelId || countedVisit.current === countedNovelId) return;
+    countedVisit.current = countedNovelId;
+    void incrementViewCount(countedNovelId);
+  }, [view, activeNovelId, countedNovelId]);
 
   // SEO: document.title / meta / canonical / favicon / JSON-LD を動的切替
   useLayoutEffect(() => {
@@ -1170,7 +1175,7 @@ const App: React.FC = () => {
         )}
         {view === 'admin' && isAdminAuthenticated && (
           <Suspense fallback={<ViewFallback />}>
-            <div className="admin-layout"><aside className="admin-sidebar">
+            <div className={showAdminDrafts?"admin-layout writing":"admin-layout"}><aside className="admin-sidebar">
             <button className="admin-primary" type="button" disabled={!isSupabaseMode || !authUserId} onClick={() => void leaveDrafts(() => setShowAdminDrafts(true))}>＋ 自分の原稿</button>
             <button type="button" className="classic-button"
               onClick={() => void leaveDrafts(() => setShowAdminDrafts(false))} aria-current={!showAdminDrafts ? 'page' : undefined}>作品管理</button>

@@ -1,6 +1,17 @@
 import { test, expect } from 'playwright/test';
 
 test.describe('アリの穴NEO - 一覧画面', () => {
+  test('作品から戻ると読んだ行にフォーカスが戻る',async({page})=>{
+    await page.goto('/');
+    const row=page.locator('.entry-group').first();
+    await row.focus();
+    await row.press('Enter');
+    await expect(page.locator('.article-body')).toBeVisible();
+    await page.goBack();
+    await expect(row).toBeFocused();
+    await expect(row).toBeInViewport();
+  });
+
   test('トップページが表示される', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('.site-title')).toContainText('アリの穴NEO');

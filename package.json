@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.39.0",
+    "diff": "10.0.1",
     "jisage-core": "git+https://github.com/imagawatatsuya/jisage-core.git#6c60354544526c9578f71382d3b3d9aa11437c6d",
     "openpgp": "6.3.3",
     "react": "^18.3.1",

@@ -6,7 +6,8 @@
   resize: vertical;
   scroll-margin-block: 72px 12px;
   /* Reserve leading even when the author omits the blank line. */
-  line-height: 1.8;
+  /* Keep whole CSS pixel rows at the mobile 16px input size across fonts. */
+  line-height: 2;
   padding-block: 8px;
 }
 .manuscript-editor textarea.manuscript-boundary {

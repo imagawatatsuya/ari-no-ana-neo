@@ -136,6 +136,12 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
   const changeKey = JSON.stringify(changes);
   const issues = useMemo(() => manuscriptIssues(lintText), [lintText]);
   const issue = issues[issueIndex];
+  function stepIssue(delta:number) {
+    const index=(issueIndex+delta+issues.length)%issues.length;
+    setProposal(null);
+    setIssueIndex(index);
+    move(issues[index].start,issues[index].end);
+  }
   const [proposal, setProposal] = useState<{ before: string; after: string; edits: { start: number; end: number; replacement: string }[] } | null>(null);
   const [undo, setUndo] = useState<{ before: string; after: string } | null>(null);
   useLayoutEffect(() => { setText(area.current!.value); }, [area, value]);
@@ -308,6 +314,10 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
       </div>
     </div>
     {issue && lintText === text && !composing && <section aria-label="原稿の照応点検" className="note-lint">
+      <div role="status">{['エラー','要確認','警告'].map(level=>{
+        const count=issues.filter(i=>i.severity===level).length;
+        return count?<span key={level}>{level} {count}件　</span>:null;
+      })}</div>
       <strong>{issue.severity}　{issue.kind}　{issueIndex + 1} / {issues.length}</strong>
       <span>{issue.message}</span>
       {issue.target && <span>本文「{issue.target}」</span>}
@@ -322,8 +332,8 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
           const field = issue.definition!; move(field.start, field.end);
         }}>説明欄へ</button>}
         {issues.length > 1 && <>
-          <button type="button" onClick={() => setIssueIndex(i => (i + issues.length - 1) % issues.length)}>前の指摘</button>
-          <button type="button" onClick={() => setIssueIndex(i => (i + 1) % issues.length)}>次の指摘</button>
+          <button type="button" onClick={() => stepIssue(-1)}>前の指摘</button>
+          <button type="button" onClick={() => stepIssue(1)}>次の指摘</button>
         </>}
       </div>
       {proposal?.before === text && <div className="note-diff">

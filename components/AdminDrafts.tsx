@@ -1,4 +1,6 @@
 import { exportRescue, importRescue, rescueLimit } from '../lib/draftRescue';
+import { DraftLibrary } from './DraftLibrary';
+import { countBodyCharacters,formatManuscriptPages } from '../utils';
 import { Comparison } from './DraftComparison';
 import { isAuthorIndentMode } from '../types';
 import { recoveryWriter, recoveries, readRecovery, removeRecovery, type Current, type Snapshot, type RecoveryKind } from '../lib/adminRecovery';
@@ -26,9 +28,37 @@ const reasons: Record<RecoveryKind,string> = {
   editing:'編集中', history:'選択した履歴', original:'復元前の原稿', conflict:'競合時の原稿', proposal:'復元候補の編集',
 };
 type Recovery = Awaited<ReturnType<typeof recoveries>>['rows'][number];
+function RecoveryCaption({item,owner,password}:{item:Recovery;owner:string;password:React.RefObject<string>}) {
+  const label=useRef<HTMLElement>(null);
+  const [caption,setCaption]=useState('退避原稿');
+  useEffect(()=>{
+    let active=true;
+    const observer=new IntersectionObserver(entries=>{
+      if(!active || !entries.some(e=>e.isIntersecting) || !password.current)return;
+      observer.disconnect();
+      void readRecovery(owner,item,password.current).then(snapshot=>{
+        if(active)setCaption((snapshot.fields.title||'無題')+' · '+(snapshot.kind && Object.hasOwnProperty.call(reasons,snapshot.kind)?reasons[snapshot.kind]:'旧形式'));
+      }).catch(()=>{if(active)setCaption('読み取り未確認');});
+    });
+    observer.observe(label.current!);
+    return ()=>{active=false;observer.disconnect();};
+  },[item,owner,password]);
+  return <strong ref={label}>{caption}</strong>;
+}
 export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const [password, setPassword] = useState('');
   const [unlocked, setUnlocked] = useState(false);
+  const [compact,setCompact]=useState(()=>matchMedia('(max-width: 760px)').matches);
+  useEffect(()=>{
+    const media=matchMedia('(max-width: 760px)');
+    const update=()=>setCompact(media.matches);
+    media.addEventListener('change',update);
+    return ()=>media.removeEventListener('change',update);
+  },[]);
+  const [editing,setEditing]=useState(false);
+  const [collapsed,setCollapsed]=useState(false);
+  const focusNext=useRef<'title'|'body'|null>(null);
+  const workspace=useRef<HTMLElement>(null);
   const [entries, setEntries] = useState<(Entry & { title: string })[]>([]);
   const [current, setCurrent] = useState<Current | null>(null);
   const [fields, setFields] = useState<DraftFields>(emptyDraft);
@@ -50,9 +80,10 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
   const [loginPassword, setLoginPassword] = useState('');
   const area = useRef<HTMLTextAreaElement>(null);
   const previewReturn = usePreviewReturn(area, preview, () => { setPreview(true); setConfirm(false); });
+  const [returned,setReturned]=useState(false);
   const returnToEdit = (position?: number, index?: number) => {
     if (uncertain || busy) return;
-    previewReturn.returnAt(position, index); setPreview(false); setConfirm(false);
+    setReturned(true); previewReturn.returnAt(position, index); setPreview(false); setConfirm(false);
   };
   const baseFields = useRef<DraftFields | undefined>();
   const [baseline, setBaseline] = useState('');
@@ -112,6 +143,50 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       : '処理できませんでした。権限と接続を確認してください。');
     return data;
   }
+  const forwardPane=useRef(false);
+  const showEditor=(fresh=false)=>{
+    forwardPane.current=false;
+    setReturned(false);
+    focusNext.current=fresh?'title':'body';
+    setEditing(true);
+    if (window.matchMedia('(max-width: 760px)').matches && !window.history.state?.draftPane) {
+      const state=window.history.state;
+      window.history.pushState({...state, draftPane:true,ariIndex:(state?.ariIndex??0)+1},'');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  };
+  const showList=()=>{
+    setEditing(false); setCollapsed(false);
+    requestAnimationFrame(()=>{
+      const root=workspace.current;
+      const link=root?.querySelector<HTMLElement>('[aria-current=true] .draft-choice')??root?.querySelector<HTMLElement>('input[type=search]');
+      link?.focus({preventScroll:true});link?.scrollIntoView({block:'nearest'});
+    });
+  };
+  useEffect(()=>{
+    const back=(event:PopStateEvent)=>{
+      if(!event.isTrusted || !unlocked)return;
+      if(!event.state?.draftPane && editing){
+        forwardPane.current=true;
+        showList();
+      }else if(event.state?.draftPane && forwardPane.current && !editing){
+        forwardPane.current=false;
+        setEditing(true);
+        if(!preview) focusNext.current=current?'body':'title';
+        else requestAnimationFrame(()=>workspace.current?.querySelector<HTMLButtonElement>('.draft-command button:not(:disabled)')?.focus());
+      }
+    };
+    window.addEventListener('popstate',back);
+    return ()=>window.removeEventListener('popstate',back);
+  },[editing,unlocked,current,preview]);
+  useEffect(()=>{
+    if(!unlocked || busy || !focusNext.current) return;
+    const el=focusNext.current==='body'?area.current:workspace.current?.querySelector<HTMLInputElement>('.draft-title input');
+    focusNext.current=null;
+    el?.focus({preventScroll:true});
+    workspace.current?.querySelector('.draft-editor')?.scrollIntoView({block:'start'});
+    if (el && el.getBoundingClientRect().top>innerHeight-120) el.scrollIntoView({block:'center'});
+  },[busy,editing,unlocked,current]);
   const editVersion = useRef(0);
   const reason = useRef<RecoveryKind>('editing');
   const pending = useRef<{ slot: typeof writer.current; version: number; job: Promise<boolean> }>();
@@ -157,6 +232,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     void Promise.all(cleanup).catch(() => setBackup('保存済みですが端末に退避データが残っている可能性があります。'));
   };
   const lock = () => {
+    forwardPane.current=false; compareTrigger.current=null; setReturned(false); focusNext.current=null; setEditing(false); setCollapsed(false);
     writer.current.leaving(); void preserve();
     generation.current++;
     setOrigin(undefined); setConflict(null); setListFailed(false); setCandidates([]); setInconsistent(new Set()); setSelected(null); setComparison(null); setRecovering(false); setProposal(null); setHint('');
@@ -247,7 +323,8 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     for (let i = 0; valid() && i < rows.length; i += 2) {
       decoded.push(...await Promise.all(rows.slice(i, i + 2).map(async row => {
         try {
-          const title = await unsealDraft<string>(row.label, secret, context(row.id, 'label'));
+          const known=entries.find(item=>!item.damaged && item.id===row.id && item.label===row.label);
+          const title = known?.title ?? await unsealDraft<string>(row.label, secret, context(row.id, 'label'));
           if (typeof title !== 'string') throw new Error();
           return { ...row, title };
         } catch { return { ...row, title: '復号できない原稿', damaged: true }; }
@@ -340,10 +417,13 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (op.current) { setUncertain(true); setMessage('公開結果を確認してください。'); }
     if (!valid()) return;
 
+    if(op.current || location.search==='?draft=new') showEditor(true);
+    else setEditing(false);
     passwordRef.current = password; setPassword(''); setUnlocked(true);
   });
   const change = (patch: Partial<DraftFields>) => {
     if (running.current || op.current || !passwordRef.current) return;
+    setEditing(true);
     editVersion.current++;
     fieldsRef.current = { ...fieldsRef.current, ...patch };
     dirtyRef.current = true;
@@ -394,7 +474,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       throw new Error('本文を復号できません。履歴から別の下書きに復旧できます。');
     }
     if (!valid()) return;
-    setConflict(null); setSaveFailed(false); baseFields.current=value; setBaseline(value.body); setFields(value); setCurrent({ id, revision: r.revision, publishedId: r.publishedId });
+    showEditor(); setConflict(null); setSaveFailed(false); baseFields.current=value; setBaseline(value.body); setFields(value); setCurrent({ id, revision: r.revision, publishedId: r.publishedId });
     setDirty(false); setPreview(false); setConfirm(false); setHistory(null); setMessage('');
   });
   const apply = (r: Revision) => {
@@ -477,11 +557,12 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     setMessage('公開しました。'); onPublished(); await refreshAfter(valid);
   });
   function resetEditor() {
-    setConflict(null); setCurrent(null); baseFields.current=undefined; setBaseline(''); setFields(emptyDraft()); setDirty(false);
+    forwardPane.current=false; setReturned(false); setConflict(null); setCurrent(null); baseFields.current=undefined; setBaseline(''); setFields(emptyDraft()); setDirty(false);
     setPreview(false); setConfirm(false); setHistory(null); setHint(''); setMessage(''); setSaveFailed(false);
   }
-  const action = (entry: Entry, action: string) => void run(async valid => {
-    if (!window.confirm(action === 'delete' ? '履歴も完全に削除しますか？' : 'この原稿を移動しますか？')) return;
+  const action = (entry: Entry & {title:string}, action: string) => void run(async valid => {
+    const prompt=action==='delete'?'履歴を含めて完全に削除しますか？ この操作は取り消せません。':action==='trash'?'ごみ箱に移動しますか？':'ごみ箱から元に戻しますか？';
+    if (!window.confirm('「'+(entry.title||'無題')+'」を'+prompt)) return;
     let revision = entry.revision;
     if (current?.id === entry.id && dirtyRef.current) {
       if (action !== 'trash') return;
@@ -494,7 +575,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (action === 'delete' ? !result?.deleted : result?.id !== entry.id || !Number.isInteger(result.revision) || result.revision <= revision)
       throw new Error('移動結果を確認できません。一覧を再取得してください。');
     if (!valid()) return;
-    if (current?.id === entry.id) resetEditor();
+    if (current?.id === entry.id) { resetEditor(); showList(); }
     setMessage('操作が完了しました。');
     await refreshAfter(valid);
   });
@@ -544,6 +625,11 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     setConflict(null); setSaveFailed(false); finishRecovery();
     setMessage('元の原稿に戻しました。選択した版は端末の退避に残っています。');
   };
+  const compareTrigger=useRef<HTMLButtonElement|null>(null);
+  const comparisonHeading=useRef<HTMLParagraphElement>(null);
+  useEffect(()=>{
+    if(comparison) comparisonHeading.current?.focus();
+  },[comparison]);
   const inspect = (item: Recovery) => void run(async valid => {
     if (dirty || uncertain) return;
     setSelected(null); setComparison(null);
@@ -566,7 +652,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
     if (!comparison || dirty || busy || uncertain) return;
     const { local } = comparison;
     const same = !copy && comparison.same && !!selected && !inconsistent.has(selected);
-    setOrigin(local); reason.current = local.kind ?? 'editing';
+    showEditor(); setOrigin(local); reason.current = local.kind ?? 'editing';
     resetEditor(); setComparison(null); setRecovering(true);
     setBaseline(local.fields.body); setFields(local.fields); setCurrent(same ? local.current : null);
     editVersion.current++; dirtyRef.current = true; fieldsRef.current = local.fields; currentRef.current = same ? local.current : null; setDirty(true);
@@ -588,7 +674,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       if (file.size>rescueLimit) throw Error();
       const value=await importRescue(await file.text(),userId,passwordRef.current);
       if (!valid() || dirtyRef.current || op.current) return;
-      resetEditor(); setOrigin(undefined); setSelected(null); setComparison(null);
+      showEditor(); resetEditor(); setOrigin(undefined); setSelected(null); setComparison(null);
       setRecovering(true); durable.current=false; reason.current='editing';
       editVersion.current++; fieldsRef.current=value; currentRef.current=null; dirtyRef.current=true;
       setFields(value); setDirty(true);
@@ -617,26 +703,24 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       <button disabled={busy}>本人確認</button>
     </form>}
     <form onSubmit={e => { e.preventDefault(); unlock(); }}><input type="password" autoComplete="off" value={password} onChange={e => setPassword(e.target.value)} aria-label="解除用パスフレーズ" /><button disabled={busy}>原稿を開く</button></form><p role="status">{message} {backup}</p></section>;
-  return <section className="admin-drafts"><h2>自分の原稿</h2><button disabled={busy} onClick={manualLock}>施錠する</button>
+  return <section ref={workspace} className="admin-drafts draft-studio"><header className="draft-heading"><h2>自分の原稿</h2><button disabled={busy} onClick={manualLock}>施錠する</button></header>
     {listFailed && <p role="alert">一覧の更新に失敗しました。<button disabled={busy} onClick={() => void run(refreshAfter)}>一覧を再取得</button></p>}
     {conflict && <details open><summary>別の端末の変更と比較</summary>
       <Comparison base={baseFields.current} local={fields} server={conflict} />
       <p>手元の内容は「別の下書きとして保存」で残せます。</p></details>}
-    {backup && <p role="status">{backup}</p>}
-    {dirty && (backupFailed || saveFailed) && <div role="group" aria-label="原稿の救出">
-      <button disabled={busy || uncertain} onClick={()=>void preserve()}>退避を再試行</button>
-      <button disabled={busy} onClick={downloadRescue}>暗号化して救出</button>
-    </div>}
+    {compact && !editing && <div className="draft-list-status" role="status">{message} {backup}</div>}
     {pendingNotice.trim() && <p>{pendingNotice}</p>}
     {candidates.length > 0 && !uncertain && !recovering && <details className="draft-recovery" open>
       <summary>未保存の退避原稿があります（{candidates.length}件）</summary>
       {candidates.map((item,index) => <div key={item.id+item.version+index}>
+        <RecoveryCaption item={item} owner={userId} password={passwordRef} />
         {inconsistent.has(item) && <strong>同じ版に異なる内容があります。両方を保全しています。 </strong>}{new Date(item.updated).toLocaleString()}
-        <button disabled={busy || dirty} onClick={() => inspect(item)}>内容を比較</button>
+        <button disabled={busy || dirty} onClick={event => {compareTrigger.current=event.currentTarget;inspect(item);}}>内容を比較</button>
       </div>)}
       {comparison && selected && <>
-        <p>{comparison.local.kind && Object.hasOwnProperty.call(reasons,comparison.local.kind) ? reasons[comparison.local.kind] : '旧形式の退避'}　{comparison.local.fields.title || '無題'}　{comparison.local.sourceRevision && '第'+comparison.local.sourceRevision+'版'}</p>
+        <p ref={comparisonHeading} tabIndex={-1}>{comparison.local.kind && Object.hasOwnProperty.call(reasons,comparison.local.kind) ? reasons[comparison.local.kind] : '旧形式の退避'}　{comparison.local.fields.title || '無題'}　{comparison.local.sourceRevision && '第'+comparison.local.sourceRevision+'版'}</p>
         <p>{comparison.same ? '保存元と同じ版です。' : '元の原稿を変更せず、別の下書きとして復旧します。'}</p>
+        <button disabled={busy} onClick={()=>{setSelected(null);setComparison(null);compareTrigger.current?.focus();}}>比較を閉じる</button>
         <Comparison local={comparison.local.fields} server={comparison.server} />
         <button disabled={busy || dirty} onClick={()=>resume()}>続きを編集する</button>
         {comparison.same && <button disabled={busy || dirty} onClick={()=>resume(true)}>新しい下書きとして復旧</button>}
@@ -650,27 +734,15 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
         })}>この退避だけを破棄</button>
       </>}
     </details>}
-    <p role="status">{message} {dirty && (busy ? '処理中…' : '未保存の変更があります。')}
-      {saveFailed && dirty && !busy && ' 自動保存を一時停止しました。「保存」で再試行してください。'}</p>
     {reauth && <form onSubmit={e => { e.preventDefault(); renewLogin(); }}>
       <p>公開・完全削除には管理者の再ログインが必要です。</p>
       <input type="email" autoComplete="username" required value={loginEmail} onChange={e => setLoginEmail(e.target.value)} aria-label="管理者メール" />
       <input type="password" autoComplete="current-password" required value={loginPassword} onChange={e => setLoginPassword(e.target.value)} aria-label="管理者パスワード" />
       <button disabled={busy}>本人確認</button>
     </form>}
-    <button disabled={busy || uncertain} onClick={() => void run(async valid => {
-      if (dirtyRef.current && !await save(valid)) return;
-      if (valid()) resetEditor();
-    })}>新しい下書き</button>
-    <input ref={rescueFile} type="file" hidden accept=".asc" onChange={event=>{
-      const file=event.target.files?.[0]; event.target.value='';
-      if(file) openRescue(file);
-    }} />
-    <button disabled={busy || uncertain || dirty} onClick={()=>rescueFile.current?.click()}>救出ファイルを開く</button>
-    <div className="draft-workspace"><div className="draft-list"><h3>原稿一覧</h3>
-    <ul>{entries.map(e => <li key={e.id}><strong>{e.title || '無題'}</strong><div className="admin-meta">{e.trashedAt ? 'ごみ箱' : e.publishedId ? '公開済み' : '下書き'}　{new Date(e.updatedAt).toLocaleString()}</div>
-      {e.damaged ? <><span>復号できません。原稿は保持されています。</span>
-        <button disabled={busy || uncertain || dirty} onClick={() => void run(async valid => {
+    <div className={'draft-workspace'+(editing?' editing':'')+(collapsed?' expanded':'')}>
+    <DraftLibrary entries={entries} current={current?.id} blocked={busy||uncertain} dirty={dirty}
+      open={open} action={action} rescue={e=>void run(async valid=>{
           const versions = await call('history', { draft_id: e.id }) as { revision: number }[];
           for (const { revision } of versions) {
             if (!valid()) return;
@@ -682,32 +754,68 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
             if (!valid() || !window.confirm('版 ' + revision + ' を新しい下書きの編集欄に復元しますか？')) return;
             resetEditor(); setSelected(null); setComparison(null);
             editVersion.current++; fieldsRef.current = value; currentRef.current = null; dirtyRef.current = true;
-            setFields(value); setDirty(true); setRecovering(true);
+            showEditor(); setFields(value); setDirty(true); setRecovering(true);
             return;
           }
           throw new Error('復号できる履歴がありません。元の原稿は保持されています。');
-        })}>履歴から救出</button></> : e.trashedAt ? <><button disabled={busy || uncertain} onClick={() => action(e, 'restore')}>元に戻す</button><button disabled={busy || uncertain} onClick={() => action(e, 'delete')}>完全削除</button></>
-      : <><button disabled={busy || uncertain} onClick={() => open(e.id)}>編集</button><button disabled={busy || uncertain} onClick={() => action(e, 'trash')}>ごみ箱へ</button></>}</li>)}</ul></div>
+
+      })}>
+    <button disabled={busy || uncertain} onClick={() => void run(async valid => {
+      if (dirtyRef.current && !await save(valid)) return;
+      if (valid()) { resetEditor(); showEditor(true); }
+    })}>新しい下書き</button>
+    <input ref={rescueFile} type="file" hidden accept=".asc" onChange={event=>{
+      const file=event.target.files?.[0]; event.target.value='';
+      if(file) openRescue(file);
+    }} />
+    <button disabled={busy || uncertain || dirty} onClick={()=>rescueFile.current?.click()}>救出ファイルを開く</button>
+
+    </DraftLibrary>
     <div className="draft-editor">
     <div className="draft-edit-actions" aria-label="下書きの操作">
+      <div className="draft-context">
+        <button type="button" className="mobile-library" disabled={busy||uncertain}
+          onClick={()=>window.history.state?.draftPane?window.history.back():void leaveGuard.current?.().then(ok=>{if(ok)showList();})}>‹ 原稿一覧</button>
+        <button className="desktop-library" aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}>{collapsed?'一覧を表示':'一覧を隠す'}</button>
+        <strong title={fields.title}>{fields.title||'新しい原稿'}</strong>
+        <small>{countBodyCharacters(fields.body)}字 {formatManuscriptPages(fields.body)}</small>
+      </div>
+      <div className="draft-state" hidden={compact&&!editing} data-error={saveFailed||backupFailed}>
+    <p role={saveFailed||backupFailed?"alert":"status"}>{message} {dirty && (busy ? '処理中…' : '未保存の変更があります。')}
+      {saveFailed && dirty && !busy && ' 自動保存を一時停止しました。「保存」で再試行してください。'}</p>
+    {backup && <p role="status">{backup}</p>}
+    {dirty && (backupFailed || saveFailed) && <div role="group" aria-label="原稿の救出">
+      <button disabled={busy || uncertain} onClick={()=>void preserve()}>退避を再試行</button>
+      <button disabled={busy} onClick={downloadRescue}>暗号化して救出</button>
+    </div>}
+
+      </div>
+      <div className="draft-command">
+      <button type="button" disabled={busy || uncertain} onClick={saveClick}>{proposal ? 'この内容で保存' : '保存'}</button>
       {!uncertain && <button type="button" disabled={busy} onClick={() => {
         if (preview) returnToEdit();
         else { previewReturn.capture(); setPreview(true); setConfirm(false); }
       }}>{preview ? '← 編集に戻る' : 'プレビュー'}</button>}
-      <button type="button" disabled={busy || uncertain} onClick={saveClick}>{proposal ? 'この内容で保存' : '保存'}</button>
       {proposal && <><span>版 {proposal.revision} を確認中</span><button type="button" disabled={busy} onClick={cancelRestore}>復元を取り消す</button></>}
-      {!confirm && !proposal && <button type="button" disabled={busy || uncertain} onClick={prepare}>公開内容を確認</button>}
+      {!confirm && !proposal && <button type="button" className="admin-primary" disabled={busy || uncertain} onClick={prepare}>公開内容を確認</button>}
       {confirm && <>
           <span>{uncertain ? '公開結果を確認してください。確認が終わるまで編集を停止しています。' : current?.publishedId ? '公開済み記事の更新は作品管理の校正画面から行ってください。' : '一般公開するとコピーは回収できません。'}</span>
-          {(!current?.publishedId || uncertain) && <button type="button" disabled={busy} onClick={() => publish(uncertain ? 'check' : 'initial')}>{uncertain ? '公開結果を確認' : '一般公開する'}</button>}
+          {(!current?.publishedId || uncertain) && <button type="button" className="admin-primary" disabled={busy} onClick={() => publish(uncertain ? 'check' : 'initial')}>{uncertain ? '公開結果を確認' : '一般公開する'}</button>}
           {uncertain && retryAllowed && <button type="button" disabled={busy} onClick={() => publish('retry')}>公開を再試行</button>}
         {!uncertain && <button type="button" disabled={busy} onClick={() => setConfirm(false)}>戻る</button>}
       </>}
+      </div>
+      {confirm && <strong className="draft-confirm">{fields.title}　／　{fields.author}</strong>}
     </div>
     <fieldset disabled={busy || uncertain}><legend>非公開の編集欄</legend>
-      {(['title','description','author','authorMessage'] as const).map((key, i) => <label key={key}>{['タイトル','副題','作者名','作者メッセージ'][i]}
-        <input value={fields[key]} maxLength={key === 'title' ? 200 : key === 'author' ? 100 : 500} onChange={e => change({ [key]: e.target.value })} /></label>)}
+      {!preview && <>
+      <label className="draft-title"><span>タイトル</span><input placeholder="タイトル" value={fields.title} maxLength={200} onChange={e=>change({title:e.target.value})}/></label>
+      <label className="draft-author">作者名<input value={fields.author} maxLength={100} onChange={e=>change({author:e.target.value})}/></label>
+      <details className="draft-meta"><summary>副題・作者メッセージ・字下げ{(fields.description||fields.authorMessage)?'（設定あり）':''}</summary>
+      <label>副題<input value={fields.description} maxLength={500} onChange={e=>change({description:e.target.value})}/></label>
+      <label>作者メッセージ<input value={fields.authorMessage} maxLength={500} onChange={e=>change({authorMessage:e.target.value})}/></label>
       <AuthorIndentModeControl mode={fields.authorIndentMode} onChange={v => change({ authorIndentMode: v })} name="draft-indent" note="本文は原文のまま保存します。" />
+      </details></>}
       {!preview && <AnnotationTools area={area} apply={apply} hint={hint} setHint={setHint}>
         <ManuscriptEditor baseline={baseline} ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
           <textarea ref={area} aria-label="本文" maxLength={100000} value={fields.body} onChange={e => change({ body: e.target.value })} />
@@ -715,7 +823,7 @@ export function AdminDrafts({ userId, onPublished, leaveGuard }: Props) {
       {preview && <FootnoteRenderer content={fields.body} preview indentMode="author" authorIndentMode={fields.authorIndentMode}
         previewPosition={previewReturn.previewPosition} onPreviewEdit={uncertain || busy ? undefined : returnToEdit}
         formatBody={formatReaderBody} onEditNote={busy || uncertain ? undefined : target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />}
-      {!preview && <NearbyPreview area={area} disabled={busy || uncertain} onPreview={() => { previewReturn.capture(); setPreview(true); setConfirm(false); }} />}
+      {!preview && returned && <NearbyPreview area={area} disabled={busy || uncertain} onPreview={() => { previewReturn.capture(); setPreview(true); setConfirm(false); }} />}
       {preview && !uncertain && <PreviewReturnButton footer disabled={busy} onReturn={() => returnToEdit()} />}
       {current && <button onClick={() => void run(async valid => {
         if (!window.confirm('現在の編集内容を別の下書きとして保存しますか？')) return;
