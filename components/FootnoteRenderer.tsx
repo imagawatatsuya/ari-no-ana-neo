@@ -814,6 +814,9 @@ function MarginLayer({ current, dismiss, close, switching, onEdit, formatted }: 
             Math.hypot(event.clientX - down.x, event.clientY - down.y) < 8) close.current();
       }}>
       <button className="margin-close" type="button" aria-label="閉じる" title="本文に戻る" onClick={() => close.current()}>✕</button>
+      {onEdit && <button className="note-edit-control" type="button" title="傍注を編集"
+        aria-label={`傍注 ${note.index}、${note.label} を編集`}
+        onClick={event => onEdit(note.id, undefined, event.clientX, event.clientY, note.index)}>✎</button>}
       <button className="note-return note-return-heading" type="button" title="本文に戻る"
         aria-label={`傍注 ${note.index}、${note.label} の本文に戻る`}
         onClick={() => close.current()}>
@@ -824,9 +827,6 @@ function MarginLayer({ current, dismiss, close, switching, onEdit, formatted }: 
         if (clickTimer.current) clearTimeout(clickTimer.current);
         if (!(e.target as Element).closest('a')) onEdit(note.id, e.currentTarget, e.clientX, e.clientY);
       } : undefined}>{renderNoteText(note.text, formatted)}</span>
-      {onEdit && <button className="note-edit-control" type="button" title="傍注を編集"
-        aria-label={`傍注 ${note.index}、${note.label} を編集`}
-        onClick={event => onEdit(note.id, undefined, event.clientX, event.clientY, note.index)}>✎</button>}
     </aside>, slot);
 }
 
