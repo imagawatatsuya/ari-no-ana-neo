@@ -1969,3 +1969,7 @@ select:focus-visible {
 .post-optional summary { cursor: pointer; padding-block: .65rem; }
 .post-intro a { display: inline-block; margin-inline: .5em; }
 .receipt-list { max-height: 35vh; overflow: auto; overflow-wrap: anywhere; }
+
+.receipt-list li { padding-block: .65rem; border-bottom: 1px solid currentColor; overflow-wrap: anywhere; }
+.receipt-list summary { cursor: pointer; padding-block: .4rem; }
+.receipt-list details > div { margin-block: .6rem; }

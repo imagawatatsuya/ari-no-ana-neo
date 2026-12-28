@@ -721,9 +721,9 @@ for (const width of [390,1366]) test('ゴミ箱から非表示に復元 '+width,
       const {expected,operation}=route.request().postDataJSON();
       expect(expected).toEqual([{id:'n1',revision:operations.length+1,comments:3,archive:false,hidden:!!operations.length}]);
       operations.push(operation);
-      receipt={operation_id:route.request().postDataJSON().patch.op,novel_id:'n1',action:operation,previous_revision:operations.length,created_at:new Date().toISOString()};
+      receipt={operation_id:route.request().postDataJSON().patch.op,novel_id:'n1',action:operation,previous_revision:operations.length,previous_hidden:false,previous_archive:false,after_hidden:true,after_archive:false,after_trash:operation==='trash',after_revision:operations.length+1,batch_size:1,created_at:new Date().toISOString()};
       return operation==='trash' && width===390 ? route.abort() : route.fulfill({json:true});
-    } else if (url.pathname.endsWith('/rpc/admin_article_receipts')) {
+    } else if (url.pathname.endsWith('/rpc/admin_receipt_page')) {
       return route.fulfill({json:checks++ ? [receipt] : []});
     } else return route.fulfill({json:[]});
   });
@@ -740,6 +740,7 @@ for (const width of [390,1366]) test('ゴミ箱から非表示に復元 '+width,
     await expect(page.getByText(/記録はまだありません/)).toBeVisible();
     await button('再送せず操作結果を確認').click();
     await expect(page.getByText(/反映済みです/)).toBeVisible();
+    await expect(page.locator('.receipt-list')).toContainText('ゴミ箱（第2版）');
   }
   await button(/^ゴミ箱 .*1/).click();
   await button('内容を確認').click();
