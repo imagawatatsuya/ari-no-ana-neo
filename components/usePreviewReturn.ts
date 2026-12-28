@@ -2,7 +2,10 @@ import { useLayoutEffect, useRef, useState } from 'react';
 
 export type PreviewPoint = { x: number; y: number };
 
+const lineFlash = new WeakMap<HTMLTextAreaElement, () => void>();
+
 export function focusPreviewPosition(box: HTMLTextAreaElement, start: number, end: number, scroll = -1) {
+  lineFlash.get(box)?.();
   box.focus({ preventScroll: true });
   box.setSelectionRange(start, end);
   if (scroll >= 0) box.scrollTop = scroll;
@@ -37,7 +40,15 @@ export function focusPreviewPosition(box: HTMLTextAreaElement, start: number, en
     top: Math.max(rect.top, y) + 'px', width: box.clientWidth + 'px', height: (parseFloat(css.lineHeight) || 22) + 'px',
     background: '#64a9ff33', borderLeft: '3px solid #287ac9', borderRadius: '3px' });
   if (y >= rect.top && y < rect.bottom) document.body.append(flash);
-  window.setTimeout(() => flash.remove(), 1200);
+  // Never leave the edit-line overlay on top of the next preview.
+  const clear = () => {
+    flash.remove();
+    box.removeEventListener('blur', clear);
+    if (lineFlash.get(box) === clear) lineFlash.delete(box);
+  };
+  box.addEventListener('blur', clear);
+  lineFlash.set(box, clear);
+  window.setTimeout(clear, 1200);
   window.setTimeout(() => box.classList.remove('preview-return-focus'), 800);
 }
 
@@ -96,6 +107,7 @@ export function usePreviewReturn(area: React.RefObject<HTMLTextAreaElement | nul
     const state = saved.current;
     if (!state) return;
     focusPreviewPosition(box, state.start, state.end, state.scroll);
+    return () => lineFlash.get(box)?.();
   }, [area, preview]);
   const restore = (copy:{start:number;end:number;scroll:number;marginIndex?:number}) => {
     saved.current = {start:copy.start,end:copy.end,scroll:copy.scroll};

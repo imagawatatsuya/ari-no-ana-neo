@@ -1,0 +1,149 @@
+import { expect, test, type Page } from 'playwright/test';
+import { readFileSync } from 'node:fs';
+
+const samples: Record<string,string> = JSON.parse(readFileSync(new URL('./fixtures/fragment-samples.json', import.meta.url), 'utf8'));
+
+// Collect rendered text fragments, excluding only the private editing affordances.
+async function geometry(page: Page) {
+  await page.locator('.article-table .footnote-list').waitFor();
+  return page.locator('.article-table').evaluate(async table=>{
+    await document.fonts.ready;
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    const origin=table.getBoundingClientRect();
+    const walker=document.createTreeWalker(table,NodeFilter.SHOW_TEXT);
+    const result:string[]=[];
+    for(let node=walker.nextNode();node;node=walker.nextNode()){
+      if(node.parentElement?.closest('.note-edit-control,.annotation-warnings'))continue;
+      const range=document.createRange();
+      range.selectNodeContents(node);
+      for(const r of range.getClientRects())if(r.width>0)
+        result.push([r.x-origin.x,r.y-origin.y,r.width,r.height].map(v=>Math.round(v*10)).join(','));
+    }
+    return result;
+  });
+}
+
+for(const [sample,story] of Object.entries(samples)) for(const width of [390,1366]) test.describe('校正版面 '+sample+' '+width,()=>{
+  test.use({hasTouch:width===390,isMobile:width===390,colorScheme:sample==='article'?'dark':'light'});
+  test('下書きと公開記事の折り返し・校正復帰',async({page,context})=>{
+    test.setTimeout(60000);
+    const mobile=width===390;
+    await page.setViewportSize({width,height:850});
+    const reader=await context.newPage();
+    const title=sample==='article'?'一枚の観測':'雨の図書室';
+    await reader.goto('http://127.0.0.1:5179/');
+    await expect(reader.locator('.entry-title-link').first()).toBeVisible();
+    await reader.evaluate(({title,story})=>{
+      const key='bunsho_novels_v2';
+      const novels=JSON.parse(localStorage.getItem(key)!);
+      novels.push({...novels[0],id:'proof-sample',title,body:story,description:'',authorIndentMode:'none'});
+      localStorage.setItem(key,JSON.stringify(novels));
+    },{title,story});
+    await reader.goto('http://127.0.0.1:5179/read/proof-sample');
+    await openProof(page,title);
+    const body=page.locator('.admin-drafts textarea[aria-label="本文"]');
+    await body.fill(story);
+    await page.getByRole('button',{name:'プレビュー',exact:true}).click();
+    const select=page.getByLabel('プレビューの版面');
+    const compare=async(w:number)=>{
+      await reader.setViewportSize({width:w,height:850});
+      const a=await geometry(reader),b=await geometry(page);
+      const first=a.findIndex((r,i)=>r!==b[i]);
+      if(process.env.ARI_SHOTS)console.log(width,w,a.length,b.length,first,a[first],b[first]);
+      expect(a.length).toBeGreaterThan(30);
+      expect.soft([b.length,first]).toEqual([a.length,-1]);
+      if(process.env.ARI_SHOTS){
+        await page.screenshot({path:process.env.ARI_SHOTS+'/draft-'+sample+'-'+width+'-'+w+'.png'});
+      }
+      expect.soft(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    };
+    await compare(width);
+    await select.selectOption(mobile?'phone':'desktop');
+    await compare(width);
+    await select.selectOption(mobile?'desktop':'phone');
+    await compare(mobile?1366:390);
+    await select.selectOption('auto');
+    const last=page.locator('.article-paragraphs p').filter({hasText:/.{12}/}).last();
+    await last.evaluate(el=>el.scrollIntoView({block:'center'}));
+    const rect=(await last.boundingBox())!;
+    // Hit real text even if the final line is short in the installed font.
+    const hit=await last.evaluate(el=>{
+      const node=el.lastChild!;
+      const range=document.createRange();
+      range.selectNodeContents(node);
+      const r=Array.from(range.getClientRects()).filter(r=>r.width>0)[0];
+      return {x:r.left+r.width/2,y:r.top+r.height/2};
+    });
+    if(mobile)for(let i=0;i<2;i++)await page.touchscreen.tap(hit.x,hit.y);
+    else await page.mouse.dblclick(hit.x,hit.y);
+    await expect(body).toBeFocused();
+    await body.press('X');
+    const near=page.locator('.nearby-preview');
+    if(mobile)await near.tap();else await near.click();
+    await expect(last).toContainText('X');
+    await expect(last).toBeInViewport();
+    if(process.env.ARI_SHOTS){
+      await page.waitForTimeout(350);
+      console.log('return',sample,width,Math.round((await last.boundingBox())!.y-rect.y));
+      await page.screenshot({path:process.env.ARI_SHOTS+'/return-'+sample+'-'+width+'.png'});
+    }
+    await expect(select).toHaveValue('auto');
+    await page.locator('.footnote-list .note-edit-control').first().click();
+    await expect(body).toBeFocused();
+    await body.press('Y');
+    await near.click();
+    await expect(page.locator('.footnote-list')).toContainText('Y');
+    await expect(page.locator('.footnote-list')).toBeInViewport();
+    const anchor=page.locator('.margin-anchor').first();
+    await anchor.evaluate(el=>el.scrollIntoView({block:'center'}));
+    const note=page.locator(mobile?'.margin-layer':'.margin-rail aside').first();
+    if(mobile)await anchor.tap();
+    await expect(note).toBeVisible();
+    await note.locator('.note-edit-control').click();
+    await expect(body).toBeFocused();
+    await body.press('Z');
+    await near.click();
+    await expect(note.locator('.note-text')).toContainText('Z');
+    await expect.poll(()=>note.evaluate(el=>el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(0);
+    await expect(note).toBeInViewport();
+    if(process.env.ARI_SHOTS)await page.screenshot({path:process.env.ARI_SHOTS+'/margin-'+sample+'-'+width+'.png'});
+    await reader.close();
+  });
+});
+
+async function openProof(page:Page,title:string){
+  let check='';
+  page.on('dialog', d => d.accept());
+  await page.context().route('http://127.0.0.1:54329/**', async route => {
+    const url = new URL(route.request().url());
+    if(url.pathname.endsWith('/rpc/admin_manuscript_key'))return route.fulfill({json:'a'.repeat(64)});
+    const method = route.request().method();
+    const id = '00000000-0000-0000-0000-000000000001';
+    if (url.pathname.endsWith('/token')) {
+      const exp = Math.floor(Date.now() / 1000) + 3600;
+      const token = [btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' })), btoa(JSON.stringify({ sub: id, exp, role: 'authenticated' })), 'test-signature'].join('.');
+      await route.fulfill({ json: { access_token: token, refresh_token: 'test-refresh', expires_in: 3600, token_type: 'bearer', user: { id, email: 'admin@example.test', aud: 'authenticated', role: 'authenticated' } } });
+    } else if (url.pathname.endsWith('/admin_users')) {
+      await route.fulfill({ json: { user_id: id } });
+    } else if (url.pathname.endsWith('/rpc/admin_draft_action') && method === 'POST') {
+      const a = route.request().postDataJSON();
+      const reply = (json: unknown) => route.fulfill({ json });
+      if(a.action==='key_register')check=a.encrypted_body;
+      if(a.action==='key_register'||a.action==='key_check')return reply(check?{ciphertext:check}:null);
+      if(a.action==='list')return reply([]);
+      if(a.action==='create'||a.action==='autosave'){
+        expect(JSON.stringify(a)).not.toContain(title);
+        return reply({id:a.draft_id,revision:(a.expected_revision??0)+1});
+      }
+      throw Error('Unexpected draft operation');
+    } else await route.fulfill({json:[]});
+  });
+  await page.goto('/admin');
+  await page.locator('input[type=email]').fill('admin@example.test');
+  await page.locator('input[type=password]').fill('test-password');
+  await page.getByRole('button',{name:'ログイン'}).click();
+  await page.getByRole('button',{name:'＋ 新しい原稿'}).click();
+  await expect(page.getByRole('button',{name:'保存',exact:true})).toBeEnabled();
+  await page.getByLabel('タイトル',{exact:true}).fill(title);
+  await page.getByLabel('作者名',{exact:true}).fill('合成作者');
+}

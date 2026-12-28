@@ -62,6 +62,7 @@
   --modal-backdrop: rgba(0,0,0,0.3);
 
   /* タイポグラフィ（スマホ〜4K、投稿・閲覧向け） */
+  --reader-family: "Times New Roman", "MS PGothic", "Osaka", serif;
   --font-root: clamp(16px, 15px + 0.35vw, 21px);
   --line-height-ui: 1.6;
   --line-height-read: 1.75;
@@ -86,7 +87,7 @@ body {
   padding: 0;
   background: var(--body-bg);
   color: var(--text);
-  font-family: "Times New Roman", "MS PGothic", "Osaka", serif;
+  font-family: var(--reader-family);
   font-size: 1rem;
   line-height: var(--line-height-ui);
   word-break: break-word;

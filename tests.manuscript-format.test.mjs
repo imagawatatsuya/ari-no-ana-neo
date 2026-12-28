@@ -41,3 +41,14 @@ test('editor applies and removes format without changing original text', () => {
   const note = '｜漢字[^]の説明\n\n[^漢字]: 注';
   assert.equal(typeof applyFormat(note, 1, 2, '太字'), 'string');
 });
+
+test('maps ruby references and the following prose without skipping a character', () => {
+  for (const ref of ['｜仮説《かせつ》[^]', '｜仮説《かせつ》[@]', '［｜仮説《かせつ》］[@]', '[~id|仮説]']) {
+    const source = 'この' + ref + 'を検証する。';
+    const offsets = previewOffsets(source, 'この仮説を検証する。');
+    assert.ok(offsets);
+    assert.equal(offsets[2], source.indexOf('仮'));
+    assert.equal(offsets[3], source.indexOf('説'));
+    assert.equal(offsets[4], source.indexOf('を'));
+  }
+});
