@@ -530,7 +530,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
         </div>
       </div>
 
-      {mode === 'input' && <NearbyPreview area={area} disabled={isSubmitting || clearing || local.switching} onPreview={switchToPreview} />}
+      {mode === 'input' && <NearbyPreview area={area} pointer={previewReturn.pointer} disabled={isSubmitting || clearing || local.switching} onPreview={switchToPreview} />}
       {mode === 'preview' && <PreviewReturnButton footer disabled={isSubmitting || clearing || local.switching} onReturn={() => returnToEdit()} />}
 
       <div className="post-form-actions">

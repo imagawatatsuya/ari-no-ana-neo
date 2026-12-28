@@ -362,12 +362,13 @@ for (const width of [390,1366]) test('delayed correction and failed refresh ' + 
 });
 
 
-test('管理者原稿の退避・競合・移動と公開結果の照合', async ({ page }) => {
+for (const autosave of [false,true]) test(autosave ? '自動保存の応答待ちでも入力と再プレビュー位置を保持する' : '管理者原稿の退避・競合・移動と公開結果の照合', async ({ page }) => {
   test.setTimeout(100000);
   let check = '', fail = false, conflict = false, published = '', publications = 0;
   let saved: { id: string; body: string; label: string; revision: number; trashedAt?: string } | undefined;
   let moved = 0;
   let oldest = '';
+  let delaySave: (()=>Promise<void>) | undefined;
   let lost = '';
   let retryId = '';
   let attempts = 0;
@@ -395,6 +396,7 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
         case 'create':
         case 'save':
         case 'autosave':
+          if (a.action==='autosave') await delaySave?.();
           if (fail) return route.fulfill({ status: 403, json: { message: 'denied' } });
           saved = { id: a.draft_id, label: a.encrypted_label, body: a.encrypted_body, revision: (saved?.revision ?? 0)+1 };
           if (saved.revision === 1) oldest = saved.body;
@@ -433,6 +435,40 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
   await body.fill('非公開テスト');
   await button('保存').click();
   await expect(button('ごみ箱へ')).toBeEnabled();
+  if(autosave){
+    const near = button('本文の近くからプレビュー');
+    let release!:()=>void;
+    const blocked=new Promise<void>(resolve=>{release=resolve;});
+    let requested=false;
+    delaySave=()=>{requested=true;return blocked;};
+    await body.focus();
+    await expect(near).toBeVisible();
+    await body.dispatchEvent('compositionstart');
+    await expect(near).toBeHidden();
+    await body.dispatchEvent('compositionend');
+    await body.press('End');
+    await body.press('X');
+    await expect.poll(()=>requested,{timeout:15000}).toBe(true);
+    await expect(body).toBeFocused();
+    await body.press('Y');
+    await expect(body).toHaveValue('非公開テストXY');
+    await expect(near).toBeEnabled();
+    await expect(page.locator('.admin-drafts')).toContainText('端末に暗号化して退避済み');
+    release();
+    await expect(button('保存')).toBeEnabled();
+    await expect(body).toBeFocused();
+    await expect(near).toBeVisible();
+    await expect(page.locator('.draft-state')).toContainText('未保存の変更');
+    await expect.poll(()=>saved?.revision,{timeout:15000}).toBe(3);
+    await expect(button('保存')).toBeEnabled();
+    await expect(body).toBeFocused();
+    await near.click();
+    await expect(page.locator('.article-paragraphs')).toContainText('非公開テストXY');
+    await button('作品管理').click();
+    await page.locator('.private-index button').filter({hasText:'合成原稿'}).click();
+    await expect(body).toHaveValue('非公開テストXY');
+    return;
+  }
   await body.fill('復元前の編集中の原稿');
   await button('履歴').click();
   fail = true;
