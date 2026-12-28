@@ -3,8 +3,10 @@
  * ari-preview-editor へは GitHub Actions で自動同期
  */
 import React, { useMemo, useState, useRef, useEffect, useCallback, Fragment } from 'react';
-import { ViewMasked } from '../lib/viewMask';
 import { createPortal } from 'react-dom';
+
+// Standalone previews default to visible. A host can suspend body-level portals.
+export const ViewMasked = React.createContext(false);
 // The original manuscript remains the storage format. Only the exact first
 // line opts into these annotations.
 export const FORMAT_HEADER = '［＃ari:組版V1］';

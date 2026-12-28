@@ -265,8 +265,10 @@ export function usePostDraft(fields: PostDraft, restore: (fields: PostDraft, sen
     } catch { setNotice('救出できませんでした。元のデータは残しています。'); }
     finally { setSwitching(false); }
   }
+  // A previous acknowledgement can still be present before the save effect runs.
+  const displayedStatus: Status = status === 'saved' && saved.current !== serialized ? 'saving' : status;
   const other = rows.find(r=>r.id===(writer.current()?.id ?? 'single'));
-  return { other,delayed,temporary,unknown,blocked: unknown || state.conflict || switching || submitting, damaged,rescue,rejected,submissionId, status, switching, notice, rows, disabled, save, clear, leave, toggle, current: writer.current(),
+  return { other,delayed,temporary,unknown,blocked: unknown || state.conflict || switching || submitting, damaged,rescue,rejected,submissionId, status: displayedStatus, switching, notice, rows, disabled, save, clear, leave, toggle, current: writer.current(),
     choose: async (row: LocalDraft) => {
       const ticket = version.current;
       if (switching || !await leave() || ticket !== version.current) return;

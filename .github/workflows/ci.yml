@@ -37,10 +37,6 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium webkit
       - run: npm run test:e2e
-      - name: Upload failure diagnostics
+      - name: Classify failed browser requests without uploading trace data
         if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-results-${{ matrix.os }}
-          path: test-results/
-          retention-days: 7
+        run: node scripts/classify-browser-failures.mjs

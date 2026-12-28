@@ -1,5 +1,5 @@
 import { LIST_COMMENT_COLUMNS, LIST_NOVEL_COLUMNS, READ_COMMENT_COLUMNS, READ_NOVEL_COLUMNS } from '../../features/novels/novelSummaries';
-import { evictNovelReadCache, novelReadCacheRevision, peekNovelReadCache, writeNovelReadCache } from '../../lib/cache/novelReadCache';
+import { evictNovelReadCache, novelReadCacheRevision } from '../../lib/cache/novelReadCache';
 import { supabase } from '../supabaseClient';
 import { normalizeAuthorIndentMode, type Comment, type Novel, type NovelSummary } from '../../types';
 
@@ -298,23 +298,16 @@ async function fetchNovelForReadFromSupabase(
   }
 
   const comments = mapReadComments(commentsData as CommentReadRow[] | null);
-  if (slot.revision === novelReadCacheRevision(id)) writeNovelReadCache(id, novel, comments);
   return { ok: true, novel, comments };
 }
 
 /** 同一 ID の進行中リクエストを共有し、本文到着時点で onNovel を呼ぶ */
 export function loadNovelForRead(
   id: string,
-  options?: { onNovel?: (novel: Novel) => void; revalidate?: boolean },
+  options?: { onNovel?: (novel: Novel) => void },
 ): Promise<NovelReadResult> {
   if (!supabase) {
     return Promise.resolve({ ok: false, message: 'Supabase が設定されていません。' });
-  }
-
-  const cached = peekNovelReadCache(id);
-  if (cached && !options?.revalidate) {
-    if (options?.onNovel) options.onNovel(cached.novel);
-    return Promise.resolve({ ok: true, novel: cached.novel, comments: cached.comments });
   }
 
   let slot = inflightReads.get(id);
@@ -338,9 +331,4 @@ export function loadNovelForRead(
   }
 
   return slot.promise;
-}
-
-export function prefetchNovelForRead(id: string): void {
-  if (peekNovelReadCache(id)) return;
-  void loadNovelForRead(id).catch(() => { /* Navigation will retry failed prefetches. */ });
 }

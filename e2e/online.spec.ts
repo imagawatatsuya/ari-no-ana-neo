@@ -625,6 +625,7 @@ test('復帰時の古い応答と別タブでの非表示化を分離する', as
   expect(calls).toBe(3);
 });
 
+
 test('明確な拒否では再照合せず原稿を保持する',async({page})=>{
   let probes = 0;
   page.on('dialog', dialog => dialog.accept());
@@ -764,7 +765,10 @@ test('一覧の定期確認とページ離脱後の遅延応答で旧記事を�
   });
   await page.goto('/');
   await expect(page.locator('#root').getByText('古い合成作品')).toBeVisible();
-  await page.clock.fastForward(30_000);
+  await page.evaluate(()=>{
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
   await expect.poll(()=>calls).toBe(2);
   await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
   expect(await page.content()).not.toContain('古い合成作品');
@@ -774,4 +778,6 @@ test('一覧の定期確認とページ離脱後の遅延応答で旧記事を�
   await page.waitForLoadState('networkidle');
   expect(await page.content()).not.toContain('古い合成作品');
   expect(calls).toBe(3);
+  await page.clock.fastForward(30_000);
+  await expect.poll(()=>calls).toBe(4);
 });

@@ -49,7 +49,9 @@ for (const width of [375, 390, 1366]) test('旧原稿の検証移行と保存停
   await expect(page.getByLabel('この端末に保存しない')).toBeChecked();
   await page.getByLabel('この端末に保存しない').click();
   await expect(page.getByLabel('この端末に保存しない')).not.toBeChecked();
+  await expect(page.locator(body)).toHaveValue('　書き出し\n\n末尾');
   await page.locator(body).fill('復元'.repeat(50000));
+  await expect.poll(() => page.locator(body).evaluate((el: HTMLTextAreaElement) => el.value.length)).toBe(100000);
   await expect(page.getByText(/この端末に保存済み/)).toBeVisible();
   await page.reload();
   await expect.poll(() => page.locator(body).evaluate((el: HTMLTextAreaElement) => el.value.length)).toBe(100000);
