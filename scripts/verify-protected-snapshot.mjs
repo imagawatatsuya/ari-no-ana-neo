@@ -37,6 +37,36 @@ async function readProtectedBackup(privateKey, path) {
   return unpackSnapshot(JSON.parse(data));
 }
 
+async function recoverKeys(backup,privateKey){
+  const keys=new Map();
+  for(const row of backup.keyring){
+    const message=await pgp.readMessage({binaryMessage:new Uint8Array(Buffer.from(row.wrapped,'base64'))});
+    const {owner,secret}=JSON.parse((await pgp.decrypt({message,decryptionKeys:privateKey})).data);
+    if(owner!==row.owner_id || keys.has(owner) || !/^[a-f0-9]{64}$/.test(secret) ||
+       row.digest!=='\\x'+createHash('sha256').update(secret).digest('hex'))throw Error();
+    keys.set(owner,secret);
+  }
+  assert.deepEqual([...keys.keys()].sort(),[...backup.auth_ids].sort());
+  return keys;
+}
+
+async function verifyManaged(backup,privateKey,strict){
+  const keys=await recoverKeys(backup,privateKey);
+  const {unsealDraft}=await import('../lib/adminDraftCrypto.ts');
+  for(const d of backup.drafts){
+    const key=keys.get(d.owner_id);
+    for(const row of [d,...backup.revisions.filter(r=>r.draft_id===d.id)]){
+      if(!row.ciphertext.startsWith('ari2:') && !strict)continue;
+      if(!row.ciphertext.startsWith('ari2:')||!row.label_ciphertext.startsWith('ari2:'))throw Error();
+      const context=kind=>JSON.stringify(['ari-draft-v1',d.owner_id,d.id,kind]);
+      const body=await unsealDraft(row.ciphertext,key,context('body'));
+      if(body.title!==await unsealDraft(row.label_ciphertext,key,context('label')))throw Error();
+    }
+  }
+  for(const row of backup.correction_backups)if(row.ciphertext.startsWith('ari2:'))
+    await unsealDraft(row.ciphertext,keys.get(row.owner_id),JSON.stringify(['ari-correction-v1',row.novel_id,row.operation_id]));
+}
+
 async function verify() {
   const key = await readKey();
   const current = await readProtectedBackup(key, process.argv[3]);
@@ -54,11 +84,16 @@ async function verify() {
     if (flag === '--previous' && args[++i] && !args[i].startsWith('--')) continue;
     if (mode !== 'archive') throw Error();
     if (flag === '--latest') mode = 'latest';
-    else if (flag === '--migration' && ['v14-v15','v15-v16','v16-v17'].includes(args[i+1])) mode = args[++i];
+    else if (flag === '--migration' && ['v14-v15','v15-v16','v16-v17','v17-v18'].includes(args[i+1])) mode = args[++i];
     else throw Error();
   }
   const strict = mode.startsWith('v');
   const version = verifyHistory(backup, mode, previous?.data);
+  if(version==='v18'){
+    await verifyManaged(backup,key,mode==='latest');
+    if(mode==='v17-v18' && differences.keyring?.added===backup.admin_users.length &&
+       !differences.keyring.changed && !differences.keyring.missing)delete differences.keyring;
+  }
   if (previous) {
     verifyHistory(previous.data);
     if (strict) await rehearse(previous.data,previous.data);

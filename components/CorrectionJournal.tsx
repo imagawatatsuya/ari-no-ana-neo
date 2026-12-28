@@ -1,3 +1,5 @@
+import {legacyRecovery} from '../lib/legacyRecovery';
+import {managedKey} from '../lib/managedKeys';
 import { adminDetail } from '../services/adminArticles';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { journal, type RecordVersion } from '../lib/draftJournal';
@@ -28,7 +30,11 @@ export function CorrectionJournal({ owner, novel, fields, dirty, area, checkpoin
   useLayoutEffect(() => { resumed.current = null; }, []);
   const [secret, setSecret] = useState(initial?.password || '');
   const [savedAt,setSavedAt] = useState('');
-  const [input, setInput] = useState('');
+  useEffect(()=>{
+    let live=true;
+    if(!secret)void managedKey(owner).then(key=>{if(live)setSecret(key);},()=>{if(live)setStatus('鍵の取得失敗・未退避');});
+    return ()=>{live=false;};
+  },[owner,secret]);
   const [status, setStatus] = useState('');
   const position = useRef(initial ? {start:initial.copy.start,end:initial.copy.end,scroll:initial.copy.scroll} : {start:0,end:0,scroll:0});
   const serial = useRef(0);
@@ -96,10 +102,7 @@ export function CorrectionJournal({ owner, novel, fields, dirty, area, checkpoin
     };
   }, [secret, fields, dirty, preview, marginIndex]);
   return <div className="correction-indicator">
-    {!secret && <details><summary>○ 未退避・校正の自動退避を有効にする</summary>
-      <label>退避用パスフレーズ（16文字以上）<input type="password" autoComplete="off" value={input} onChange={e => setInput(e.target.value)} /></label>
-      <button type="button" disabled={input.length < 16} onClick={() => { setSecret(input); setInput(''); }}>暗号化して退避を開始</button>
-    </details>}
+    {!secret && !status && <small>自動退避を準備中</small>}
     <small role="status">{status.endsWith('退避済み') && '✓ '}<span>{status || (secret ? '自動退避オン' : '')}</span>{status.endsWith('退避済み') && ' '+savedAt}</small>
   </div>;
 }
@@ -108,7 +111,6 @@ export function CorrectionCopies({owner, novels, resume}: {
   owner: string; novels: Novel[]; resume: (novel: Novel, copy: Copy, password:string) => void;
 }) {
   const [rows,setRows] = useState<Row[]>([]);
-  const [password,setPassword] = useState('');
   const [opened,setOpened] = useState<{article?:Novel; row: Row; copy: Copy; done: boolean; password:string}>();
   const [message,setMessage] = useState('');
   const [busy,setBusy] = useState(false);
@@ -127,8 +129,10 @@ export function CorrectionCopies({owner, novels, resume}: {
     if (!supabase) return;
     setBusy(true); setOpened(undefined); setMessage('');
     try {
-      const copy = await unsealDraft<Copy>(row.ciphertext, password,
+      const password=await managedKey(owner);
+      const read=(key:string)=>unsealDraft<Copy>(row.ciphertext,key,
         JSON.stringify(['ari-recovery-v1',scope(owner),row.id,row.version,row.updated]));
+      const copy=await read(password).catch(e=>{if(!mounted.current)throw e;return legacyRecovery(read);});
       const {data:{session}} = await supabase.auth.getSession();
       if (!session || session.user.id !== owner) throw new Error();
       const membership = await supabase.from('admin_users').select('user_id').eq('user_id',owner)
@@ -156,16 +160,15 @@ export function CorrectionCopies({owner, novels, resume}: {
       const summary = novels.find(n=>n.id===copy.id);
       const article = summary ? await adminDetail(owner,summary) : undefined;
       if (mounted.current) setOpened({row,copy,done,password,article});
-    } catch { setMessage('解除できません。管理者とパスフレーズを確認してください。'); }
-    finally { setBusy(false); setPassword(''); }
+    } catch { setMessage('解除できません。管理者と接続を確認してください。'); }
+    finally { setBusy(false); }
   }
   const current = opened?.article;
   const same = current && JSON.stringify(correctionSnapshot(current)) === JSON.stringify(opened?.copy.base);
   if (!rows.length) return message ? <p>{message}</p> : null;
   return <section className="correction-journal" aria-label="退避した校正">
     <strong>退避した校正（{rows.length}件）</strong>
-    <label>退避を解除するパスフレーズ<input type="password" value={password} autoComplete="off" onChange={e => setPassword(e.target.value)} /></label>
-    {rows.map((row,i) => <button type="button" key={row.id} disabled={busy || !password} onClick={() => void compare(row)}>
+    {rows.map((row,i) => <button type="button" key={row.id} disabled={busy} onClick={() => void compare(row)}>
       {i+1}　{new Date(row.updated).toLocaleString()}　内容を比較</button>)}
     <p role="status">{message}</p>
     {opened && <>

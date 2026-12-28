@@ -1986,3 +1986,16 @@ select:focus-visible {
   padding:8px 14px; animation:bookmark-dismiss 2s forwards;
 }
 @keyframes bookmark-dismiss { 0%,80%{opacity:1} 100%{opacity:0;visibility:hidden} }
+
+.private-index { margin-block: .5rem 1rem; border:1px solid #80808066; border-radius:12px; overflow:hidden; }
+.private-index header,.private-index>div>button {display:flex; align-items:center; justify-content:space-between; gap:.6rem; padding: .4rem .8rem; flex-wrap:wrap}
+.private-index>div {max-height:min(38vh,24rem); overflow:auto}
+.private-index button {background:transparent;color:inherit;font:inherit;border:none;cursor:pointer;min-height:44px}
+.private-index header button {font-size:.875rem;text-decoration:underline;text-underline-offset:.2em}
+.private-index>div>button {width:100%;text-align:left;border-top:1px solid #80808044;flex-wrap:nowrap}
+.private-index button:is(:hover,:focus-visible) {background:#528de525;outline-offset:-3px}
+.private-index strong {overflow-wrap:anywhere;flex:1}
+.private-index small,.private-index time {font-size:.8rem}
+.private-index small {background:#528de51c;border-radius:.4rem;padding:.25rem}
+.private-index p {margin:.5rem .8rem}
+@media(max-width:480px){.private-index>div>button {display:grid;grid-template-columns:auto 1fr auto;gap:.25rem .6rem}.private-index time{grid-column:2}.private-index span{grid-column:3;grid-row:1/3}}

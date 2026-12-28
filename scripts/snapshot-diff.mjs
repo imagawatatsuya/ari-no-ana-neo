@@ -1,5 +1,6 @@
 // Aggregate only. Never include IDs, plaintext or ciphertext in reports.
 const identity = {
+  keyring:['owner_id'],legacy_copies:['owner_id','kind','source_id'],
   novels:['id'], comments:['id'], admin_users:['user_id'], drafts:['id'],
   key_checks:['owner_id'], revisions:['draft_id','revision'],
   operations:['owner_id','operation_id'], correction_backups:['owner_id','operation_id'],

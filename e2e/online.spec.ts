@@ -4,6 +4,7 @@ test('online admin checks membership and clears hidden reads after logout', asyn
   let administrator = false;
   await page.context().route('http://127.0.0.1:54329/**', async (route) => {
     const url = new URL(route.request().url());
+    if(url.pathname.endsWith('/rpc/admin_manuscript_key'))return route.fulfill({json:'a'.repeat(64)});
     if (url.pathname.endsWith('/token')) {
       const { email } = route.request().postDataJSON();
       administrator = email === 'admin@example.test';
@@ -36,7 +37,8 @@ test('online admin checks membership and clears hidden reads after logout', asyn
   await expect(page.getByRole('button', { name: 'ログアウト', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'アリの穴NEO', exact: true }).click();
   await page.getByRole('link',{name:/新しい原稿/}).click();
-  await expect(page.getByLabel('解除用パスフレーズ')).toBeVisible();
+  await expect(page.locator('.admin-drafts textarea[aria-label=本文]')).toBeVisible();
+  await expect(page.locator('input[type=password]')).toHaveCount(0);
   await expect(page.locator('.post-form')).toHaveCount(0);
   await page.getByRole('link', { name: 'アリの穴NEO', exact: true }).click();
   // Change route without reloading the application, so the cache stays in scope.
@@ -63,6 +65,7 @@ test('online reader revalidates edits, comments and visibility across visits', a
   let reads = 0, increments = 0;
   await page.route('http://127.0.0.1:54329/**', async (route) => {
     const url = new URL(route.request().url());
+    if(url.pathname.endsWith('/rpc/admin_manuscript_key'))return route.fulfill({json:'a'.repeat(64)});
     const novel = { id: 'online-1', title, author: '作者', body: '公開本文です。', date: '2026-01-01T00:00:00Z', view_count: 0, is_hidden: false, is_ryuseigai: isRyuseigai, author_indent_mode: 'raw', author_message: null, description: null, trip: null };
     if (url.pathname.endsWith('/rpc/list_public_novels')) {
       await route.fulfill({ json: hidden ? [] : [{ ...novel, total_count: 1, comment_count: comments.length, vote_count: 0, vote_sum: 0 }] });
@@ -173,6 +176,7 @@ test('only the original administrator can resume an interrupted correction', asy
   let account = 1;
   await page.context().route('http://127.0.0.1:54329/**', async route => {
     const url = new URL(route.request().url());
+    if(url.pathname.endsWith('/rpc/admin_manuscript_key'))return route.fulfill({json:'a'.repeat(64)});
     const id = '00000000-0000-0000-0000-00000000000' + account;
     if (url.pathname.endsWith('/token')) {
       const exp = Math.floor(Date.now() / 1000) + 3600;
@@ -203,9 +207,6 @@ test('only the original administrator can resume an interrupted correction', asy
     await expect(page.locator('#admin-edit-body')).toHaveCount(0);
   };
   await page.getByRole('button', {name:'対象作品 を編集'}).click();
-  await page.getByText(/校正の自動退避を有効/).click();
-  await page.getByLabel('退避用パスフレーズ').fill('only-for-test-recovery');
-  await page.getByText('暗号化して退避を開始').click();
   await page.locator('#admin-edit-body').fill('未保存の入力');
   await page.locator('#admin-edit-body').evaluate((el:HTMLTextAreaElement)=>el.setSelectionRange(1,4));
   await expect(page.getByText('端末に暗号化して退避済み')).toBeVisible();
@@ -221,7 +222,6 @@ test('only the original administrator can resume an interrupted correction', asy
   expect(stored).not.toContain('未保存の入力');
   expect(stored).not.toContain('only-for-test-recovery');
   await page.reload();
-  await page.getByLabel('退避を解除するパスフレーズ').fill('only-for-test-recovery');
   await page.getByRole('button',{name:/内容を比較/}).click();
   await page.getByRole('button',{name:'校正を再開',exact:true}).click();
   await expect(page.locator('#admin-edit-body')).toHaveValue('未保存の入力');
@@ -242,6 +242,7 @@ test('failed admin save and state change retain the current data', async ({ page
   let writes = 0;
   await page.context().route('http://127.0.0.1:54329/**', async route => {
     const url = new URL(route.request().url());
+    if(url.pathname.endsWith('/rpc/admin_manuscript_key'))return route.fulfill({json:'a'.repeat(64)});
     const method = route.request().method();
     const id = '00000000-0000-0000-0000-000000000001';
     if (url.pathname.endsWith('/token')) {
@@ -269,7 +270,6 @@ test('failed admin save and state change retain the current data', async ({ page
   await page.getByRole('button', { name: '対象作品 を編集' }).click();
   await page.getByRole('textbox', { name: 'タイトル', exact: true }).fill('保持する変更');
   await page.getByRole('button', { name: '変更差分を確認' }).click();
-  await page.getByLabel('復元用の暗号化パスフレーズ').fill('test-only-backup-passphrase');
   await page.getByRole('button', { name: '暗号化バックアップを作成して反映' }).click();
   const correction = page.getByRole('region', { name: '安全な校正反映' });
   await expect(correction.getByRole('status')).toContainText('結果を確認できません');
@@ -297,6 +297,7 @@ for (const width of [390,1366]) test('delayed correction and failed refresh ' + 
   let writes = 0;
   await page.context().route('http://127.0.0.1:54329/**', async route => {
     const url = new URL(route.request().url());
+    if(url.pathname.endsWith('/rpc/admin_manuscript_key'))return route.fulfill({json:'a'.repeat(64)});
     const method = route.request().method();
     const id = '00000000-0000-0000-0000-000000000001';
     if (url.pathname.endsWith('/token')) {
@@ -330,12 +331,11 @@ for (const width of [390,1366]) test('delayed correction and failed refresh ' + 
   } else await page.getByRole('button', { name: '対象作品 を編集' }).click();
   await page.getByRole('textbox', { name: 'タイトル', exact: true }).fill('保持する変更');
   await page.getByRole('button', { name: '変更差分を確認' }).click();
-  await page.getByLabel('復元用の暗号化パスフレーズ').fill('test-only-backup-passphrase');
   await page.getByRole('button', { name: '暗号化バックアップを作成して反映' }).click();
   await expect.poll(() => writes).toBe(1);
   await expect(page.locator('#admin-edit-body')).toBeDisabled();
   await expect(page.getByRole('button',{name:'キャンセル'})).toBeDisabled();
-  await page.getByRole('button',{name:'＋ 自分の原稿'}).click();
+  await page.getByRole('button',{name:'＋ 新しい原稿'}).click();
   await expect(page.locator('#admin-edit-body')).toBeVisible();
   unblock();
   await expect(page.getByText(/反映済みです/)).toBeVisible();
@@ -351,7 +351,6 @@ for (const width of [390,1366]) test('delayed correction and failed refresh ' + 
   await page.getByText('校正前のバックアップを開く').click();
   await page.getByLabel('記事 ID').fill('n1');
   await page.getByLabel('操作番号').fill(operation);
-  await page.getByLabel('復元用パスフレーズ',{exact:true}).fill('test-only-backup-passphrase');
   page.once('dialog', d => d.dismiss());
   await page.getByRole('button',{name:'復元候補を開く'}).click();
   await expect(page.getByText('現在の編集内容を保持しました。')).toBeVisible();
@@ -375,6 +374,7 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
   page.on('dialog', d => d.accept());
   await page.context().route('http://127.0.0.1:54329/**', async route => {
     const url = new URL(route.request().url());
+    if(url.pathname.endsWith('/rpc/admin_manuscript_key'))return route.fulfill({json:'a'.repeat(64)});
     const method = route.request().method();
     const id = '00000000-0000-0000-0000-000000000001';
     if (url.pathname.endsWith('/token')) {
@@ -421,11 +421,10 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await button('ログイン').click();
   const unlock = async () => {
-    await page.getByLabel('解除用パスフレーズ').fill('synthetic-only-123456');
-    await button('原稿を開く').click();
+    await expect(page.locator('input[type=password]')).toHaveCount(0);
     await expect(button('保存')).toBeEnabled({ timeout: 15000 });
   };
-  await button('＋ 自分の原稿').click();
+  await button('＋ 新しい原稿').click();
   await unlock();
   await expect(button('履歴から救出')).toBeVisible();
   const body = page.locator('.admin-drafts textarea[aria-label="本文"]');
@@ -476,7 +475,7 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
   expect(stored).toContain('PGP MESSAGE');
   expect(stored).not.toMatch(/未保存テスト|合成原稿|synthetic-only/);
   await page.reload();
-  await button('＋ 自分の原稿').click();
+  await button('＋ 新しい原稿').click();
   await unlock();
   await expect(button('内容を比較')).toHaveCount(3);
   for (const compare of await button('内容を比較').all()) {
@@ -515,7 +514,7 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
     localStorage.setItem(key.slice(0,key.lastIndexOf(':'))+':broken','damaged');
   });
   await page.reload();
-  await button('＋ 自分の原稿').click();
+  await button('＋ 新しい原稿').click();
   await unlock();
   await expect(page.getByText(/公開済みであることを確認しました/)).toBeVisible();
   await expect(page.getByText(/公開記録を確認できません/)).toBeVisible();
@@ -720,6 +719,7 @@ for (const width of [390,1366]) test('ゴミ箱から非表示に復元 '+width,
   const operations:string[]=[];
   await page.context().route('http://127.0.0.1:54329/**', async route => {
     const url = new URL(route.request().url());
+    if(url.pathname.endsWith('/rpc/admin_manuscript_key'))return route.fulfill({json:'a'.repeat(64)});
     const method = route.request().method();
     const id = '00000000-0000-0000-0000-000000000001';
     if (url.pathname.endsWith('/token')) {

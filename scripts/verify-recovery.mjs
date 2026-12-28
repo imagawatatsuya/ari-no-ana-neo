@@ -10,14 +10,14 @@ export const migrations = [
   '20261222000000_admin_drafts','20261223000000_safe_admin_mutations','20261225000000_safe_corrections',
   '20261226000000_publication_lint','20261227000000_require_correction_backup',
   '20261228000000_canonical_notes','20261229000000_compatible_edits','20261230000000_editorial_guardrails','20261231000000_publishing_safety',
-  '20270101000000_receipt_integrity',
+  '20270101000000_receipt_integrity','20270102000000_managed_manuscripts',
 ];
 const appTables = ['admin_users','novels','comments'];
 const privateTables = ['key_checks','drafts','revisions','operations','correction_backups'];
 const file = path => readFile(new URL('../'+path,import.meta.url),'utf8');
 
 // Pin both ends independently of the snapshot. Only explicitly rehearsed transitions are valid.
-const versions = { v14: 10, v15: 11, v16: 12, v17: 13 };
+const versions = { v14: 10, v15: 11, v16: 12, v17: 13, v18: 14 };
 export function verifyHistory(data, mode = 'archive', previous) {
   const version = Object.keys(versions).find(k => versions[k] === data.history.length);
   if (!version || (version !== 'v14') !== Array.isArray(data.article_events)) throw Error();
@@ -28,7 +28,7 @@ export function verifyHistory(data, mode = 'archive', previous) {
   exact(data, versions[version]);
   if (mode === 'latest') exact(data, migrations.length);
   else if (mode !== 'archive') {
-    if (!previous || !['v14-v15','v15-v16','v16-v17'].includes(mode) ||
+    if (!previous || !['v14-v15','v15-v16','v16-v17','v17-v18'].includes(mode) ||
         mode !== verifyHistory(previous) + '-' + version) throw Error();
   }
   return version;
@@ -36,7 +36,7 @@ export function verifyHistory(data, mode = 'archive', previous) {
 
 export async function rehearse(app, encrypted) {
   if (app.auth_ids !== undefined) assert.deepEqual([...app.auth_ids].sort(),app.admin_users.map(r=>r.user_id).sort());
-  const legacyEvents = !app.history?.includes(migrations.at(-1));
+  const legacyEvents = !app.history?.includes(migrations[12]);
   const modern = Object.hasOwn(encrypted,'article_events');
   if (app.history !== undefined) verifyHistory({ ...encrypted, history: app.history });
   const db = new PGlite();
@@ -64,6 +64,7 @@ export async function rehearse(app, encrypted) {
     for (const row of app.admin_users) await db.query('insert into auth.users values($1)',[row.user_id]);
     for (const table of appTables) await restore('public.'+table,modern && table==='novels'
       ? app.novels.map(({revision,trashed_at,...original})=>original) : app[table],true);
+    await db.exec("create schema vault;create table vault.decrypted_secrets(id uuid,decrypted_secret text);");
     for (const migration of migrations) await db.exec(await file('supabase/migrations/'+migration+'.sql'));
     if (modern) {
       await db.exec('alter table public.novels disable trigger user');
@@ -78,10 +79,13 @@ export async function rehearse(app, encrypted) {
         : encrypted[table],true);
       await truth("select not has_table_privilege('anon','draft_internal."+table+"','select') and not has_table_privilege('authenticated','draft_internal."+table+"','select') as ok");
     }
+    for(const table of ['keyring','legacy_copies']) {
+      if(app.history?.includes(migrations[13])) await restore('draft_internal.'+table,encrypted[table],true);
+    }
     await verifyRelationships(db);
     await truth('select not exists(select from draft_internal.article_events group by owner_id,operation_id having count(distinct action)>1 or count(distinct created_at)>1 or (count(batch_size)>0 and (count(*)<>count(batch_size) or min(batch_size)<>count(*) or max(batch_size)<>count(*)))) as ok');
     await truth('select not exists(select owner_id from draft_internal.article_events except select user_id from public.admin_users) as ok');
-    await truth('select public.security_health() and public.editorial_schema_ready_v17() as ok');
+    await truth('select public.security_health() and public.editorial_schema_ready_v18() as ok');
     await db.exec('set role anon');
     await truth('select not exists(select 1 from public.novels where is_hidden) as ok');
     await truth('select not exists(select 1 from public.comments c where not exists(select 1 from public.novels n where n.id=c.novel_id)) as ok');

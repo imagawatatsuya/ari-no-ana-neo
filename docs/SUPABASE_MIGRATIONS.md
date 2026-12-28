@@ -30,6 +30,10 @@ SQLは [supabase/migrations](../supabase/migrations) にあります。対象の
 16. `20261231000000_publishing_safety.sql`
 17. `20270101000000_receipt_integrity.sql`
 
+18. `20270102000000_managed_manuscripts.sql`
+
+18の前に旧取得SQLでバックアップを保全します。Vaultを確認し、scripts/provision-manuscripts.sql.in の __PUBLIC_KEY__ を保管済みのバックアップ公開鍵で置換して、初回だけ18の notify 直前に挿入します。適用直後に新しい取得SQLで保存し、--previous と --migration v17-v18 で照合します。旧下書きは本文・題名・全版を隔離端末で復号、再暗号化し照合します。所有者、版、元の各暗号文の一致を条件に旧暗号文を legacy_copies に保存し、同じトランザクションで切り替えます。再取得後に --latest で復号まで検証してください。旧校正控えは個別に復元できます。旧クライアントでの書き込みを停止するため、同じ保守時間内に画面を更新します。
+
 ## 配信前の確認
 
 8で暗号化下書き、9で管理操作、10で校正バックアップ、11で公開時の点検、12で旧更新経路の拒否を有効にします。13で旧注釈の新規公開と空の書式を拒否します。14で既存記事の校正と長文の上限判定を更新します。本文の上限は同一トランザクション内で制約からトリガーに移します。15で版番号、ゴミ箱、管理一覧の取得と操作履歴を追加します。移行前に旧版の暗号化バックアップを隔離復元してください。移行後は新しい取得用SQLで操作履歴も保存します。16は管理セッションを照合し、操作番号の再利用を拒否します。管理者本人の操作履歴を読み取る関数も追加します。17は操作後の版と状態、一括件数を保存します。旧記録の新しい列は空欄のまま維持します。10〜17で既存記事の本文は変更しません。12以降、旧画面からの更新は拒否されるため、画面も同じ保守時間内に配信します。
@@ -38,7 +42,7 @@ SQLは [supabase/migrations](../supabase/migrations) にあります。対象の
 select version from private.app_migrations order by version;
 select public.security_health() as security_ok,
        public.correction_schema_ready() as correction_ok,
-       public.editorial_schema_ready_v17() as editorial_ok;
+       public.editorial_schema_ready_v18() as editorial_ok;
 ```
 
 **15までの適用履歴と三つのtrueを確認します。** 11にも同名の準備確認関数があるため、真偽値だけで13の適用を判断できません。履歴が不足する場合や基準が一致しない場合は配信を止め、差分を調べます。基準の上書きや移行の再実行で解消しないでください。

@@ -11,6 +11,8 @@ select encode(extensions.pgp_pub_encrypt(jsonb_build_object(
  'novels',coalesce((select jsonb_agg(to_jsonb(t)) from public.novels t),'[]'::jsonb),
  'comments',coalesce((select jsonb_agg(to_jsonb(t)) from public.comments t),'[]'::jsonb),
  'admin_users',coalesce((select jsonb_agg(to_jsonb(t)) from public.admin_users t),'[]'::jsonb),
+ 'keyring',coalesce((select jsonb_agg(to_jsonb(t)) from draft_internal.keyring t),'[]'::jsonb),
+ 'legacy_copies',coalesce((select jsonb_agg(to_jsonb(t)) from draft_internal.legacy_copies t),'[]'::jsonb),
  'drafts',coalesce((select jsonb_agg(to_jsonb(t)) from draft_internal.drafts t),'[]'::jsonb),
  'revisions',coalesce((select jsonb_agg(to_jsonb(t)) from draft_internal.revisions t),'[]'::jsonb),
  'operations',coalesce((select jsonb_agg(to_jsonb(t)) from draft_internal.operations t),'[]'::jsonb),
