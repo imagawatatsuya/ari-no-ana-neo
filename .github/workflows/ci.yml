@@ -22,6 +22,9 @@ jobs:
             runner: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -33,6 +36,17 @@ jobs:
           git config --global --add url."https://github.com/".insteadOf "git@github.com:"
       - run: npm ci
       - run: npm audit --audit-level=moderate
+      - name: Checkout pinned editor for shared input checks
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: imagawatatsuya/ari-preview-editor
+          ref: f71ac762ae4a62a02362f566840f8510a8096993
+          path: .e2e/editor-check
+          persist-credentials: false
+      - name: Verify shared editor imports and assets
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        run: node scripts/check-editor-sync.mjs '${{ github.event.pull_request.base.sha }}'
       - run: npm test
       - run: npm run build
       - run: node scripts/check-release.mjs
