@@ -281,10 +281,9 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
           </button>
         </div>
       </div>
-      {bookmarkFeedback && <div className="reader-bookmark-status bookmark-feedback" role="status">{bookmarkFeedback}</div>}
-      {bookmarkResumeMessage && (
-        <div className="reader-bookmark-status" role="status" aria-live="polite">
-          {bookmarkResumeMessage}
+      {(bookmarkResumeMessage || bookmarkFeedback) && (
+        <div className={bookmarkResumeMessage?'reader-bookmark-status':'reader-bookmark-status bookmark-feedback'} role="status" aria-live="polite">
+          {bookmarkResumeMessage || bookmarkFeedback}
         </div>
       )}
 
