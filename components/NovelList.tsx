@@ -3,12 +3,16 @@ import { NovelListState } from '../types';
 import { formatStarRatingFromAggregate, formatDate, isNewNovel } from '../utils';
 import { navigate } from '../router';
 
-const openNovel = (id: string) => navigate(`/read/${id}`);
+let returnRow: {href:string;top:number}|undefined;
+const openNovel = (id:string,row:HTMLElement) => {
+  returnRow={href:row.dataset.homeWorkHref!,top:row.getBoundingClientRect().top};
+  navigate('/read/'+encodeURIComponent(id));
+};
 
-const handleEntryKeyDown = (id: string, e: React.KeyboardEvent) => {
+const handleEntryKeyDown = (id: string, e: React.KeyboardEvent<HTMLElement>) => {
   if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault();
-    openNovel(id);
+    openNovel(id,e.currentTarget);
   }
 };
 
@@ -19,6 +23,16 @@ interface NovelListProps {
 }
 
 export const NovelList: React.FC<NovelListProps> = ({ state, onRetry, onPrefetch }) => {
+  React.useLayoutEffect(()=>{
+    if(!returnRow || state.status==='loading')return;
+    const saved=returnRow;
+    returnRow=undefined;
+    const row=Array.from(document.querySelectorAll<HTMLElement>('[data-home-work-href]'))
+      .find(el=>el.dataset.homeWorkHref===saved.href);
+    if(!row || (document.activeElement!==document.body && document.activeElement!==row))return;
+    row.focus({preventScroll:true});
+    window.scrollBy(0,row.getBoundingClientRect().top-Math.max(0,Math.min(saved.top,innerHeight-row.offsetHeight)));
+  },[state]);
   if (state.status === 'loading') {
     return (
       <div
@@ -93,7 +107,7 @@ export const NovelList: React.FC<NovelListProps> = ({ state, onRetry, onPrefetch
               key={novel.id}
               className="entry-group"
               data-home-work-href={`/read/${encodeURIComponent(novel.id)}`}
-              onClick={() => openNovel(novel.id)}
+              onClick={event => openNovel(novel.id,event.currentTarget)}
               onPointerEnter={() => onPrefetch?.(novel.id)}
               onFocus={() => onPrefetch?.(novel.id)}
               onKeyDown={(e) => handleEntryKeyDown(novel.id, e)}
@@ -116,7 +130,7 @@ export const NovelList: React.FC<NovelListProps> = ({ state, onRetry, onPrefetch
               </tr>
               <tr className="entry-meta-row">
                 <td colSpan={4}>
-                  ［ {novel.commentCount} 件 ］ {novel.author}
+                  <span className="entry-mobile-comments">［ {novel.commentCount} 件 ］</span> {novel.author}
                   {isNewNovel(novel.date) && <span className="entry-new-badge">NEW!</span>}
                 </td>
               </tr>

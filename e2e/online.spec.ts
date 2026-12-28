@@ -792,3 +792,5 @@ test('一覧の定期確認とページ離脱後の遅延応答で旧記事を�
   await page.clock.fastForward(30_000);
   await expect.poll(()=>calls).toBe(4);
 });
+
+import './draft-cost';

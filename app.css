@@ -1973,3 +1973,16 @@ select:focus-visible {
 .receipt-list li { padding-block: .65rem; border-bottom: 1px solid currentColor; overflow-wrap: anywhere; }
 .receipt-list summary { cursor: pointer; padding-block: .4rem; }
 .receipt-list details > div { margin-block: .6rem; }
+
+@media(min-width:641px){ .entry-mobile-comments { display:none; } }
+.entry-group:focus .entry-title-link { text-decoration:underline; text-underline-offset:.2em; }
+.post-intro { margin-block:.5rem; line-height:1.7; }
+.draft-storage { padding-block:.5rem; border-block:1px solid var(--border-color, #8888); }
+.draft-storage label { display:inline-flex; align-items:center; min-height:44px; }
+.draft-storage button,.draft-storage summary { min-height:44px; }
+.reader-bookmark-status.bookmark-feedback {
+  position:fixed; z-index:8; pointer-events:none; inset:auto 50% max(16px,env(safe-area-inset-bottom)) auto;
+  transform:translateX(50%); width:max-content; max-width:90vw; border-radius:8px; background:#222; color:white;
+  padding:8px 14px; animation:bookmark-dismiss 2s forwards;
+}
+@keyframes bookmark-dismiss { 0%,80%{opacity:1} 100%{opacity:0;visibility:hidden} }

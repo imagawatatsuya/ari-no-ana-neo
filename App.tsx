@@ -1170,7 +1170,7 @@ const App: React.FC = () => {
         )}
         {view === 'admin' && isAdminAuthenticated && (
           <Suspense fallback={<ViewFallback />}>
-            <div className="admin-layout"><aside className="admin-sidebar">
+            <div className={showAdminDrafts?"admin-layout writing":"admin-layout"}><aside className="admin-sidebar">
             <button className="admin-primary" type="button" disabled={!isSupabaseMode || !authUserId} onClick={() => void leaveDrafts(() => setShowAdminDrafts(true))}>＋ 自分の原稿</button>
             <button type="button" className="classic-button"
               onClick={() => void leaveDrafts(() => setShowAdminDrafts(false))} aria-current={!showAdminDrafts ? 'page' : undefined}>作品管理</button>

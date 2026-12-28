@@ -339,6 +339,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
                 <td>
                   <input
                     type="text"
+                    aria-label="タイトル"
                     value={title}
                     onChange={(e) => {
                       setTitle(e.target.value);
@@ -362,6 +363,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
                 <td>
                   <input
                     type="text"
+                    aria-label="名前"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     maxLength={MAX_NAME}
@@ -380,6 +382,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
                 <td>
                   <input
                     type="text"
+                    aria-label="副題"
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     maxLength={MAX_DESCRIPTION}
@@ -393,6 +396,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
                 <td className="form-label">作者からのメッセージ</td>
                 <td>
                   <textarea
+                    aria-label="作者からのメッセージ"
                     value={authorMessage}
                     onChange={(e) => setAuthorMessage(e.target.value)}
                     maxLength={MAX_AUTHOR_MESSAGE}

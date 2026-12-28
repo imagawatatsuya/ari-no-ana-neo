@@ -13,6 +13,8 @@ for (const width of [375, 1366]) {
       await expect(body).toBeFocused();
       await panel.getByRole('button', { name: '次の指摘' }).click();
       await expect(panel).toContainText('抑止力');
+      await expect(body).toBeFocused();
+      expect(await body.evaluate((el:HTMLTextAreaElement)=>el.value.slice(el.selectionStart,el.selectionEnd))).toContain('抑止力');
       await body.fill('｜情報アーキテクチャ[^]\n\n[^情報アーキテクチャ]: 説明A');
       await expect(panel).toHaveCount(0);
     });
