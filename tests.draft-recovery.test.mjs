@@ -83,3 +83,16 @@ test('discard exact sealed replicas, preserve different versions and refuse conf
   assert.equal(db.version,'v2');
   assert.equal((await recoveries('sim')).rows.length,1);
 });
+
+test('portable emergency draft contains no plaintext and requires the original owner and passphrase',async()=>{
+  const {exportRescue,importRescue,rescueLimit}=await import('./lib/draftRescue.ts');
+  const fields={...emptyDraft(),title:'synthetic-title',body:'校正中。\n\n末尾。'};
+  const key=crypto.randomUUID();
+  const file=await exportRescue(fields,'owner-a',key);
+  assert.doesNotMatch(file,/synthetic-title|owner-a|校正中/);
+  assert.deepEqual(await importRescue(file,'owner-a',key),fields);
+  await assert.rejects(importRescue(file,'owner-b',key));
+  await assert.rejects(importRescue(file,'owner-a','incorrect'));
+  await assert.rejects(importRescue(file.slice(0,70),'owner-a',key));
+  await assert.rejects(importRescue('x'.repeat(rescueLimit+1),'owner-a',key));
+});

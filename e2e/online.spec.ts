@@ -454,6 +454,11 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
   await expect(page.getByText(/自動保存を一時停止/)).toBeVisible();
   expect(moved).toBe(0);
   await expect(body).toHaveValue('未保存テスト');
+  const rescue=page.waitForEvent('download');
+  await button('暗号化して救出').click();
+  const file=await rescue;
+  expect(file.suggestedFilename()).toMatch(/^ari-rescue-[a-f0-9-]+\.asc$/);
+  await expect(button('救出ファイルを開く')).toBeDisabled();
   await button('施錠する').click();
   await expect(page.getByText(/端末に暗号化して退避済み/)).toBeVisible();
   const stored = await page.evaluate(async () => {
@@ -511,6 +516,12 @@ test('管理者原稿の退避・競合・移動と公開結果の照合', async
   await unlock();
   await expect(page.getByText(/公開済みであることを確認しました/)).toBeVisible();
   await expect(page.getByText(/公開記録を確認できません/)).toBeVisible();
+  expect(publications).toBe(1);
+  const chooser=page.waitForEvent('filechooser');
+  await button('救出ファイルを開く').click();
+  await (await chooser).setFiles(await file.path());
+  await expect(body).toHaveValue('未保存テスト');
+  await expect(button('救出ファイルを開く')).toBeDisabled();
   expect(publications).toBe(1);
 });
 
