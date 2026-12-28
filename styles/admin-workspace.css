@@ -10,12 +10,12 @@
 }
 .admin-topbar strong { margin-right: auto; font-size: 18px; }
 .admin-topbar strong span { color: var(--a-muted); font-size: 14px; }
-.admin-workspace a { color: var(--a-blue); }
+.admin-workspace a:not(:where(.draft-proof *)) { color: var(--a-blue); }
 .admin-workspace #main-content { padding: 0; margin: 0; }
 .admin-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: calc(100vh - 64px); }
 .admin-sidebar { background: var(--a-surface); border-right: 1px solid var(--a-line); padding: 20px 12px; display: flex; flex-direction: column; gap: 10px; }
 .admin-content { padding: clamp(16px, 3vw, 40px); min-width: 0; }
-.admin-workspace button, .admin-workspace .classic-button {
+.admin-workspace button:not(:where(.draft-proof *)), .admin-workspace .classic-button {
   font: inherit; color: var(--a-text); background: var(--a-surface); border: 1px solid var(--a-line);
   border-radius: 10px; min-height: 44px; padding: 8px 14px; cursor: pointer;
 }
@@ -23,7 +23,7 @@
 .admin-workspace button:focus-visible, .admin-workspace input:focus-visible, .admin-workspace textarea:focus-visible, .admin-workspace summary:focus-visible { outline: 3px solid var(--a-blue); outline-offset: 2px; }
 .admin-workspace .admin-primary, .admin-workspace .admin-tab-active { background: var(--a-blue); color: white; border-color: var(--a-blue); }
 .admin-sidebar [aria-current="page"] { color: var(--a-blue); background: var(--a-soft); }
-.admin-dashboard h1, .admin-drafts h2 { font-size: 28px; line-height: 1.3; margin: 0 0 20px; }
+.admin-dashboard h1, .admin-drafts h2:not(:where(.draft-proof *)) { font-size: 28px; line-height: 1.3; margin: 0 0 20px; }
 .admin-search { display: block; font-size: 14px; color: var(--a-muted); max-width: 440px; }
 .admin-workspace input[type="search"], .admin-workspace input[type="text"], .admin-workspace input[type="password"], .admin-workspace input[type="email"], .admin-workspace textarea {
   background: var(--a-surface); color: var(--a-text); border: 1px solid var(--a-line); border-radius: 10px; padding: 10px 12px; font: inherit; max-width: 100%;
@@ -84,8 +84,8 @@
 .admin-drafts fieldset { min-width: 0; border: 1px solid var(--a-line); border-radius: 12px; }
 .admin-drafts label { display: block; margin: 8px 0; }
 .admin-drafts label input, .admin-drafts textarea { width: 100%; }
-.admin-drafts li { padding: 8px; border-bottom: 1px solid var(--a-line); overflow-wrap: anywhere; }
-.admin-drafts button { margin: 3px; }
+.admin-drafts li:not(:where(.draft-proof *)) { padding: 8px; border-bottom: 1px solid var(--a-line); overflow-wrap: anywhere; }
+.admin-drafts button:not(:where(.draft-proof *)) { margin: 3px; }
 .draft-workspace { display: grid; grid-template-columns: minmax(180px, 250px) minmax(0, 1fr); gap: 16px; align-items: start; }
 .draft-editor { min-width: 0; }
 .draft-edit-actions { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px 0; background: var(--a-surface); border-bottom: 1px solid var(--a-line); }
@@ -202,7 +202,7 @@
 .draft-list small,.draft-context small { color:var(--a-muted);font-weight:400;font-size:14px; }
 .draft-studio .draft-list input { width:100%; min-height:44px; }
 .draft-studio .library-tools { margin:8px 0; gap:0; }
-.draft-studio button { margin:0; }
+.draft-studio button:not(:where(.draft-proof *)) { margin:0; }
 .draft-studio .library-tools button { font-size:14px; color:var(--a-blue); padding:6px; border:0; }
 .draft-studio .draft-list li { margin:0; padding:4px 0; display:flex; flex-wrap:wrap; align-items:center; }
 .draft-studio button.draft-choice { padding:10px; text-align:left; flex:1; min-width:0; border:none; background:transparent; }
@@ -279,3 +279,75 @@
 .draft-recovery>div { display:flex; gap:10px; align-items:center; flex-wrap:wrap; border-top:1px solid var(--a-line); padding:6px; }
 .draft-recovery>div strong { overflow-wrap:anywhere; }
 .draft-recovery>div button { margin-left:auto; }
+
+/* Keep the reader shell as wide as on /read. Only the editor chrome is inset. */
+.writing .draft-studio:has(.proofing) { padding-inline:0; }
+.draft-studio .proofing { grid-template-columns:minmax(0,1fr); }
+.proofing .draft-list { display:none; }
+.draft-studio .proofing .draft-editor { padding-inline:0; border:0; }
+.draft-studio .proofing .draft-edit-actions { padding-inline:8px; }
+.draft-context select {
+  width:auto; flex:none; min-height:44px; border:1px solid var(--a-line); border-radius:8px;
+  background:var(--a-surface); color:var(--a-blue); font:inherit;
+}
+@media (max-width:760px) {
+  .proofing .draft-context small { display:none; }
+  .proofing .mobile-library { flex:none; white-space:nowrap; }
+  .proofing .draft-context select { margin-left:auto; }
+}
+.draft-proof {
+  color:var(--text); background:var(--body-bg);
+  font:1rem/var(--line-height-ui) var(--reader-family);
+  word-break:break-word; overflow-wrap:break-word;
+}
+.draft-proof .footnote-list > li { position:relative; }
+.draft-proof :is(.footnote-list > li,.margin-rail aside) > .note-edit-control {
+  position:absolute; inset-inline-start:0; top:1.55em;
+  min-width:0; min-height:0; inline-size:1.65em; block-size:1.35em; margin:0;
+}
+.draft-proof .note-edit-control { scroll-margin-top:150px; }
+
+/* Fixed-width proofs use the same root-size and gutter formulas as the site.
+   These dimensions belong to the proof only, never to the workspace. */
+.draft-proof:not([data-layout="auto"]) {
+  --unit:clamp(16px, 15px + var(--screen) * .0035, 21px);
+  font-size:var(--unit);
+  overflow-x:auto;
+}
+.draft-proof[data-layout="phone"] { --screen:390px; }
+.draft-proof[data-layout="desktop"] { --screen:1366px; }
+.draft-proof[data-layout="phone"] .proof-page {
+  width:calc(var(--screen) - 16px); padding-inline:8px;
+}
+.draft-proof[data-layout="phone"] .article-title { font-size:160%; }
+.draft-proof[data-layout="phone"] .article-table { width:100%; border-spacing:2px; }
+.draft-proof[data-layout="phone"] .article-body { font-size:var(--unit); line-height:1.8; }
+.draft-proof[data-layout="phone"] .article-paragraphs p { text-align:justify; text-justify:inter-ideograph; }
+.draft-proof[data-layout="phone"] .manuscript-quotation { padding-inline-start:.8em; }
+.draft-proof[data-layout="phone"] .manuscript-quotation > .manuscript-出典 { text-align:start; }
+.draft-proof[data-layout="phone"] .footnote-container { --list-gap:.35em; }
+.draft-proof[data-layout="phone"] .manuscript-list { row-gap:.65em; }
+.draft-proof[data-layout="phone"] .footnote-list li { margin-block-end:.65em; }
+.draft-proof[data-layout="desktop"] .proof-page {
+  width:var(--screen); max-width:calc(68 * var(--unit)); padding-inline:calc(var(--screen) * .025);
+}
+.draft-proof[data-layout="desktop"] .article-title { font-size:240%; }
+.draft-proof[data-layout="desktop"] .article-table { width:calc(46 * var(--unit)); border-spacing:4px; }
+.draft-proof[data-layout="desktop"] .article-table:has(.has-margins) { width:calc(64 * var(--unit)); }
+.draft-proof[data-layout="desktop"] .article-body { font-size:calc(1.0625 * var(--unit)); line-height:var(--line-height-read); }
+.draft-proof[data-layout="desktop"] .article-paragraphs p { text-align:inherit; text-justify:inter-character; }
+.draft-proof[data-layout="desktop"] .manuscript-quotation { padding-inline-start:1.25em; }
+.draft-proof[data-layout="desktop"] .manuscript-quotation > .manuscript-出典 { text-align:end; }
+.draft-proof[data-layout="desktop"] .footnote-container { --list-gap:.5em; }
+.draft-proof[data-layout="desktop"] .manuscript-list { row-gap:.75em; }
+.draft-proof[data-layout="desktop"] .footnote-list li { margin-block-end:.75em; }
+.draft-proof[data-layout="desktop"] :is(.article-paragraphs,.footnote-section) { width:auto; margin-inline:0; }
+.draft-proof[data-layout="desktop"] .margin-rail {
+  display:block; position:relative; width:calc(15 * var(--unit)); margin-left:calc(1.5 * var(--unit));
+}
+.draft-proof[data-layout="desktop"] .margin-rail aside {
+  position:absolute; inset-inline:0; border-left:1px solid var(--footnote-border);
+}
+.draft-proof:not([data-layout="auto"]) :is(.footnote-list,.footnote-heading,.margin-rail) { font-size:calc(.9375 * var(--unit)); }
+.draft-proof:not([data-layout="auto"]) .footnote-ref-link { font-size:calc(.8125 * var(--unit)); }
+.draft-proof:not([data-layout="auto"]) .margin-layer { font-size:var(--unit); padding:calc(.5 * var(--unit)) calc(.75 * var(--unit)); }

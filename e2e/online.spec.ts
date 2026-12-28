@@ -833,3 +833,4 @@ test('一覧の定期確認とページ離脱後の遅延応答で旧記事を�
 });
 
 import './draft-cost';
+import './draft-layout';

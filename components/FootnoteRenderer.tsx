@@ -531,10 +531,11 @@ export function previewOffsets(content: string, displayed: string): number[] | n
     plain(cursor, m.index!);
     const term = sourceOf(m).term;
     if (term) {
-      const start = m.index! + (/^[｜|\[［]/u.test(m[0][0]) ? 1 : 0);
-      const base = term.match(/^[｜|]([^｜|《》]+)《[^》]+》$/u);
-      if (base) append(start + 1, start + 1 + base[1].length);
-      else plain(start, start + term.length);
+      // A ruby reference retains its initial bar in term. A bracketed
+      // group strips only its outer brackets, and legacy labels follow ~id|.
+      const start = m.index! + (m[7] !== undefined ? m[0].indexOf('|') + 1
+        : m[3] !== undefined || !m[2] ? 1 : 0);
+      plain(start, start + term.length);
     }
     cursor = m.index! + m[0].length;
   }
@@ -598,6 +599,7 @@ function jumpToNote(target: HTMLElement | null, back = false) {
 
 function readingArea(anchor: HTMLElement) {
   for (let parent = anchor.parentElement; parent; parent = parent.parentElement) {
+    if (parent.classList.contains('draft-proof')) continue; // Horizontal panning only.
     if (/^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) return parent;
   }
   return document.scrollingElement as HTMLElement;
@@ -1375,9 +1377,19 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     onBookmarkToggle,
   ]);
 
+  // Center a corrected line even on a horizontally panned proof.
   React.useLayoutEffect(() => {
     if (!previewPosition || !root.current) return;
     let second = 0, retry = 0;
+    const pane = root.current.closest<HTMLElement>('.draft-proof');
+    const center = (rect:DOMRect) => {
+      if (pane && pane.scrollWidth > pane.clientWidth) {
+        const viewport = pane.getBoundingClientRect();
+        if (rect.left < viewport.left || rect.right > viewport.right)
+          pane.scrollLeft += rect.left - viewport.left - pane.clientWidth / 2;
+      }
+      window.scrollBy({ top: rect.top - innerHeight / 2, behavior: 'instant' });
+    };
     const initialY=window.scrollY;
     const frame = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
     if (window.scrollY!==initialY) return;
@@ -1418,7 +1430,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
                 CSS.highlights.set('preview-position', new Highlight(range));
                 window.setTimeout(() => CSS.highlights.delete('preview-position'), 1200);
               }
-              window.scrollBy({ top: rect.top - innerHeight / 2, behavior: 'instant' });
+              center(rect);
               return;
             }
             break;
@@ -1467,7 +1479,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
             if (!range.startContainer.isConnected) return;
             const bounds = rect.height && range.getBoundingClientRect().height
               ? range.getBoundingClientRect() : node.parentElement!.getBoundingClientRect();
-            window.scrollBy({ top: bounds.top - window.innerHeight / 2, behavior: 'instant' });
+            center(bounds);
           };
           reveal();
           // A late layout adjustment must not undo a new reading position.

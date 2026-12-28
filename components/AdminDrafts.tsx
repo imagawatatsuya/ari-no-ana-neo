@@ -5,14 +5,13 @@ import { countBodyCharacters,formatManuscriptPages } from '../utils';
 import { Comparison } from './DraftComparison';
 import { isAuthorIndentMode } from '../types';
 import { recoveryWriter, recoveries, readRecovery, removeRecovery, type Current, type Snapshot, type RecoveryKind } from '../lib/adminRecovery';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
 import { emptyDraft, sealManaged, sealDraft, unsealDraft, type DraftFields } from '../lib/adminDraftCrypto';
-import { FootnoteRenderer } from './FootnoteRenderer';
+import { ArticleLayout, countedManuscript } from './ArticleLayout';
 import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { AuthorIndentModeControl } from './AuthorIndentModeControl';
-import { formatReaderBody } from '../services/jisageAdapter';
 import { usePreviewReturn } from './usePreviewReturn';
 import { NearbyPreview } from './NearbyPreview';
 import { PreviewReturnButton } from './PreviewReturnButton';
@@ -57,12 +56,14 @@ export function AdminDrafts({ request, userId, onPublished, leaveGuard }: Props)
     return ()=>media.removeEventListener('change',update);
   },[]);
   const [editing,setEditing]=useState(false);
+  const [layout, setLayout] = useState<'auto' | 'phone' | 'desktop'>('auto');
   const [collapsed,setCollapsed]=useState(false);
   const focusNext=useRef<'title'|'body'|null>(null);
   const workspace=useRef<HTMLElement>(null);
   const [entries, setEntries] = useState<(Entry & { title: string })[]>([]);
   const [current, setCurrent] = useState<Current | null>(null);
   const [fields, setFields] = useState<DraftFields>(emptyDraft);
+  const counted = useMemo(()=>countedManuscript(fields.body),[fields.body]);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -750,7 +751,7 @@ export function AdminDrafts({ request, userId, onPublished, leaveGuard }: Props)
       <input type="password" autoComplete="current-password" required value={loginPassword} onChange={e => setLoginPassword(e.target.value)} aria-label="管理者パスワード" />
       <button disabled={busy}>本人確認</button>
     </form>}
-    <div className={'draft-workspace'+(editing?' editing':'')+(collapsed?' expanded':'')}>
+    <div className={'draft-workspace'+(editing?' editing':'')+(preview&&(!compact||editing)?' proofing':collapsed?' expanded':'')}>
     <DraftLibrary initialQuery={request?.query} entries={entries} current={current?.id} blocked={busy||uncertain} dirty={dirty}
       open={open} action={action} rescue={e=>void run(async valid=>{
           const versions = await call('history', { draft_id: e.id }) as { revision: number }[];
@@ -786,9 +787,14 @@ export function AdminDrafts({ request, userId, onPublished, leaveGuard }: Props)
       <div className="draft-context">
         <button type="button" className="mobile-library" disabled={busy||uncertain}
           onClick={()=>window.history.state?.draftPane?window.history.back():void leaveGuard.current?.().then(ok=>{if(ok)showList();})}>‹ 原稿一覧</button>
-        <button className="desktop-library" aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}>{collapsed?'一覧を表示':'一覧を隠す'}</button>
+        {preview ? <select aria-label="プレビューの版面" value={layout}
+          onChange={event=>setLayout(event.target.value as typeof layout)}>
+          <option value="auto">この画面</option>
+          <option value="phone">スマホ 390px</option>
+          <option value="desktop">PC 1366px</option>
+        </select> : <button className="desktop-library" aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}>{collapsed?'一覧を表示':'一覧を隠す'}</button>}
         <strong title={fields.title}>{fields.title||'新しい原稿'}</strong>
-        <small>{countBodyCharacters(fields.body)}字 {formatManuscriptPages(fields.body)}</small>
+        <small>{countBodyCharacters(counted)}字 {formatManuscriptPages(counted)}</small>
       </div>
       <div className="draft-state" hidden={compact&&!editing} data-error={saveFailed||backupFailed}>
     <p role={saveFailed||backupFailed?"alert":"status"}>{message} {dirty && (busy ? '処理中…' : '未保存の変更があります。')}
@@ -830,9 +836,13 @@ export function AdminDrafts({ request, userId, onPublished, leaveGuard }: Props)
         <ManuscriptEditor baseline={baseline} ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
           <textarea ref={area} aria-label="本文" maxLength={100000} value={fields.body} onChange={e => change({ body: e.target.value })} />
         </ManuscriptEditor></AnnotationTools>}
-      {preview && <FootnoteRenderer content={fields.body} preview indentMode="author" authorIndentMode={fields.authorIndentMode}
-        previewPosition={previewReturn.previewPosition} onPreviewEdit={uncertain || busy ? undefined : returnToEdit}
-        formatBody={formatReaderBody} onEditNote={busy || uncertain ? undefined : target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />}
+      {preview && <div className="draft-proof" data-layout={layout}>
+        <div className="site-shell proof-page">
+          <ArticleLayout title={fields.title} description={fields.description} content={fields.body} preview indentMode="author" authorIndentMode={fields.authorIndentMode}
+            previewPosition={previewReturn.previewPosition} onPreviewEdit={uncertain || busy ? undefined : returnToEdit}
+            onEditNote={busy || uncertain ? undefined : target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />
+        </div>
+      </div>}
       {!preview && <NearbyPreview area={area} pointer={previewReturn.pointer} disabled={(busy && !autosaving) || uncertain} onPreview={() => { previewReturn.capture(); setPreview(true); setConfirm(false); }} />}
       {preview && !uncertain && <PreviewReturnButton footer disabled={busy} onReturn={() => returnToEdit()} />}
       {current && <button disabled={busy} onClick={() => void run(async valid => {

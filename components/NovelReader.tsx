@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Novel, Comment, ReaderIndentMode } from '../types';
-import { calculateScore, formatDate, formatManuscriptPages, isCountedVote, resolveAuthorName, getCooldownRemainSec, markCooldown, cooldownErrorText, LAST_COMMENT_KEY } from '../utils';
-import { FootnoteRenderer, FootnoteMode, annotationSummary, formatHeaderLength, FORMAT_HEADER, readerBodyContent } from './FootnoteRenderer';
+import { calculateScore, formatDate, isCountedVote, resolveAuthorName, getCooldownRemainSec, markCooldown, cooldownErrorText, LAST_COMMENT_KEY } from '../utils';
+import { ArticleLayout } from './ArticleLayout';
+import { FootnoteMode, formatHeaderLength, FORMAT_HEADER, readerBodyContent } from './FootnoteRenderer';
 import { findBookmarkFragment, normalizeFragmentText } from '../lib/fragmentBookmark';
 import { IndentModeControl } from './IndentModeControl';
 import { formatReaderBody } from '../services/jisageAdapter';
@@ -174,7 +175,6 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
   }, [bodyPresentation, novel.id, pendingBookmarkResume]);
 
   const { total, count } = useMemo(() => calculateScore(comments), [comments]);
-  const pageCountLabel = useMemo(() => formatManuscriptPages(formatHeaderLength(novel.body) ? annotationSummary(novel.body) : novel.body), [novel.body]);
 
   const voteBreakdown = useMemo(() => {
     const breakdown = { best: 0, good: 0, normal: 0, bad: 0, worst: 0 };
@@ -294,42 +294,12 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
         note="既定値は投稿者設定です。全角空白1字は整理し、二字以上の手動空白は保持します。脚注には適用しません。"
       />
 
-      {/* 記事テーブル: 元サイト <table width="90%" cellspacing="4" cellpadding="8" align="center"> */}
-      <table className="article-table">
-        <tbody>
-          {/* タイトル: .font_title { font-size:240%; font-weight:bold; color:#444444 } */}
-          <tr>
-            <td className="article-title">{novel.title}</td>
-          </tr>
-          {/* 原稿用紙換算枚数: 元サイト【N 枚】表示 / 1枚未満表示 */}
-          {pageCountLabel && (
-            <tr>
-              <td className="article-page-count">{pageCountLabel}</td>
-            </tr>
-          )}
-          {/* 副題: 元サイトの自由記述メッセージバー */}
-          {novel.description?.trim() && (
-            <tr>
-              <td className="article-subtitle">{novel.description.trim()}</td>
-            </tr>
-          )}
-          {/* 本文: .font_body { font-size:100%; line-height:150% } */}
-          <tr>
-            <td className="article-body">
-              <FootnoteRenderer
-                content={novel.body}
-                indentMode={indentMode}
-                authorIndentMode={novel.authorIndentMode}
-                footnoteMode={footnoteMode}
-                formatBody={formatReaderBody}
-                segmentBody={bodyPresentation === 'fragments' ? fragmentText : undefined}
-                bookmarkedFragmentIndex={bodyPresentation === 'fragments' ? bookmarkIndex : null}
-                onBookmarkToggle={!novel.isHidden && bodyPresentation === 'fragments' ? handleBookmarkToggle : undefined}
-              />
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <ArticleLayout title={novel.title} description={novel.description} content={novel.body}
+        indentMode={indentMode} authorIndentMode={novel.authorIndentMode} footnoteMode={footnoteMode}
+        segmentBody={bodyPresentation === 'fragments' ? fragmentText : undefined}
+        bookmarkedFragmentIndex={bodyPresentation === 'fragments' ? bookmarkIndex : null}
+        onBookmarkToggle={!novel.isHidden && bodyPresentation === 'fragments' ? handleBookmarkToggle : undefined}
+      />
 
       {/* 日付: 元サイトはテーブル外・右寄せ */}
       <div className="article-date" style={{ textAlign: 'right' }}>{formatDate(novel.date)} 公開</div>
