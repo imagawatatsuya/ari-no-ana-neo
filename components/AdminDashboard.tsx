@@ -487,7 +487,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         footnoteMode={footnoteMode} onEditNote={target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />
         : <AnnotationTools area={area} apply={apply} hint={hint} setHint={setHint}>
           <ManuscriptEditor key={editingId} baseline={original.body} ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
-            <textarea id="admin-edit-body" aria-label="本文" ref={area} value={fields.body}
+            <textarea id="admin-edit-body" aria-label="本文" aria-describedby="annotation-hint" ref={area} value={fields.body}
               onChange={e => { setFields({ ...fields, body: e.target.value }); setHint(''); }} />
           </ManuscriptEditor>
         </AnnotationTools>}

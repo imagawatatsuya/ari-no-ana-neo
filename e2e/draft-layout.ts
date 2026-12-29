@@ -232,12 +232,22 @@ if(process.env.ARI_EDITOR_OUT) test('単体エディタで破損・競合・保�
   await body.fill('未保存の変更');
   await expect(page.locator('.commands [role=alert]')).toContainText('保存できません');
   await expect(body).toHaveValue('未保存の変更');
+  for (const full of [false,true]) {
+    const pending=page.waitForEvent('download');
+    await page.getByRole('button',{name:full?/全項目を書き出す/:/本文を書き出す/}).click();
+    const file=await pending;
+    expect(file.suggestedFilename()).toBe(full?'ari-manuscript.json':'ari-body.txt');
+    const text=readFileSync(await file.path(),'utf8');
+    if(full) expect(JSON.parse(text)).toEqual({...JSON.parse(original!),content:'未保存の変更'});
+    else expect(text).toBe('未保存の変更');
+    await file.delete();
+  }
   expect(await raw()).toBe(original);
   await page.evaluate(k=>localStorage.removeItem(k),key);
   await page.reload();
   await page.evaluate(k=>localStorage.setItem(k,'{broken'),key);
   await page.reload();
-  await expect(page.locator('.commands [role=alert]')).toContainText('保存できません');
+  await expect(page.locator('.commands [role=alert]')).toContainText('読み込めません');
   await body.fill('上書き禁止');
   await page.waitForTimeout(400);
   expect(await raw()).toBe('{broken');
@@ -281,6 +291,13 @@ if(process.env.ARI_EDITOR_OUT) for(const width of [320,1366]) test('単体エデ
     await expect(label==='記法ガイド'?body:button(label)).toBeFocused();
   }
   expect(await page.evaluate(()=>localStorage.getItem('ari_preview_editor_draft_v2'))).toBeNull();
+  const format=button('太字');
+  if(width===320) {
+    await expect(format).toBeHidden();
+    await page.getByRole('button',{name:/^書式 /}).click();
+  }
+  await expect(format).toBeVisible();
+  await expect(page.locator('.commands')).toBeInViewport();
   await button('白紙から始める').click();
   await expect(body).toBeFocused();
   await body.fill('一時入力');
@@ -291,5 +308,28 @@ if(process.env.ARI_EDITOR_OUT) for(const width of [320,1366]) test('単体エデ
   await expect(page.locator('.save-label')).toContainText('保存済み');
   await expect(body).toHaveValue('');
   await expect(button('白紙から始める')).toHaveCount(0);
+  expect(unexpected).toEqual([]);
+});
+
+if(process.env.ARI_EDITOR_OUT) for (const width of [390,1366]) test('単体エディタ 末尾での設定と手元の選択を維持 '+width,async({page})=>{
+  await page.setViewportSize({width,height:620});
+  const unexpected=await openStandalone(page,'選択テスト',samples.story);
+  const body=page.getByLabel('本文',{exact:true});
+  await body.focus();
+  await body.press('Control+Home');
+  await body.press('Shift+ArrowRight');
+  const y=await page.evaluate(()=>{scrollTo(0,document.documentElement.scrollHeight);return scrollY;});
+  expect(y).toBeGreaterThan(0);
+  const settings=page.getByRole('button',{name:'設定',exact:true});
+  // Locator.click scrolls sticky controls into view before pointerdown.
+  const rect=await settings.boundingBox();
+  expect(rect).not.toBeNull();
+  await page.mouse.click(rect!.x+rect!.width/2,rect!.y+rect!.height/2);
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(await page.evaluate(()=>scrollY)).toBe(y);
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeFocused();
+  expect(await page.evaluate(()=>scrollY)).toBe(y);
+  expect(await body.evaluate((el:HTMLTextAreaElement)=>[el.selectionStart,el.selectionEnd])).toEqual([0,1]);
   expect(unexpected).toEqual([]);
 });

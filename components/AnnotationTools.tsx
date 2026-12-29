@@ -118,6 +118,8 @@ export function AnnotationTools({ area, apply, hint, setHint, children }: {
   setHint: (hint: string) => void;
 }) {
 
+  const [expanded,setExpanded]=useState(false);
+  const formats=React.useId();
   const insert = (tool: Tool) => {
     const box = area.current!;
     const result = annotate(box.value, box.selectionStart, box.selectionEnd, tool);
@@ -132,8 +134,12 @@ export function AnnotationTools({ area, apply, hint, setHint, children }: {
       <EditorPanel label="記法ガイド" area={area}>
         <NotationGuide />
       </EditorPanel>
+      <button type="button" className="format-toggle" aria-controls={formats} aria-expanded={expanded}
+        onClick={()=>setExpanded(!expanded)}>書式 {expanded?'▴':'▾'}</button>
     </div>
-    <ManuscriptFormatTools area={area} apply={apply} setHint={setHint} />
+    <div id={formats} className={expanded?'format-options expanded':'format-options'}>
+      <ManuscriptFormatTools area={area} apply={apply} setHint={setHint} />
+    </div>
     <div role="status" id="annotation-hint" className="annotation-hint">{hint || '本文の言葉を選択してからボタンを押します。'}</div>
     {children}
   </>;
@@ -272,11 +278,14 @@ export function EditorPanel({label,area,children}:React.PropsWithChildren<{label
   const trigger=useRef<HTMLButtonElement>(null);
   const masked=React.useContext(ViewMasked);
   const [open,setOpen]=useState(false);
-  React.useEffect(()=>{
+  const scroll=useRef(0);
+  React.useLayoutEffect(()=>{
     const panel=dialog.current;
     if (!open || masked || !panel?.isConnected) return;
     panel.showModal();
     panel.scrollTop=0;
+    // Opening a modal inside a sticky bar can scroll its document to the top.
+    if(window.scrollY!==scroll.current) window.scrollTo({top:scroll.current,behavior:'instant'});
     return ()=>panel.close();
   },[open,masked]);
   const close=()=>{
@@ -285,13 +294,14 @@ export function EditorPanel({label,area,children}:React.PropsWithChildren<{label
     const target=area?.current ?? trigger.current;
     if (!target) return;
     target.focus({preventScroll:true});
+    if(!area && window.scrollY!==scroll.current) window.scrollTo({top:scroll.current,behavior:'instant'});
     const rect=target.getBoundingClientRect();
-    if (rect.bottom<80 || rect.top>window.innerHeight-40) target.scrollIntoView({block:'center'});
+    if (rect.bottom<(area?80:0) || rect.top>window.innerHeight-40) target.scrollIntoView({block:'center'});
   };
   return <>
     <button ref={trigger} type="button" className="editor-launch" aria-haspopup="dialog"
       aria-expanded={open} aria-controls={open?id:undefined}
-      onClick={()=>{if(!document.querySelector('dialog[open]'))setOpen(true);}}>{label}</button>
+      onClick={()=>{if(!document.querySelector('dialog[open]')){scroll.current=window.scrollY;setOpen(true);}}}>{label}</button>
     {open && <dialog ref={dialog} id={id} aria-labelledby={id+'-heading'} className="editor-panel"
       onCancel={e=>{e.preventDefault();close();}}>
       <div className="editor-panel-head">
@@ -323,13 +333,13 @@ export function EditorHelp({mode,area,preview}:{preview?:boolean;mode:'local'|'p
       {mode==='draft' && <p>「下書き保存」で非公開のまま保存します。「公開する」で確認し「一般公開する」で公開します。公開元の下書きと掲載記事は別々に保存されます。</p>}
       {mode==='article' && <p>「更新する」で変更箇所を確認し、もう一度「更新する」で確定します。非表示の記事は非表示のままです。</p>}
       <h3>記法とエラーの直し方</h3>
-      <p>本文の言葉を選んで「ルビ」「傍注」「脚注」を押します。「記法ガイド」に例があります。エラーが出たら「該当箇所へ」で本文を確認し、「説明欄へ」で対象語をそろえます。</p>
+      <p>スマホでは「書式」で太字や見出しを表示できます。本文の言葉を選んで「ルビ」「傍注」「脚注」を押します。「記法ガイド」に例があります。エラーが出たら「該当箇所へ」で本文を確認し、「説明欄へ」で対象語をそろえます。</p>
       <h3>プレビューから直す</h3>
       <p>本文をダブルクリックまたはダブルタップするとその位置を編集できます。注釈には編集ボタンがあります。キーボードでは編集画面に戻り、本文で検索・移動してください。</p>
       <p>本文で Ctrl＋Enter（Mac は ⌘＋Enter）または本文近くの「プレビュー」で再確認します。Esc でプレビューを閉じます。</p>
       {mode==='local' && <>
         <h3>保存と投稿</h3>
-        <p>このブラウザに平文で1件保存します。別の端末とは同期されません。保存停止や競合が表示されたら、閉じる前に手元の入力を別の場所へコピーしてください。</p>
+        <p>このブラウザに平文で1件保存します。別の端末とは同期されません。「原稿情報」から本文または全項目を書き出せます。保存停止や競合が表示されたら、閉じる前に全項目を書き出し、ファイルを確認してください。別タブの原稿は自動統合されません。</p>
         <p>完成した本文を自分でコピーして、<a href="https://ari.denmei.org/post" target="_blank" rel="noopener noreferrer">投稿画面（別タブ）</a>に貼り付けます。タイトルなども別途入力してください。</p>
       </>}
     </EditorPanel>
