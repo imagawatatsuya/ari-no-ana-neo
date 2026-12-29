@@ -110,6 +110,7 @@ function CopyExample({ sample, label }: { sample: string; label: string }) {
   </>;
 }
 
+const expandedTools=new WeakSet<object>();
 export function AnnotationTools({ area, apply, hint, setHint, children }: {
   children: React.ReactNode;
   area: React.RefObject<HTMLTextAreaElement>;
@@ -118,7 +119,7 @@ export function AnnotationTools({ area, apply, hint, setHint, children }: {
   setHint: (hint: string) => void;
 }) {
 
-  const [expanded,setExpanded]=useState(false);
+  const [expanded,setExpanded]=useState(()=>expandedTools.has(area));
   const formats=React.useId();
   const insert = (tool: Tool) => {
     const box = area.current!;
@@ -135,7 +136,7 @@ export function AnnotationTools({ area, apply, hint, setHint, children }: {
         <NotationGuide />
       </EditorPanel>
       <button type="button" className="format-toggle" aria-controls={formats} aria-expanded={expanded}
-        onClick={()=>setExpanded(!expanded)}>書式 {expanded?'▴':'▾'}</button>
+        onClick={()=>{if(expanded)expandedTools.delete(area);else expandedTools.add(area);setExpanded(!expanded)}}>書式 {expanded?'▴':'▾'}</button>
     </div>
     <div id={formats} className={expanded?'format-options expanded':'format-options'}>
       <ManuscriptFormatTools area={area} apply={apply} setHint={setHint} />
@@ -339,7 +340,7 @@ export function EditorHelp({mode,area,preview}:{preview?:boolean;mode:'local'|'p
       <p>本文で Ctrl＋Enter（Mac は ⌘＋Enter）または本文近くの「プレビュー」で再確認します。Esc でプレビューを閉じます。</p>
       {mode==='local' && <>
         <h3>保存と投稿</h3>
-        <p>このブラウザに平文で1件保存します。別の端末とは同期されません。「原稿情報」から本文または全項目を書き出せます。保存停止や競合が表示されたら、閉じる前に全項目を書き出し、ファイルを確認してください。別タブの原稿は自動統合されません。</p>
+        <p>通常はこのブラウザに平文で1件保存します。「一時編集」は保存原稿に触れません。閉じる前に書き出してください。別の端末とは同期されません。「原稿情報」から本文または全項目を書き出せます。保存停止や競合が表示されたら、閉じる前に全項目を書き出し、ファイルを確認してください。別タブの原稿は自動統合されません。</p>
         <p>完成した本文を自分でコピーして、<a href="https://ari.denmei.org/post" target="_blank" rel="noopener noreferrer">投稿画面（別タブ）</a>に貼り付けます。タイトルなども別途入力してください。</p>
       </>}
     </EditorPanel>

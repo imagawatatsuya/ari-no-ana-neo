@@ -58,6 +58,13 @@ export function usePreviewReturn(area: React.RefObject<HTMLTextAreaElement | nul
   useLayoutEffect(() => {
     pointer.current = null;
     if (!preview) return;
+    const proof=document.querySelector<HTMLElement>('.draft-proof');
+    if(proof){
+      proof.tabIndex=-1;
+      proof.setAttribute('role','region');
+      proof.setAttribute('aria-label','原稿プレビュー');
+      proof.focus({preventScroll:true});
+    }
     const clear = () => { pointer.current = null; };
     const track = (e: PointerEvent) => {
       pointer.current = e.pointerType === 'mouse' ? { x:e.clientX, y:e.clientY } : null;
