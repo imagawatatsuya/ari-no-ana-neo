@@ -84,12 +84,22 @@ async function verify() {
     if (flag === '--previous' && args[++i] && !args[i].startsWith('--')) continue;
     if (mode !== 'archive') throw Error();
     if (flag === '--latest') mode = 'latest';
-    else if (flag === '--migration' && ['v14-v15','v15-v16','v16-v17','v17-v18'].includes(args[i+1])) mode = args[++i];
+    else if (flag === '--migration' && ['v14-v15','v15-v16','v16-v17','v17-v18','v18-v19'].includes(args[i+1])) mode = args[++i];
     else throw Error();
   }
   const strict = mode.startsWith('v');
   const version = verifyHistory(backup, mode, previous?.data);
-  if(version==='v18'){
+  if(mode==='v18-v19'){
+    const expected = backup.novels.filter(n=>!n.is_hidden && n.trashed_at===null);
+    assert.equal(backup.editions.length,expected.length);
+    assert.ok(backup.editions.every(e=>e.kind==='start' && e.num===1 && !e.restricted && e.note===null));
+    assert.ok(backup.comments.every(c=>c.edition_no===null));
+    assert.ok(backup.novels.every(n=>n.edition_no===(expected.includes(n)?1:null)));
+    const strip=({edition_no,...row})=>row;
+    Object.keys(differences).forEach(k=>delete differences[k]);
+    Object.assign(differences,snapshotDiff(previous.data,{...backup,editions:[],novels:backup.novels.map(strip),comments:backup.comments.map(strip)}));
+  }
+  if(version==='v18'||version==='v19'){
     await verifyManaged(backup,key,mode==='latest');
     if(mode==='v17-v18' && differences.keyring?.added===backup.admin_users.length &&
        !differences.keyring.changed && !differences.keyring.missing)delete differences.keyring;

@@ -8,6 +8,7 @@ select encode(extensions.pgp_pub_encrypt(jsonb_build_object(
    'counts', (select jsonb_object_agg(key, jsonb_array_length(value))
               from jsonb_each(protected_backup - 'security_health'))
  ))::text as payload from (select jsonb_build_object(
+ 'editions',coalesce((select jsonb_agg(to_jsonb(t)) from private.editions t),'[]'::jsonb),
  'novels',coalesce((select jsonb_agg(to_jsonb(t)) from public.novels t),'[]'::jsonb),
  'comments',coalesce((select jsonb_agg(to_jsonb(t)) from public.comments t),'[]'::jsonb),
  'admin_users',coalesce((select jsonb_agg(to_jsonb(t)) from public.admin_users t),'[]'::jsonb),

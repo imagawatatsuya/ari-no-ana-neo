@@ -1,3 +1,4 @@
+import {EditionAdmin} from './Editions';
 import { ArticleProof, ProofToggle, ProofSelector, type ProofWidth } from './ArticleLayout';
 import {privateIndex,type NamedEntry} from '../lib/managedKeys';
 import { OperationHistory } from './OperationHistory';
@@ -56,6 +57,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const novels = useMemo(()=>allRows.filter(n=>!n.trashedAt),[allRows]);
   const trash = allRows.filter(n=>n.trashedAt);
+  const [editionWork,setEditionWork]=useState<Novel>();
   const [inspected,setInspected] = useState<Novel>();
   const [auditData,setAuditData] = useState<{rows:Novel[];results:Awaited<ReturnType<typeof auditIndex>>}>();
   const [audit, setAudit] = useState(false);
@@ -509,6 +511,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
   if (pending && !editingId) return null;
   return <section className="admin-dashboard">
+    {editionWork && onCorrected && <EditionAdmin novel={editionWork} close={()=>setEditionWork(undefined)} refresh={()=>onCorrected(editionWork.id)}/>}
     <h1 id="admin-list-heading" tabIndex={-1}>作品管理</h1>
     {owner && !editingId && <OperationHistory owner={owner} novels={allRows} refresh={refreshIndex} blocked={busy || !!pending} />}
     {owner && onCorrected && complete && !editingId && !resume && !busy && <CorrectionCopies owner={owner} novels={novels}
@@ -649,6 +652,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <td></td><td><b>{n.title}</b><div className="admin-meta">{n.isRyuseigai?'流星垓':'通常一覧'} · 感想 {n.commentCount}件 · {formatDate(n.trashedAt)}</div></td>
           <td></td><td>ゴミ箱</td><td className="admin-actions">
           <button type="button" style={{display:'inline-block'}} id={rowControl(n.id,'menu')} disabled={busy} onClick={()=>void run(async()=>setInspected(await adminDetail(owner,n)),()=>{})}>内容を確認</button>
+          {onCorrected && <button type="button" disabled={busy} onClick={()=>setEditionWork(n)}>版の管理</button>}
           <button type="button" disabled={busy} onClick={()=>operate(n,'delete')}>復元</button></td></tr>;
         return <React.Fragment key={n.id}>
           <tr className={[
@@ -676,6 +680,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <button type="button" onClick={() => operate(n, 'hide')}>{hidden ? (owner ? '再公開する' : '表示する') : '非表示にする'}</button>
                   <button type="button" onClick={() => operate(n, 'ryuseigai')}>{n.isRyuseigai ? '流星垓から戻す' : '流星垓へ移動'}</button>
                   <button type="button" className="admin-danger" onClick={() => operate(n, 'delete')}>{owner ? 'ゴミ箱へ移動' : '削除'}</button>
+                  {onCorrected && <button type="button" onClick={()=>{closeMenu();setEditionWork(n)}}>版の管理</button>}
                   <button type="button" onClick={closeMenu}>閉じる</button>
                 </div>
               </>}

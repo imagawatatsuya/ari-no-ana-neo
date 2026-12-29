@@ -599,6 +599,7 @@ const App: React.FC = () => {
           text: commentToSave.text,
           date: commentToSave.date,
           vote: commentToSave.vote,
+          edition_no: commentToSave.edition,
         },
       ]);
       if (error) {

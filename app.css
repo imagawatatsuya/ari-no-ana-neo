@@ -1839,3 +1839,14 @@ select:focus-visible {
 .private-index small {background:#528de51c;border-radius:.4rem;padding:.25rem}
 .private-index p {margin:.5rem .8rem}
 @media(max-width:480px){.private-index>div>button {display:grid;grid-template-columns:auto 1fr auto;gap:.25rem .6rem}.private-index time{grid-column:2}.private-index span{grid-column:3;grid-row:1/3}}
+
+.edition-link,.editions nav a,.editions summary {display:inline-flex;align-items:center;min-height:44px;padding-inline:.4rem;cursor:pointer}
+.editions nav {display:flex;flex-wrap:wrap;gap:.6rem}
+.editions section {padding-block:1em;border-top:1px solid currentColor}
+.editions :is(ins,del,pre,details) {display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.editions :is(ins,del) {padding:.5em;border-inline-start:4px solid;text-decoration:none}
+.editions ins {background:rgba(38,160,92,.15)}
+.editions del {background:rgba(206,85,62,.15)}
+.editions textarea {width:100%;display:block;box-sizing:border-box}
+.editions button {min-height:44px;margin:.25em}
+.editions h1 {font-size:1.4em}

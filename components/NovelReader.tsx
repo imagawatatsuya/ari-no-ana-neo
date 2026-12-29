@@ -1,3 +1,4 @@
+import {editionPath} from './Editions';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Novel, Comment, ReaderIndentMode } from '../types';
 import { calculateScore, formatDate, isCountedVote, resolveAuthorName, getCooldownRemainSec, markCooldown, cooldownErrorText, LAST_COMMENT_KEY } from '../utils';
@@ -14,7 +15,7 @@ import { bookmarkDigest, loadReaderBookmark, saveReaderBookmark } from '../servi
 
 interface NovelReaderProps {
   novel: Novel;
-  pendingComment?: React.MutableRefObject<{ text: string; name: string; vote: number | null } | null>;
+  pendingComment?: React.MutableRefObject<{ edition?: number; text: string; name: string; vote: number | null } | null>;
   comments: Comment[];
   onComment: (comment: Comment) => Promise<boolean>;
   footnoteMode?: FootnoteMode;
@@ -62,12 +63,13 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
   onIndentModeChange,
   onOpenReaderSettings,
 }) => {
+  const [commentEdition,setCommentEdition] = useState(pendingComment?.current?.edition);
   const [commentText, setCommentText] = useState(pendingComment?.current?.text ?? '');
   const [commentName, setCommentName] = useState(pendingComment?.current?.name ?? '');
   const [vote, setVote] = useState<number | null>(pendingComment?.current?.vote ?? null);
   React.useLayoutEffect(() => {
-    if (pendingComment) pendingComment.current = { text: commentText, name: commentName, vote };
-  }, [pendingComment, commentText, commentName, vote]);
+    if (pendingComment) pendingComment.current = { edition:commentText?commentEdition:undefined, text: commentText, name: commentName, vote };
+  }, [pendingComment, commentEdition, commentText, commentName, vote]);
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [bodyPresentation, setBodyPresentation] = useState<'continuous' | 'fragments'>('continuous');
@@ -216,6 +218,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
     setIsSubmitting(true);
     const ok = await onComment({
       id: commentId,
+      edition: commentEdition,
       novelId: novel.id,
       name: resolveAuthorName(commentName),
       text: commentText,
@@ -303,6 +306,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
 
       {/* 日付: 元サイトはテーブル外・右寄せ */}
       <div className="article-date" style={{ textAlign: 'right' }}>{formatDate(novel.date)} 公開</div>
+      {novel.edition && <a className="edition-link" href={editionPath(novel.id,false)+"/history"}>第{novel.edition}版 · 版の履歴</a>}
 
       {/* 作者情報とメッセージ */}
       <div style={{ padding: '4px 8px', fontSize: 16 }}>
@@ -348,6 +352,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
                   <span className={badgeClass(c.vote)}>{voteLabel(c.vote)}</span>
                 )}{' '}
                 <span className="comment-date">{formatDate(c.date)}</span>
+                {novel.edition && (c.edition?<a href={editionPath(novel.id)+"/v/"+c.edition} target="_blank" rel="noreferrer">第{c.edition}版への感想（別タブ）</a>:<span>対象版不明</span>)}
               </div>
             </div>
           ))}
@@ -366,6 +371,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
           <textarea
             value={commentText}
             onChange={(e) => {
+              if (!commentText) setCommentEdition(novel.edition);
               setCommentText(e.target.value);
               if (formError) setFormError('');
             }}

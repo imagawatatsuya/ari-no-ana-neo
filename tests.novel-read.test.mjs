@@ -20,5 +20,5 @@ test('novel read query columns include body and indent, not select-all', () => {
   assert.ok(READ_NOVEL_COLUMNS.includes('body'));
   assert.ok(READ_NOVEL_COLUMNS.includes('author_indent_mode'));
   assert.ok(!READ_NOVEL_COLUMNS.includes('*'));
-  assert.equal(READ_COMMENT_COLUMNS, 'id, novel_id, name, text, date, vote');
+  assert.equal(READ_COMMENT_COLUMNS, 'id, novel_id, name, text, date, vote, edition_no');
 });
