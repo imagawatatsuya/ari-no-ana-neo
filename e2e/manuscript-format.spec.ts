@@ -50,9 +50,22 @@ for (const margins of [false, true]) test('長い見出しと注記を版面に�
     await page.setViewportSize({width,height:width===667 ? 375 : 667});
     await expect.poll(()=>table.evaluate(async t=>{
       await document.fonts.ready;
+      // WebKit includes hanging punctuation advances in table.scrollWidth.
+      // Check actual text fragments against the table, including the cell gutters.
+      const box = t.getBoundingClientRect();
+      const walker = document.createTreeWalker(t, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      let overflow = 0;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        // A hanging stop may extend into the outer gutter, never beyond the viewport.
+        const stop = /^[。、]$/.test(node.textContent ?? '');
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) {
+          if (rect.width) overflow = Math.max(overflow, box.left - rect.left, rect.right - (stop ? innerWidth : box.right));
+        }
+      }
       return Math.max(document.documentElement.scrollWidth - innerWidth,
-        t.getBoundingClientRect().width - t.parentElement!.clientWidth,
-        t.scrollWidth - t.clientWidth);
+        box.width - t.parentElement!.clientWidth, overflow);
     }),{message:'width '+width}).toBeLessThanOrEqual(1);
   }
 });
