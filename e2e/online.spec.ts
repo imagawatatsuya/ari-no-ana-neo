@@ -791,6 +791,29 @@ for (const width of [390,1366]) test('ゴミ箱から非表示に復元 '+width,
   const button=(name:string|RegExp)=>page.getByRole('button',{name,exact:true});
   await button('ログイン').click();
   await button('対象作品 の操作').click();
+  let mutations=0;
+  await page.route('**/rpc/read_editions',route=>{
+    const {wanted,managing}=route.request().postDataJSON();
+    expect(managing).toBe(true);
+    return route.fulfill({json:{revision:1,current:2,versions:[2,1].map(num=>({num,stamp:String(num),published:'2026-01-01',doc:wanted.includes(num)?{body:'原稿'+num,title:'対象作品'}:null}))}});
+  });
+  await page.route('**/rpc/manage_edition',route=>{mutations++;return route.abort()});
+  await button('版の管理').click();
+  const panel=page.getByRole('dialog',{name:'版の管理'});
+  await panel.getByText('例外的な管理操作').last().click();
+  const remove=button('この版を完全削除');
+  await remove.click();
+  await expect(panel.getByRole('button',{name:'キャンセル'})).toBeFocused();
+  await button('第1版を完全削除').press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(remove).toBeFocused();
+  await button('変更箇所を見る').click();
+  await expect(panel.locator('ins')).toContainText('2');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(button('対象作品 の操作')).toBeFocused();
+  expect(mutations).toBe(0);
+  await button('対象作品 の操作').click();
   await button('ゴミ箱へ移動').click();
   if (width===390) {
     await button('再送せず操作結果を確認').click();
@@ -859,7 +882,55 @@ for(const width of [390,1366])test('版の履歴・比較・制限 '+width,async
  const anchor=page.locator('.article-table .margin-anchor').first();
  await expect(anchor).toHaveCSS('margin-top','0px');
  await expect(anchor).toHaveCSS('min-height','24px');
- hidden=true;await page.reload();
+ hidden=true;
+ await page.evaluate(()=>{const c=new BroadcastChannel('ari-visibility-v1');c.postMessage('refresh');c.close()});
  await expect(page.getByRole('alert')).toBeVisible();
  await expect(page.locator('.article-title')).toHaveCount(0);
+});
+
+for(const width of [320,375,1366])test('日本語の版比較と制限後の再確認 '+width,async({page})=>{
+ await page.setViewportSize({width,height:800});
+ await page.emulateMedia({colorScheme:width===375?'light':'dark',reducedMotion:'reduce'});
+ let restricted=false;
+ await page.route('**/rpc/read_editions',route=>{
+   const {wanted,archive,managing}=route.request().postDataJSON();
+   expect(archive).toBe(true);expect(managing).toBe(false);
+   const versions=(restricted?[4,3]:[4,3,1]).map(num=>({num,kind:'edit',published:'2026-12-01',
+     doc:wanted.includes(num)?{title:'原稿',body:'この制度には、'+(num===1?'十分な葛󠄀':'一定の葛󠄁')+'がある。<em>記法</em>'}:null}));
+   return route.fulfill({json:{current:4,versions}});
+ });
+ await page.goto('/ryuseigai/read/100/history');
+ await page.getByLabel('比較元').selectOption('1');
+ await page.getByText('古い順に比較').press('Enter');
+ await expect(page).toHaveURL(/diff\/1\/4$/);
+ await expect(page.locator('del')).toContainText('十分な葛󠄀');
+ await expect(page.locator('ins')).toContainText('一定の葛󠄁');
+ await expect(page.locator('.revision-diff em')).toHaveCount(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ restricted=true;
+ await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+ await expect(page.getByRole('alert')).toBeVisible();
+ await expect(page.locator('.revision-diff')).toHaveCount(0);
+ await page.goBack();
+ await expect(page.getByText('第1版を読む')).toHaveCount(0);
+});
+
+test('版の履歴の再確認がタイムアウトしたら旧本文を隠す',async({page})=>{
+ await page.clock.install();
+ let hold=false,release!:()=>void;
+ const slow=new Promise<void>(r=>release=r);
+ await page.route('**/rpc/read_editions',async route=>{
+   if(hold)await slow;
+   await route.fulfill({json:{current:1,versions:[{num:1,kind:'first',published:'2026-01-01',doc:{title:'旧本文',body:'試験用'}}]}}).catch(()=>{});
+ });
+ try{
+   await page.goto('/read/100/v/1');
+   await expect(page.locator('.article-title')).toBeVisible();
+   hold=true;
+   const checking=page.waitForRequest('**/rpc/read_editions');
+   await page.clock.fastForward(30000);await checking;
+   await page.clock.fastForward(16000);
+   await expect(page.getByRole('alert')).toBeVisible();
+   await expect(page.locator('.article-title')).toHaveCount(0);
+ }finally{release()}
 });

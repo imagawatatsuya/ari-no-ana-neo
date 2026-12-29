@@ -1,4 +1,4 @@
-import {editionPath} from './Editions';
+import {useReaderEditions} from './Editions';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Novel, Comment, ReaderIndentMode } from '../types';
 import { calculateScore, formatDate, isCountedVote, resolveAuthorName, getCooldownRemainSec, markCooldown, cooldownErrorText, LAST_COMMENT_KEY } from '../utils';
@@ -63,6 +63,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
   onIndentModeChange,
   onOpenReaderSettings,
 }) => {
+  const editions=useReaderEditions(novel);
   const [commentEdition,setCommentEdition] = useState(pendingComment?.current?.edition);
   const [commentText, setCommentText] = useState(pendingComment?.current?.text ?? '');
   const [commentName, setCommentName] = useState(pendingComment?.current?.name ?? '');
@@ -297,6 +298,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
         note="既定値は投稿者設定です。全角空白1字は整理し、二字以上の手動空白は保持します。脚注には適用しません。"
       />
 
+      <div className="edition-info">{editions.updated} {editions.link}</div>
       <ArticleLayout title={novel.title} description={novel.description} content={novel.body}
         indentMode={indentMode} authorIndentMode={novel.authorIndentMode} footnoteMode={footnoteMode}
         segmentBody={bodyPresentation === 'fragments' ? fragmentText : undefined}
@@ -306,7 +308,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
 
       {/* 日付: 元サイトはテーブル外・右寄せ */}
       <div className="article-date" style={{ textAlign: 'right' }}>{formatDate(novel.date)} 公開</div>
-      {novel.edition && <a className="edition-link" href={editionPath(novel.id,false)+"/history"}>第{novel.edition}版 · 版の履歴</a>}
+      {editions.link}
 
       {/* 作者情報とメッセージ */}
       <div style={{ padding: '4px 8px', fontSize: 16 }}>
@@ -352,7 +354,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
                   <span className={badgeClass(c.vote)}>{voteLabel(c.vote)}</span>
                 )}{' '}
                 <span className="comment-date">{formatDate(c.date)}</span>
-                {novel.edition && (c.edition?<a href={editionPath(novel.id)+"/v/"+c.edition} target="_blank" rel="noreferrer">第{c.edition}版への感想（別タブ）</a>:<span>対象版不明</span>)}
+                {novel.edition && editions.comment(c.edition)}
               </div>
             </div>
           ))}

@@ -1,4 +1,4 @@
-import {EditionAdmin} from './Editions';
+import {EditionAdmin} from './EditionAdmin';
 import { ArticleProof, ProofToggle, ProofSelector, type ProofWidth } from './ArticleLayout';
 import {privateIndex,type NamedEntry} from '../lib/managedKeys';
 import { OperationHistory } from './OperationHistory';
@@ -511,7 +511,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
   if (pending && !editingId) return null;
   return <section className="admin-dashboard">
-    {editionWork && onCorrected && <EditionAdmin novel={editionWork} close={()=>setEditionWork(undefined)} refresh={()=>onCorrected(editionWork.id)}/>}
+    {editionWork && onCorrected && <EditionAdmin novel={editionWork} close={()=>{setEditionWork(undefined);requestAnimationFrame(()=>document.getElementById(rowControl(editionWork.id,'menu'))?.focus())}} refresh={()=>onCorrected(editionWork.id)}/>}
     <h1 id="admin-list-heading" tabIndex={-1}>作品管理</h1>
     {owner && !editingId && <OperationHistory owner={owner} novels={allRows} refresh={refreshIndex} blocked={busy || !!pending} />}
     {owner && onCorrected && complete && !editingId && !resume && !busy && <CorrectionCopies owner={owner} novels={novels}

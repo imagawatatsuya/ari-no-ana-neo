@@ -1,4 +1,4 @@
-import {editionPath} from './Editions';
+import {useReaderEditions} from './Editions';
 import React, { useMemo } from 'react';
 import { Novel, ReaderIndentMode } from '../types';
 import { formatDate, formatManuscriptPages } from '../utils';
@@ -24,6 +24,7 @@ export const RyuseigaiReader: React.FC<RyuseigaiReaderProps> = React.memo(({
 }) => {
   const subtitle = novel.description?.trim() ?? '';
   const authorMessage = novel.authorMessage?.trim() ?? '';
+  const editions=useReaderEditions(novel);
   const pageCountLabel = useMemo(() => formatManuscriptPages(novel.body), [novel.body]);
 
   return (
@@ -41,6 +42,7 @@ export const RyuseigaiReader: React.FC<RyuseigaiReaderProps> = React.memo(({
         </button>
       </div>
 
+      <div className="edition-info">{editions.updated} {editions.link}</div>
       <IndentModeControl
         mode={indentMode}
         onChange={onIndentModeChange}
@@ -79,7 +81,7 @@ export const RyuseigaiReader: React.FC<RyuseigaiReaderProps> = React.memo(({
       </table>
 
       <div className="article-date" style={{ textAlign: 'right' }}>{formatDate(novel.date)} に捨てられた</div>
-      {novel.edition && <a className="edition-link" href={editionPath(novel.id,true)+"/history"}>第{novel.edition}版 · 版の履歴</a>}
+      {editions.link}
 
       <div className="ryuseigai-author-block">
         <div className="ryuseigai-author-label"><b>■ 捨てた者</b></div>

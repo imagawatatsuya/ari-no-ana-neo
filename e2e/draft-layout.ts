@@ -365,3 +365,41 @@ if(process.env.ARI_EDITOR_OUT) test('単体エディタ 一時編集と読み込
   expect(await saved()).toBe(original);
   expect(unexpected).toEqual([]);
 });
+
+if(!process.env.ARI_EDITOR_OUT)for(const width of [375,1366])test('公開・旧版・投稿プレビューの文字位置 '+width,async({page,context})=>{
+ await page.setViewportSize({width,height:850});
+ const story=samples.story,title='十二人目のあとで';
+ const reader=await context.newPage();
+ await reader.setViewportSize({width,height:850});
+ await reader.goto('http://127.0.0.1:5179/');
+ await expect(reader.locator('.entry-title-link').first()).toBeVisible();
+ await reader.evaluate(({title,story})=>{
+   const key='bunsho_novels_v2',novels=JSON.parse(localStorage.getItem(key)!);
+   novels.push({...novels[0],id:'layout-sample',title,body:story,description:'',authorIndentMode:'none'});
+   localStorage.setItem(key,JSON.stringify(novels));
+ },{title,story});
+ await reader.goto('http://127.0.0.1:5179/read/layout-sample');
+ const expected=await geometry(reader);
+ await page.route('**/rpc/read_editions',r=>r.fulfill({json:{current:1,versions:[{num:1,kind:'start',published:'2026-01-01',doc:{title,body:story,authorIndentMode:'none'}}]}}));
+ await page.goto('/read/layout-sample/v/1');
+ expect(await geometry(page)).toEqual(expected);
+ await reader.goto('http://127.0.0.1:5179/post');
+ await reader.getByLabel('タイトル',{exact:true}).fill(title);
+ await reader.getByLabel('本文',{exact:true}).fill(story);
+ await reader.getByRole('tab',{name:'プレビュー'}).click();
+ await expect(reader.getByRole('tabpanel',{name:'プレビュー'})).toBeFocused();
+ expect(await geometry(reader)).toEqual(expected);
+});
+
+if(process.env.ARI_EDITOR_OUT)test('単体エディタ 消去失敗を保存失敗と区別し入力を維持',async({page})=>{
+  await openStandalone(page,'合成確認','残す内容');
+  page.on('dialog',d=>d.accept());
+  await page.evaluate(()=>{Storage.prototype.removeItem=()=>{throw Error('denied')}});
+  await page.getByRole('button',{name:'設定',exact:true}).click();
+  await page.getByRole('button',{name:'下書きを消去'}).click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('消去できません');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button',{name:'保存を再試行'})).toHaveCount(0);
+  await expect(page.getByLabel('本文',{exact:true})).toHaveValue('残す内容');
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('ari_preview_editor_draft_v2')!).content)).toBe('残す内容');
+});
