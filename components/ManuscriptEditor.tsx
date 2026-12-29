@@ -124,19 +124,18 @@ type Marks = 'all' | 'selection' | 'check';
 type Display = { mode: Marks; enabled: boolean; strong: boolean };
 const defaults: Display = { mode:'all', enabled:false, strong:false };
 const DisplayContext = React.createContext<{display:Display; update:(value:Display)=>void}>({display:defaults,update:()=>{}});
-export function WritingDisplay({children,preferences}:React.PropsWithChildren<{preferences?:()=>Storage}>) {
+export function WritingDisplay({children,preferences}:React.PropsWithChildren<{preferences?:(value?:string)=>string|null}>) {
   const [display, set] = useState<Display>(defaults);
-  const key = 'ari-space-display-v1';
   React.useEffect(()=>{
     try {
-      const saved = JSON.parse(preferences?.().getItem(key) || 'null');
+      const saved = JSON.parse(preferences?.() || 'null');
       if (saved && ['all','selection','check'].includes(saved.mode))
         set({mode:saved.mode,enabled:saved.enabled===true,strong:saved.strong===true});
     } catch { /* storage unavailable: keep this tab's settings */ }
   },[preferences]);
   function update(next:Display) {
     set(next);
-    try { preferences?.().setItem(key, JSON.stringify(next)); } catch { /* optional preference */ }
+    try { preferences?.(JSON.stringify(next)); } catch { /* optional preference */ }
   }
   return <DisplayContext.Provider value={{display,update}}>{children}</DisplayContext.Provider>;
 }
@@ -368,9 +367,9 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
     box.focus({ preventScroll: true });
     box.setSelectionRange(start, end);
     const { y, height } = measure(box, start, start);
-    if (scroll !== undefined) box.scrollTop = scroll;
+    if (scroll !== undefined) box.scrollTo({top:scroll, behavior:'instant'});
     if (y < box.scrollTop || y + height > box.scrollTop + box.clientHeight) {
-      box.scrollTop = y - box.clientHeight / 2;
+      box.scrollTo({top:y - box.clientHeight / 2, behavior:'instant'});
     }
     setCaret(start);
     setFlash(target ? { ...target } : null);
