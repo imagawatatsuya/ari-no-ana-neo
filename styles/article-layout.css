@@ -146,12 +146,12 @@
   font:1rem/var(--line-height-ui) var(--reader-family);
   word-break:break-word; overflow-wrap:break-word;
 }
-.draft-proof .footnote-list > li { position:relative; }
-.draft-proof :is(.footnote-list > li,.margin-rail aside) > .note-edit-control {
+:is(.draft-proof,[id="post-panel-preview"]) .footnote-list > li { position:relative; }
+:is(.draft-proof,[id="post-panel-preview"]) :is(.footnote-list > li,.margin-rail aside) > .note-edit-control {
   position:absolute; inset-inline-start:0; top:1.55em;
   min-width:0; min-height:0; inline-size:1.65em; block-size:1.35em; margin:0;
 }
-.draft-proof .note-edit-control { scroll-margin-top:150px; }
+:is(.draft-proof,[id="post-panel-preview"]) .note-edit-control { scroll-margin-top:150px; }
 
 /* Fixed-width proofs use the same root-size and gutter formulas as the site.
    These dimensions belong to the proof only, never to the workspace. */

@@ -61,8 +61,10 @@ export function usePreviewReturn(area: React.RefObject<HTMLTextAreaElement | nul
     const proof=document.querySelector<HTMLElement>('.draft-proof, .post-form-panel:not([hidden])');
     if(proof){
       proof.tabIndex=-1;
-      proof.setAttribute('role','region');
-      proof.setAttribute('aria-label','原稿プレビュー');
+      if(!proof.hasAttribute('role')){
+        proof.setAttribute('role','region');
+        proof.setAttribute('aria-label','原稿プレビュー');
+      }
       proof.focus({preventScroll:true});
     }
     const clear = () => { pointer.current = null; };
