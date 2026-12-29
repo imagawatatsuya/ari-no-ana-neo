@@ -1,3 +1,4 @@
+import {editionPath} from './Editions';
 import React, { useMemo } from 'react';
 import { Novel, ReaderIndentMode } from '../types';
 import { formatDate, formatManuscriptPages } from '../utils';
@@ -78,6 +79,7 @@ export const RyuseigaiReader: React.FC<RyuseigaiReaderProps> = React.memo(({
       </table>
 
       <div className="article-date" style={{ textAlign: 'right' }}>{formatDate(novel.date)} に捨てられた</div>
+      {novel.edition && <a className="edition-link" href={editionPath(novel.id,true)+"/history"}>第{novel.edition}版 · 版の履歴</a>}
 
       <div className="ryuseigai-author-block">
         <div className="ryuseigai-author-label"><b>■ 捨てた者</b></div>

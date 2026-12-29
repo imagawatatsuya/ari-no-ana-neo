@@ -34,6 +34,7 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
   const [email, setEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [reauth, setReauth] = useState(false);
+  const [changeNote,setChangeNote]=useState("");
   const [confirm, setConfirm] = useState(false);
   const [conflict,setConflict] = useState(false);
   const [latest,setLatest] = useState<Snapshot>();
@@ -58,7 +59,7 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
       if (!pending.current) frozen.current = null;
       const op = pending.current ?? crypto.randomUUID();
       pending.current = op;
-      const fingerprint = JSON.stringify([owner, novel.id, expected, patch]);
+      const fingerprint = JSON.stringify([owner, novel.id, expected, patch, changeNote]);
       pendingPatch.current ??= fingerprint;
       const context = contextFor(novel.id, op);
       const { data: { session } } = await supabase.auth.getSession();
@@ -94,7 +95,7 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
         const { data: active } = await supabase.auth.getSession();
         if (!live.current || active.session?.user.id !== owner) return;
         const result = await supabase.rpc('admin_correct_novel', {
-          target_id: novel.id, expected, patch: { ...expected, ...patch }, backup, operation_id: op,
+          target_id: novel.id, expected, patch: { ...expected, ...patch, changeNote:changeNote.trim() }, backup, operation_id: op,
         }).setHeader('Authorization', 'Bearer ' + active.session.access_token);
         if (result.error?.code === '23514' || result.error?.code === '22023') {
           pending.current = null; pendingPatch.current = null;
@@ -138,6 +139,7 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
     <h2 id="update-title">{saved ? '記事を更新しました' : pending.current ? '更新結果の確認' :
       novel.isHidden ? '非表示のまま更新しますか？' : novel.isRyuseigai ? '流星垓の記事を更新しますか？' : '公開中の記事を更新しますか？'}</h2>
     <strong>{patch.title}</strong>
+    {!novel.isHidden && <label>改訂の説明（任意・公開）<input maxLength={200} value={changeNote} disabled={busy||!!saved||!!frozen.current} onChange={e=>setChangeNote(e.target.value)}/></label>}
     {!saved && <>
       <p>変更項目　{changed.map(key=>labels[key]).join('、')}</p>
       <p>更新前の内容は復元できます。</p>

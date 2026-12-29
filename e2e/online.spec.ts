@@ -839,3 +839,24 @@ test('一覧の定期確認とページ離脱後の遅延応答で旧記事を�
 
 import './draft-cost';
 import './draft-layout';
+
+for(const width of [390,1366])test('版の履歴・比較・制限 '+width,async({page})=>{
+ await page.setViewportSize({width,height:844});
+ const {story}=JSON.parse((await import('node:fs')).readFileSync('e2e/fixtures/fragment-samples.json','utf8'));
+ let hidden=false;
+ await page.route('**/rpc/read_editions',route=>{
+   const {work,wanted,managing}=route.request().postDataJSON();
+   expect(managing).toBe(false);expect(work).toBe('100');
+   return route.fulfill({json:hidden?null:{current:2,versions:[2,1].map(num=>({num,kind:num===1?'start':'edit',published:'2026-01-01',
+    doc:wanted.includes(num)?{title:'十二人目のあとで',body:story+(num===2?'\n追記':'')}:null}))}});
+ });
+ await page.goto('/read/100/history');
+ await page.getByText('第1版と比較').click();
+ await expect(page.locator('ins')).toContainText('追記');
+ await page.getByText('変更前を読む').click();
+ await expect(page.locator('.article-title')).toHaveText('十二人目のあとで');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ hidden=true;await page.reload();
+ await expect(page.getByRole('alert')).toBeVisible();
+ await expect(page.locator('.article-title')).toHaveCount(0);
+});

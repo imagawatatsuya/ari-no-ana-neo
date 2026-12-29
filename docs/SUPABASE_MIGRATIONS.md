@@ -31,6 +31,9 @@ SQLは [supabase/migrations](../supabase/migrations) にあります。対象の
 17. `20270101000000_receipt_integrity.sql`
 
 18. `20270102000000_managed_manuscripts.sql`
+19. 20270103000000_public_editions.sql
+
+19の直前に18の取得SQLで暗号化控えを保全。適用後は最新の取得SQLと --previous および --migration v18-v19 で照合してください。公開中の作品だけを記録開始版として登録します。
 
 18の前に旧取得SQLでバックアップを保全します。Vaultを確認し、scripts/provision-manuscripts.sql.in の __PUBLIC_KEY__ を保管済みのバックアップ公開鍵で置換して、初回だけ18の notify 直前に挿入します。適用直後に新しい取得SQLで保存し、--previous と --migration v17-v18 で照合します。旧下書きは本文・題名・全版を隔離端末で復号、再暗号化し照合します。所有者、版、元の各暗号文の一致を条件に旧暗号文を legacy_copies に保存し、同じトランザクションで切り替えます。再取得後に --latest で復号まで検証してください。旧校正控えは個別に復元できます。旧クライアントでの書き込みを停止するため、同じ保守時間内に画面を更新します。
 
@@ -42,7 +45,7 @@ SQLは [supabase/migrations](../supabase/migrations) にあります。対象の
 select version from private.app_migrations order by version;
 select public.security_health() as security_ok,
        public.correction_schema_ready() as correction_ok,
-       public.editorial_schema_ready_v18() as editorial_ok;
+       public.editorial_schema_ready_v19() as editorial_ok;
 ```
 
 **15までの適用履歴と三つのtrueを確認します。** 11にも同名の準備確認関数があるため、真偽値だけで13の適用を判断できません。履歴が不足する場合や基準が一致しない場合は配信を止め、差分を調べます。基準の上書きや移行の再実行で解消しないでください。

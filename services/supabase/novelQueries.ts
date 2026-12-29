@@ -189,6 +189,7 @@ export type NovelReadResult =
   | { ok: false; message: string; unavailable?: boolean };
 
 type NovelReadRow = {
+  edition_no?: number | null;
   id: string;
   title: string;
   author: string;
@@ -204,6 +205,7 @@ type NovelReadRow = {
 };
 
 type CommentReadRow = {
+  edition_no?: number | null;
   id: string;
   novel_id: string;
   name: string | null;
@@ -224,6 +226,7 @@ const inflightReads = new Map<string, InFlightRead>();
 
 const mapReadNovel = (row: NovelReadRow): Novel => ({
   id: row.id,
+  edition: row.edition_no ?? undefined,
   title: row.title,
   author: row.author,
   trip: row.trip ?? undefined,
@@ -244,6 +247,7 @@ const mapReadComments = (rows: CommentReadRow[] | null): Comment[] =>
   (rows ?? []).map((row) => ({
     id: row.id,
     novelId: row.novel_id,
+    edition: row.edition_no ?? undefined,
     name: row.name?.trim() || '名無し',
     text: row.text,
     date: row.date,

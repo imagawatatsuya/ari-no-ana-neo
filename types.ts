@@ -24,6 +24,7 @@ export type SubmitResult =
   | { ok: false; message: string; rejected?: boolean };
 
 export interface Comment {
+  edition?: number;
   id: string;
   novelId: string; // Foreign Key linking to Novel
   name: string;
@@ -33,6 +34,7 @@ export interface Comment {
 }
 
 export interface Novel extends NovelSummary {
+  edition?: number;
   revision?: number;
   trashedAt?: string | null;
   description?: string; // 自由記述メッセージバー（作品ページ上部のグレー帯）

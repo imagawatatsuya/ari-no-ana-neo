@@ -333,3 +333,35 @@ if(process.env.ARI_EDITOR_OUT) for (const width of [390,1366]) test('単体エ�
   expect(await body.evaluate((el:HTMLTextAreaElement)=>[el.selectionStart,el.selectionEnd])).toEqual([0,1]);
   expect(unexpected).toEqual([]);
 });
+
+if(process.env.ARI_EDITOR_OUT) test('単体エディタ 一時編集と読み込み・プレビューのフォーカス',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  const unexpected=await openStandalone(page,'','',true);
+  const body=page.getByLabel('本文',{exact:true});
+  await page.getByLabel('タイトル',{exact:true}).fill('試験');
+  await expect(body).toHaveValue('');
+  await expect(page.locator('.save-label')).toContainText('保存済み');
+  const saved=()=>page.evaluate(()=>localStorage.getItem('ari_preview_editor_draft_v2'));
+  const original=await saved();
+  await page.goto(page.url()+'?temporary=1');
+  await expect(page.locator('.save-label')).toContainText('一時編集');
+  await page.locator('.metadata summary').click();
+  const input=page.locator('input[type=file]');
+  await input.setInputFiles({name:'broken.json',mimeType:'application/json',buffer:Buffer.from('{}')});
+  await expect(page.locator('.metadata [role=alert]')).toBeVisible();
+  for(const accept of [false,true]){
+    page.once('dialog',dialog=>accept?dialog.accept():dialog.dismiss());
+    await input.setInputFiles({name:'article.txt',mimeType:'text/plain',buffer:Buffer.from('本文例')});
+    await expect(body).toHaveValue(accept?'本文例':'');
+  }
+  const format=page.getByRole('button',{name:/^書式 /});
+  await format.click();
+  await page.getByRole('button',{name:'プレビュー',exact:true}).click();
+  await expect(page.locator('.draft-proof')).toBeFocused();
+  await page.locator('.commands button').last().click();
+  await expect(body).toBeFocused();
+  await expect(format).toHaveAttribute('aria-expanded','true');
+  await expect(input).toBeVisible();
+  expect(await saved()).toBe(original);
+  expect(unexpected).toEqual([]);
+});
