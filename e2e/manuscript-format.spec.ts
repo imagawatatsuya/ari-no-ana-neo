@@ -69,3 +69,61 @@ for (const margins of [false, true]) test('長い見出しと注記を版面に�
     }),{message:'width '+width}).toBeLessThanOrEqual(1);
   }
 });
+
+test('長いダッシュとルビでも版面と対応関係を保つ', async ({page})=>{
+  await page.goto('/post');
+  const area=page.getByLabel('本文',{exact:true});
+  const source='日0123456789年。——と―――。\n'+'―'.repeat(45)+'\n｜'+'資料'.repeat(24)+'《しりょう》\n｜資料《'+'しりょう'.repeat(24)+'》\n｜雲《くも》[^]。\n\n[^雲]: 注。';
+  await area.fill(source);
+  await page.getByRole('tab',{name:'プレビュー'}).click();
+  const table=page.locator('.article-table');
+  await expect(table.locator('ruby')).toHaveCount(3);
+  await expect(table.locator('.article-body')).toHaveCSS('font-variant-numeric','lining-nums');
+  for(const width of [375,320,390,430,667,768,1366,1920]){
+    await page.setViewportSize({width,height:667});
+    await expect.poll(()=>page.evaluate(async()=>{
+      await document.fonts.ready;
+      return document.documentElement.scrollWidth-innerWidth;
+    })).toBeLessThanOrEqual(0);
+    await expect(table.locator('.novel-dash-run').first()).toHaveCSS('white-space','nowrap');
+    await expect(table.locator('.note-unit ruby rt')).toHaveText('くも');
+    if(width===375)await expect(table.locator('.wrap-dash')).toHaveCount(1);
+  }
+  await page.getByRole('tab').first().click();
+  await expect(area).toHaveValue(source);
+});
+
+test('空白表示は選択・改行・入力・コピー元を変更しない',async({page})=>{
+  await page.setViewportSize({width:375,height:667});
+  await page.goto('/post');
+  const box=page.getByLabel('本文',{exact:true});
+  const source='　字  間\t例  \n\n　\n末尾';
+  await box.fill(source);
+  const height=await box.evaluate(e=>e.scrollHeight);
+  const toggle=page.getByRole('button',{name:/空白を表示/});
+  await toggle.press('Space');
+  const marks=page.locator('.space-mark');
+  await expect(marks).toHaveCount(10);
+  await expect(page.locator('.space-mark.break')).toHaveCount(3);
+  await expect(page.locator('.space-mark.tab')).toHaveCount(1);
+  await expect(page.locator('.manuscript-overlay')).toHaveAttribute('aria-hidden','true');
+  await page.getByLabel('空白の表示設定').click();
+  await page.getByLabel('大きく濃く').check();
+  await page.getByLabel('表示範囲').selectOption('check');
+  await expect(marks).toHaveCount(6);
+  await page.getByLabel('表示範囲').selectOption('selection');
+  await box.focus();
+  await box.press('Control+Home');
+  await box.press('Shift+ArrowRight');
+  await expect(marks).toHaveCount(1);
+  await page.getByText('現在行の空白を確認').press('Enter');
+  await expect(page.locator('.space-tools [role=status]')).toContainText('1行目。全角空白1個');
+  await page.keyboard.press('Escape');
+  await expect(page.getByLabel('空白の表示設定')).toBeFocused();
+  await expect(box).toHaveValue(source);
+  expect(await box.evaluate(e=>e.scrollHeight)).toBe(height);
+  await page.getByRole('tab',{name:'プレビュー'}).click();
+  await expect(page.locator('.article-table .space-mark')).toHaveCount(0);
+  await page.getByRole('tab').first().click();
+  await expect(box).toHaveValue(source);
+});

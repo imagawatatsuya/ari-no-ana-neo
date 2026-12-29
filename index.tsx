@@ -3,6 +3,8 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import './app.css';
+import {WritingDisplay} from './components/ManuscriptEditor';
+const preferences = () => window.localStorage;
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -12,6 +14,6 @@ if (!rootElement) {
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
-    {editionRoute?<EditionPage/>:<App />}
+    {editionRoute?<EditionPage/>:<WritingDisplay preferences={preferences}><App /></WritingDisplay>}
   </React.StrictMode>
 );
