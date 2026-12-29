@@ -292,8 +292,6 @@ main:has(.overflow-y-auto .has-margins) {
 
 .article-table:has(.has-margins) {
   width: min(100%, 64rem);
-  table-layout: fixed;
-  overflow-wrap: anywhere;
 }
 
 .has-margins {

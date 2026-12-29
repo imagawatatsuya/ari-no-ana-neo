@@ -58,6 +58,9 @@
   padding: 8px var(--page-gutter) 24px;
 }
 .article-table {
+  /* Long headings and identifiers must not widen the reading pane. */
+  table-layout: fixed;
+  overflow-wrap: anywhere;
   width: min(100%, var(--article-max));
   margin: 0 auto 8px;
   border-collapse: separate;
@@ -113,6 +116,7 @@
 .article-body h6 {
   font-feature-settings: "palt";
   word-break: keep-all;
+  overflow-wrap: anywhere;
   text-align: start;
 }
 

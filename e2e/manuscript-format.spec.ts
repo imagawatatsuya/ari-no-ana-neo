@@ -29,3 +29,30 @@ test('書式を付けた原稿を表示し、校正位置に戻れる', async ({
     return box.selectionStart >= start && box.selectionStart < start + 2;
   })).toBe(true);
 });
+
+for (const margins of [false, true]) test('長い見出しと注記を版面に収める 傍注 ' + margins, async ({page}) => {
+  await page.goto('/post');
+  const heading = '第2部　歴史的な先例は何を教えているか';
+  const token = 'A1234'.repeat(16);
+  const body = [
+    '［＃ari:組版V1］', '［＃大見出し］' + heading + '［＃大見出し終わり］',
+    '［＃中見出し］' + token + '［＃中見出し終わり］',
+    'https://example.org/' + token, token + '｜資料《しりょう》[^]。' + (margins ? '｜余白[@]。' : ''),
+    '', '[^資料]: 参考資料。', ...(margins ? ['[@余白]: 注釈。'] : [])
+  ].join('\n');
+  await page.getByRole('textbox', {name:'本文',exact:true}).fill(body);
+  await page.getByRole('tab', {name:'プレビュー'}).click();
+  const table = page.locator('.article-table');
+  await expect(table.locator('.manuscript-heading')).toHaveText([heading, token]);
+  await expect(table.locator('ruby rt')).toHaveText('しりょう');
+  await expect(table.locator('.margin-anchor')).toHaveCount(margins ? 1 : 0);
+  for (const width of [320,375,390,430,667,1366]) {
+    await page.setViewportSize({width,height:width===667 ? 375 : 667});
+    await expect.poll(()=>table.evaluate(async t=>{
+      await document.fonts.ready;
+      return Math.max(document.documentElement.scrollWidth - innerWidth,
+        t.getBoundingClientRect().width - t.parentElement!.clientWidth,
+        t.scrollWidth - t.clientWidth);
+    }),{message:'width '+width}).toBeLessThanOrEqual(1);
+  }
+});
