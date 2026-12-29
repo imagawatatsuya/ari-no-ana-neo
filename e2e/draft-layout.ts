@@ -77,20 +77,25 @@ for(const [sample,story] of Object.entries(samples)) for(const width of [390,136
     await select.selectOption(mobile?'desktop':'phone');
     await compare(mobile?1366:390);
     await select.selectOption('auto');
+    await geometry(page); // Wait for fonts and the responsive preview to settle.
     const last=page.locator('.article-paragraphs p').filter({hasText:/.{12}/}).last();
     await last.evaluate(el=>el.scrollIntoView({block:'center'}));
+    const lastText=(await last.textContent())!.slice(-8);
     const rect=(await last.boundingBox())!;
     // Hit real text even if the final line is short in the installed font.
     const hit=await last.evaluate(el=>{
       const node=el.lastChild!;
       const range=document.createRange();
       range.selectNodeContents(node);
-      const r=Array.from(range.getClientRects()).filter(r=>r.width>0)[0];
+      const r=Array.from(range.getClientRects()).filter(r=>r.width>0).sort((a,b)=>b.width-a.width)[0];
       return {x:r.left+r.width/2,y:r.top+r.height/2};
     });
     if(mobile)for(let i=0;i<2;i++)await page.touchscreen.tap(hit.x,hit.y);
     else await page.mouse.dblclick(hit.x,hit.y);
     await expect(body).toBeFocused();
+    expect(story).toContain(lastText);
+    const offset=await body.evaluate(el=>(el as HTMLTextAreaElement).selectionStart);
+    expect(offset).toBeGreaterThan(story.lastIndexOf('\n\n',story.indexOf(lastText)-1));
     await body.press('X');
     const near=page.locator('.nearby-preview');
     if(mobile)await near.tap();else await near.click();

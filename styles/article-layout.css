@@ -153,6 +153,11 @@
 }
 :is(.draft-proof,[id="post-panel-preview"]) .note-edit-control { scroll-margin-top:150px; }
 
+@media (pointer:coarse) {
+  .footnote-list li.note-current { min-block-size:calc(max(1.75em, 44px + .35em) + max(1.5em, 24px)); }
+  :is(.draft-proof,[id="post-panel-preview"]) .footnote-list > li.note-current > .note-edit-control { top:max(1.75em, 44px + .35em); }
+}
+
 /* Fixed-width proofs use the same root-size and gutter formulas as the site.
    These dimensions belong to the proof only, never to the workspace. */
 .draft-proof:not([data-layout="auto"]) {
