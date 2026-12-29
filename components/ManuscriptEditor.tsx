@@ -145,6 +145,7 @@ function SpaceTools({area}:{area:Props['area']}) {
   const {display,update}=React.useContext(DisplayContext);
   const [open,show]=useState(false);
   const [report,say]=useState('');
+  const [request,repeat]=useState(0);
   const trigger=useRef<HTMLButtonElement>(null);
   const id=React.useId();
   function describe(){
@@ -153,13 +154,14 @@ function SpaceTools({area}:{area:Props['area']}) {
     const before=box.value.slice(0,pos).split('\n');
     const line=before[before.length-1]+box.value.slice(pos).split('\n',1)[0];
     const count=(c:string)=>line.split(c).length-1;
+    repeat(n=>n+1);
     say(before.length+'行目。'+(!line?'空行。':
       '全角空白'+count('　')+'個、半角空白'+count(' ')+'個、タブ'+count('\t')+'個。行頭の空白'+(line.match(/^[　 \t]*/)?.[0].length||0)+'個、行末の空白'+(line.match(/[　 \t]*$/)?.[0].length||0)+'個。'));
   }
   return <div className="space-tools" role="group" aria-label="空白の表示" onKeyDown={e=>{
     if(open && e.key==='Escape'){e.stopPropagation();show(false);trigger.current?.focus()}
   }}>
-    <button type="button" aria-pressed={display.enabled} onClick={()=>update({...display,enabled:!display.enabled})}>空白を表示{display.enabled?' ✓':''}</button>
+    <button type="button" aria-pressed={display.enabled} onClick={()=>update({...display,enabled:!display.enabled})}>空白を表示<span aria-hidden="true">{display.enabled?' ✓':''}</span></button>
     <button type="button" ref={trigger} aria-expanded={open} aria-label="空白の表示オプション" aria-controls={id} onClick={()=>{say('');show(!open)}}>{open?'▴':'▾'}</button>
     <div id={id} hidden={!open}>
       <label>表示範囲 <select value={display.mode} onChange={e=>update({...display,enabled:true,mode:e.target.value as Marks})}>
@@ -167,7 +169,7 @@ function SpaceTools({area}:{area:Props['area']}) {
       </select></label>
       <label><input type="checkbox" checked={display.strong} onChange={()=>update({...display,enabled:true,strong:!display.strong})}/> 大きく濃く</label>
       <button type="button" onClick={describe}>現在行の空白を確認</button>
-      <div role="status">{report}</div>
+      <div role="status" aria-atomic="true"><span key={request}>{report}</span></div>
       <div>□ 全角　· 半角　→ タブ　↵ 改行・空行</div>
       <div>要確認箇所は行末・連続する空白とタブです。記号はコピーや投稿に含まれません。</div>
     </div>
@@ -201,6 +203,7 @@ function drawSpaces(box:HTMLTextAreaElement, output:HTMLElement, mode:Marks) {
       const i=match.index, c=match[0];
       if(mode==='check' && c!=='\t' && (c==='\n' || !/[　 \t]/.test(value[i-1]||'') && !/[　 \t\n\u200b]/.test(value[i+1])))continue;
       const rect=at(i);
+      if(rect.right<base.left+box.scrollLeft || rect.left>base.left+box.scrollLeft+box.clientWidth)continue;
       const kind=c==='　'?'full':c===' '?'half':c==='\t'?'tab':'break';
       const mark=document.createElement('span');
       mark.className='space-mark '+kind;

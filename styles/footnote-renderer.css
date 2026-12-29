@@ -628,6 +628,7 @@ main:has(.overflow-y-auto .has-margins) {
 }
 
 /* Keep group readings above their base even when one exceeds a full line. */
+.footnote-container ruby:not(.stacked-ruby) { white-space:nowrap; word-break:keep-all; overflow-wrap:normal; }
 .novel-dash-run.wrap-dash { white-space: normal; line-break: anywhere; }
 ruby.stacked-ruby {
   display: inline-flex;
@@ -640,6 +641,6 @@ ruby.stacked-ruby {
   vertical-align: bottom;
   text-align: center;
 }
-ruby.stacked-ruby rt { display: block; text-align:center; font-size: .55em; line-height: 1.4; white-space: normal; }
+ruby.stacked-ruby rt { display: block; align-self: center; max-inline-size:100%; text-align:center; font-size: .55em; line-height: 1.4; white-space: normal; }
 ruby.stacked-ruby rp { display: none; }
 .note-unit ruby.stacked-ruby { max-inline-size: max(1em, 100% - 3.5em); }
