@@ -856,6 +856,9 @@ for(const width of [390,1366])test('版の履歴・比較・制限 '+width,async
  await page.getByText('変更前を読む').click();
  await expect(page.locator('.article-title')).toHaveText('十二人目のあとで');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ const anchor=page.locator('.article-table .margin-anchor').first();
+ await expect(anchor).toHaveCSS('margin-top','0px');
+ await expect(anchor).toHaveCSS('min-height','24px');
  hidden=true;await page.reload();
  await expect(page.getByRole('alert')).toBeVisible();
  await expect(page.locator('.article-title')).toHaveCount(0);
