@@ -833,7 +833,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       </details></>}
       {!preview && <AnnotationTools area={area} apply={apply} hint={hint} setHint={setHint}>
         <ManuscriptEditor baseline={baseline} ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
-          <textarea ref={area} aria-label="本文" maxLength={100000} value={fields.body} onChange={e => change({ body: e.target.value })} />
+          <textarea ref={area} aria-label="本文" aria-describedby="annotation-hint" maxLength={100000} value={fields.body} onChange={e => change({ body: e.target.value })} />
         </ManuscriptEditor></AnnotationTools>}
       {preview && <ArticleProof layout={layout} title={fields.title} description={fields.description} content={fields.body} preview indentMode="author" authorIndentMode={fields.authorIndentMode}
             previewPosition={previewReturn.previewPosition} onPreviewEdit={uncertain || busy ? undefined : returnToEdit}

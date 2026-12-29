@@ -131,11 +131,11 @@ export function AnnotationTools({ area, apply, hint, setHint, children }: {
       {(['ルビ', '傍注', '脚注'] as const).map(tool =>
         <button type="button" className="classic-button" key={tool}
           onMouseDown={e => e.preventDefault()} onClick={() => insert(tool)}>{tool}</button>)}
-      <button type="button" className="format-toggle" aria-controls={formats} aria-expanded={expanded}
-        onClick={()=>setExpanded(!expanded)}>書式 {expanded?'▴':'▾'}</button>
       <EditorPanel label="記法ガイド" area={area}>
         <NotationGuide />
       </EditorPanel>
+      <button type="button" className="format-toggle" aria-controls={formats} aria-expanded={expanded}
+        onClick={()=>setExpanded(!expanded)}>書式 {expanded?'▴':'▾'}</button>
     </div>
     <div id={formats} className={expanded?'format-options expanded':'format-options'}>
       <ManuscriptFormatTools area={area} apply={apply} setHint={setHint} />
@@ -296,7 +296,7 @@ export function EditorPanel({label,area,children}:React.PropsWithChildren<{label
     target.focus({preventScroll:true});
     if(!area && window.scrollY!==scroll.current) window.scrollTo({top:scroll.current,behavior:'instant'});
     const rect=target.getBoundingClientRect();
-    if (rect.bottom<80 || rect.top>window.innerHeight-40) target.scrollIntoView({block:'center'});
+    if (rect.bottom<(area?80:0) || rect.top>window.innerHeight-40) target.scrollIntoView({block:'center'});
   };
   return <>
     <button ref={trigger} type="button" className="editor-launch" aria-haspopup="dialog"
