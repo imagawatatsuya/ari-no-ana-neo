@@ -1,6 +1,6 @@
 import { useMemo, type ComponentProps } from 'react';
-import { formatManuscriptPages } from '../utils';
-import { formatReaderBody } from '../services/jisageAdapter';
+import { formatManuscriptPages } from '../lib/manuscriptCount';
+import { formatReaderBody } from '../shared/editorIndentation';
 import { FootnoteRenderer, annotationSummary, formatHeaderLength } from './FootnoteRenderer';
 
 type Props = Omit<ComponentProps<typeof FootnoteRenderer>, 'formatBody'> & {
@@ -42,4 +42,12 @@ export function ArticleProof({ layout, ...props }: Props & { layout: ProofWidth 
   return <div className="draft-proof" data-layout={layout}>
     <div className="site-shell proof-page"><ArticleLayout {...props} preview /></div>
   </div>;
+}
+
+export function ProofToggle({ preview, onToggle, disabled = false }: {
+  preview: boolean; onToggle: () => void; disabled?: boolean;
+}) {
+  return <button type="button" disabled={disabled} onClick={onToggle}>
+    {preview ? '← 編集に戻る' : 'プレビュー'}
+  </button>;
 }

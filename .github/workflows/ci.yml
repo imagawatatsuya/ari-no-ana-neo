@@ -41,7 +41,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: imagawatatsuya/ari-preview-editor
-          ref: f71ac762ae4a62a02362f566840f8510a8096993
+          ref: bad3a6890270dcdbd875dd8be4ed5440fcca4039
           path: .e2e/editor-check
           persist-credentials: false
       - name: Verify shared editor imports and assets
@@ -52,6 +52,15 @@ jobs:
       - run: node scripts/check-release.mjs
       - run: npx playwright install --with-deps chromium webkit
       - run: npm run test:e2e
+      - name: Compare the synchronized editor against the public reader
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        env:
+          ARI_EDITOR_OUT: ${{ github.workspace }}/.e2e/editor-check/out
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          npm ci --prefix .e2e/editor-check --ignore-scripts
+          npm run build --prefix .e2e/editor-check
+          npx playwright test --project online -g '単体エディタ'
       - name: Classify failed browser requests without uploading trace data
         if: failure()
         run: node scripts/classify-browser-failures.mjs

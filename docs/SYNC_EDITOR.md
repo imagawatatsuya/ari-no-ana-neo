@@ -20,6 +20,9 @@
 
 | 本番（正） | 執筆ツール |
 |---|---|
+| components/ArticleLayout.tsx | 同名（字下げの参照先を調整） |
+| components/NearbyPreview.tsx、components/PreviewReturnButton.tsx | 同名 |
+| styles/article-layout.css、lib/manuscriptCount.ts | 同名 |
 | `components/AnnotationTools.tsx` | `components/AnnotationTools.tsx` |
 | `components/ManuscriptEditor.tsx` | `components/ManuscriptEditor.tsx` |
 | `components/ManuscriptEditor.css` | `components/ManuscriptEditor.css` |
@@ -40,7 +43,7 @@ React 19 に合わせ、同期時に `AnnotationTools.tsx` と `ManuscriptEditor
 同期されないものは preview-editor 独自領域として管理する。
 
 - `app/page.tsx`（左右分割UI・自動保存・執筆支援）
-- `lib/editorText.ts` の文字数・原稿用紙換算
+- `lib/editorText.ts` の再公開用インターフェース
 - Next.js / Tailwind / Pages設定
 
 ## 日常の運用
@@ -58,6 +61,12 @@ preview-editor の Pages デプロイ
 ```
 
 緊急に反映したい場合は preview-editor の Actions から **Sync editor assets from ari-no-ana-neo** を手動実行する。差分がなければ同期ジョブの配信はスキップされる。差分があるときは Pages への配信結果も確認し、同じサンプル原稿で注釈、校正候補、組版を比較する。
+
+## 版面と操作の照合
+
+本体の Linux PR 検査では固定版の単体エディタに変更を取り込み、ビルドして比較する。エディタ側でも PR と Pages 配信前に本体 main の同じ試験を実行する。共有ファイルを増やすときはエディタ側の許可リストと本体 CI の固定版を一緒に更新する。
+
+手元では本体から ARI_EDITOR_OUT にエディタのビルド出力 out の絶対パスを指定し、`npx playwright test --project online -g 単体エディタ` を実行する。公開サンプル2本の文字位置、390px・1366px の版面、本文と注釈の再編集、原稿の保存と競合を隔離ブラウザで確認する。
 
 ## 字下げ
 

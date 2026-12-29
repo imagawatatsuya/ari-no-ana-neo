@@ -1,4 +1,4 @@
-import { ArticleProof, ProofSelector, type ProofWidth } from './ArticleLayout';
+import { ArticleProof, ProofToggle, ProofSelector, type ProofWidth } from './ArticleLayout';
 import {privateIndex,type NamedEntry} from '../lib/managedKeys';
 import { OperationHistory } from './OperationHistory';
 import { adminDetail, auditIndex } from '../services/adminArticles';
@@ -440,10 +440,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             resumed={resumed} preview={preview} marginIndex={previewReturn.previewPosition?.marginIndex} owner={owner} novel={editNovel} fields={fields} area={area} dirty={dirty} checkpoint={checkpoint} complete={completeCopy} />}
 
           {onCorrected && <button type="button" disabled={busy || awaitingRefresh} onClick={cancelEdit}>キャンセル</button>}
-          <button type="button" disabled={busy || awaitingRefresh} onClick={() => {
+          <ProofToggle disabled={busy || awaitingRefresh} preview={preview} onToggle={()=>{
             if (preview) returnToEdit();
             else { previewReturn.capture(); setPreview(true); }
-          }}>{preview ? '← 編集に戻る' : 'プレビュー'}</button>
+          }} />
           {!onCorrected && <button type="button" className="admin-primary" disabled={busy} onClick={save}>{busy ? '保存中...' : '保存'}</button>}
           {!onCorrected && <button type="button" disabled={busy} onClick={cancelEdit}>キャンセル</button>}
           {onCorrected && editNovel && editingId && <SafeCorrection checkpoint={(op,password) => checkpoint.current?.(op,password) ?? Promise.resolve(false)} key={JSON.stringify([editingId,recoveryGeneration])} owner={owner} busy={busy}
