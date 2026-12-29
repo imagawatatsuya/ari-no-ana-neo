@@ -58,6 +58,9 @@
   padding: 8px var(--page-gutter) 24px;
 }
 .article-table {
+  /* Long headings and identifiers must not widen the reading pane. */
+  table-layout: fixed;
+  overflow-wrap: anywhere;
   width: min(100%, var(--article-max));
   margin: 0 auto 8px;
   border-collapse: separate;
@@ -112,7 +115,9 @@
 .article-body h5,
 .article-body h6 {
   font-feature-settings: "palt";
-  word-break: keep-all;
+  word-break: var(--heading-break, keep-all);
+  text-wrap: var(--heading-wrap, wrap);
+  overflow-wrap: anywhere;
   text-align: start;
 }
 
@@ -132,7 +137,11 @@
 }
 .nearby-preview:focus-visible { outline: 2px solid #2776c4; }
 
+/* On narrow pages keep a final kana from occupying a line by itself. */
+.draft-proof[data-layout="phone"] { --heading-break: normal; --heading-wrap: balance; }
+.draft-proof[data-layout="desktop"] { --heading-break: keep-all; --heading-wrap: wrap; }
 @media (max-width: 640px) {
+  :root { --heading-break: normal; --heading-wrap: balance; }
   .site-shell {
     padding-left: 8px;
     padding-right: 8px;
