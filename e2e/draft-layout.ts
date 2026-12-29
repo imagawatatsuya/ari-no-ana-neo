@@ -199,11 +199,11 @@ async function openProof(page:Page,title:string,article?:string,failFirst=false)
   await page.getByLabel('作者名',{exact:true}).fill('合成作者');
 }
 
-async function openStandalone(page: Page,title:string,content:string) {
+async function openStandalone(page: Page,title:string,content:string,fresh=false) {
   const root=resolve(process.env.ARI_EDITOR_OUT!);
   const base='http://127.0.0.1:5197/ari-preview-editor/';
   const raw=JSON.stringify({title,content,subtitle:'',author:'例',authorMessage:'保存確認',previewMode:'production',authorIndentMode:'none'});
-  await page.addInitScript(raw=>{
+  if(!fresh) await page.addInitScript(raw=>{
     if(!localStorage.getItem('ari_preview_editor_draft_v2')) localStorage.setItem('ari_preview_editor_draft_v2',raw);
   },raw);
   const unexpected:string[]=[];
@@ -217,8 +217,8 @@ async function openStandalone(page: Page,title:string,content:string) {
     return route.fulfill({path:file});
   });
   await page.goto(base);
-  await expect(page.getByText('端末に自動保存')).toBeVisible();
-  expect(await page.evaluate(()=>localStorage.getItem('ari_preview_editor_draft_v2'))).toBe(raw);
+  await expect(page.getByText(fresh?'サンプル原稿':'✓ この端末に保存済み',{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>localStorage.getItem('ari_preview_editor_draft_v2'))).toBe(fresh?null:raw);
   return unexpected;
 }
 
@@ -262,4 +262,34 @@ if(process.env.ARI_EDITOR_OUT) test('単体エディタで破損・競合・保�
   await page.getByRole('button',{name:'設定'}).click();
   await expect(page.getByRole('button',{name:'下書きを消去'})).toBeDisabled();
   expect(JSON.parse((await raw())!).content).toBe('先に保存した内容');
+});
+
+if(process.env.ARI_EDITOR_OUT) for(const width of [320,1366]) test('単体エディタ 初回案内と空原稿の保護 '+width,async({page})=>{
+  await page.setViewportSize({width,height:720});
+  const unexpected=await openStandalone(page,'','',true);
+  const body=page.getByLabel('本文',{exact:true});
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await expect(body).toHaveValue(/朝の図書室/);
+  await expect(page.getByText(/エラー [1-9]/)).toHaveCount(0);
+  for (const label of ['使い方','設定','記法ガイド']) {
+    await button(label).press('Enter');
+    const panel=page.getByRole('dialog',{name:label});
+    await expect(panel.getByRole('heading',{name:label,exact:true})).toBeInViewport();
+    if(label==='設定') await panel.getByRole('radio').nth(1).check();
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(label==='記法ガイド'?body:button(label)).toBeFocused();
+  }
+  expect(await page.evaluate(()=>localStorage.getItem('ari_preview_editor_draft_v2'))).toBeNull();
+  await button('白紙から始める').click();
+  await expect(body).toBeFocused();
+  await body.fill('一時入力');
+  await expect(page.locator('.save-label')).toContainText('保存済み');
+  await body.fill('');
+  await expect(page.locator('.save-label')).toContainText('保存済み');
+  await page.reload();
+  await expect(page.locator('.save-label')).toContainText('保存済み');
+  await expect(body).toHaveValue('');
+  await expect(button('白紙から始める')).toHaveCount(0);
+  expect(unexpected).toEqual([]);
 });
