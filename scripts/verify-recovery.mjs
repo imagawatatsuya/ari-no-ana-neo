@@ -69,7 +69,7 @@ export async function rehearse(app, encrypted) {
     for (const migration of migrations.slice(0,14)) await db.exec(await file('supabase/migrations/'+migration+'.sql'));
     if (modern) {
       await db.exec('alter table public.novels disable trigger user');
-      await db.query('update public.novels n set revision=x.revision,trashed_at=x.trashed_at from jsonb_populate_recordset(null::public.novels,$1::jsonb) x where x.id=n.id',[JSON.stringify(app.novels)]);
+      await db.query('update public.novels n set revision=x.revision,trashed_at=x.trashed_at from jsonb_populate_recordset(null::public.novels,$1::jsonb) x where x.id=n.id and (n.revision,n.trashed_at) is distinct from (x.revision,x.trashed_at)',[JSON.stringify(app.novels)]);
       await db.exec('alter table public.novels enable trigger user');
     }
     for (const table of appTables) await restore('public.'+table,!modern && table==='novels'
@@ -89,7 +89,7 @@ export async function rehearse(app, encrypted) {
       await restore('private.editions',encrypted.editions,true);
       for(const table of ['novels','comments']){
         await db.exec('alter table public.'+table+' disable trigger user');
-        await db.query('update public.'+table+' t set edition_no=r.edition_no from jsonb_populate_recordset(null::public.'+table+',$1::jsonb) r where t.id=r.id',[JSON.stringify(app[table])]);
+        await db.query('update public.'+table+' t set edition_no=r.edition_no from jsonb_populate_recordset(null::public.'+table+',$1::jsonb) r where t.id=r.id and t.edition_no is distinct from r.edition_no',[JSON.stringify(app[table])]);
         await db.exec('alter table public.'+table+' enable trigger user');
         await restore('public.'+table,app[table],false);
       }

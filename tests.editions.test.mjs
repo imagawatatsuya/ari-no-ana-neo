@@ -50,7 +50,7 @@ test('public editions, private transitions, comments and exceptional powers',asy
  await db.exec("reset role;update public.novels set is_hidden=false where id='100';set role authenticated");
  await manage('delete');assert.equal((await list()).length,2);
  assert.equal((await q("select public.editorial_schema_ready_v19() ok"))[0].ok,true);
- await db.exec("reset role;update public.novels set is_hidden=true,trashed_at=now() where id='100';set role authenticated");
+ await db.exec("reset role;alter table public.comments drop constraint comments_novel_id_fkey;alter table public.comments add foreign key(novel_id) references public.novels(id);insert into public.comments(id,novel_id,name,text,edition_no) values('91','100','a','b',3);update public.novels set is_hidden=true,trashed_at=now() where id='100';set role authenticated");
  await manage('purge',3);
  await db.exec('reset role');
  assert.equal((await q("select count(*) n from private.editions where novel_id='100' and manuscript is not null"))[0].n,0);

@@ -89,6 +89,7 @@ begin
  if action='purge' then
   if n.trashed_at is null then raise invalid_parameter_value;end if;
   update private.editions set restricted=true,manuscript=null,note=null,stamp=gen_random_uuid() where novel_id=work;
+  delete from public.comments where novel_id=work;
   delete from public.novels where id=work;
  elsif action in ('restrict','delete','allow') then
   if action='delete' and active then raise exception 'replace_current_first';end if;
