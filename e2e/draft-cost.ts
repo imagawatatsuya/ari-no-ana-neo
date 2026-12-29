@@ -83,7 +83,7 @@ if(process.env.ARI_COST) for(const width of (process.env.ARI_MATRIX?[320,375,430
   console.log(width,'editing',JSON.stringify(await stats()),Date.now()-start);
   await body.press('Control+End');await body.press('X');
   await shot('edit');
-  await activate(button('保存'));
+  await activate(button('下書き保存'));
   await expect(page.locator('.draft-editor:visible').getByText(/保存済み /).or(page.locator('.admin-drafts > p').filter({hasText:/保存済み /})).first()).toBeVisible({timeout:30000});
   console.log(width,'save',await stats(),Date.now()-start);
   await expect(button('プレビュー').first()).toBeEnabled({timeout:60000});

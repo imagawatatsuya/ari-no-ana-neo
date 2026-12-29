@@ -26,3 +26,20 @@ export function ArticleLayout({ title, description, content, ...options }: Props
     </tbody>
   </table>;
 }
+
+export type ProofWidth = 'auto' | 'phone' | 'desktop';
+
+export function ProofSelector({ layout, setLayout }: { layout: ProofWidth; setLayout: (width: ProofWidth) => void }) {
+  return <select aria-label="プレビューの版面" value={layout}
+          onChange={event=>setLayout(event.target.value as typeof layout)}>
+          <option value="auto">この画面</option>
+          <option value="phone">スマホ 390px</option>
+          <option value="desktop">PC 1366px</option>
+        </select>;
+}
+
+export function ArticleProof({ layout, ...props }: Props & { layout: ProofWidth }) {
+  return <div className="draft-proof" data-layout={layout}>
+    <div className="site-shell proof-page"><ArticleLayout {...props} preview /></div>
+  </div>;
+}
