@@ -58,7 +58,7 @@ export function usePreviewReturn(area: React.RefObject<HTMLTextAreaElement | nul
   useLayoutEffect(() => {
     pointer.current = null;
     if (!preview) return;
-    const proof=document.querySelector<HTMLElement>('.draft-proof');
+    const proof=document.querySelector<HTMLElement>('.draft-proof, .post-form-panel:not([hidden])');
     if(proof){
       proof.tabIndex=-1;
       proof.setAttribute('role','region');
