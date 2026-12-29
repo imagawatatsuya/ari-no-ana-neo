@@ -285,3 +285,18 @@ dialog.editor-panel {
 @media (forced-colors:active) {
   :is(.editor-panel,.annotation-tools,.editor-help) :focus-visible { outline-color:Highlight; }
 }
+
+.format-options { display:contents; }
+.annotation-tools button.format-toggle { display:none; }
+@media (max-width:640px) {
+  .annotation-tools button.format-toggle { display:inline-block; }
+  .format-options:not(.expanded) { display:none; }
+  .format-options.expanded { display:block; }
+  .annotation-tools[aria-label="選択した言葉に付ける"] { display:flex; flex-wrap:wrap; gap:3px; }
+  .annotation-tools[aria-label="選択した言葉に付ける"] > button {
+    padding-inline:4px; min-width:44px; min-height:44px; font-size:14px;
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  html:has(.editor-help), .editor-panel { scroll-behavior:auto; }
+}

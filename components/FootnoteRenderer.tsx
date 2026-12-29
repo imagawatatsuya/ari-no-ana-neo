@@ -791,7 +791,7 @@ function MarginLayer({ current, dismiss, close, switching, onEdit, formatted }: 
         });
       }
     };
-  }, [anchor, dismiss, close, slot, switching]);
+  }, [anchor, dismiss, close, slot, switching, current.sourceTop]);
 
   const start = useRef<{ x: number; y: number; scroll: number } | null>(null);
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1051,14 +1051,14 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   React.useLayoutEffect(dismiss, [content, segmentBody, indentMode, authorIndentMode, dismiss]);
 
   const { body, margins, footnotes, warnings } = useMemo(() => parseNotes(content, preview), [content, preview]);
-  const editExplanation = onPreviewEdit && preview ? (key: string, element?: HTMLElement, x?: number, y?: number, explicitIndex?: number) => {
+  const editExplanation = useMemo(()=>onPreviewEdit && preview ? (key: string, element?: HTMLElement, x?: number, y?: number, explicitIndex?: number) => {
     const position = noteEditPosition(content, key, element, x, y);
     if (position !== undefined) {
       const source = element?.closest<HTMLElement>('[data-margin-index]');
       const index = source?.dataset.marginIndex;
       onPreviewEdit(position, explicitIndex ?? (index ? Number(index) : undefined));
     }
-  } : undefined;
+  } : undefined,[onPreviewEdit,preview,content]);
   const mainContent = useMemo(() =>
     formatReaderContent(body, formatBody, indentMode, authorIndentMode),
   [body, indentMode, authorIndentMode, formatBody]);
@@ -1492,7 +1492,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     }
     }); });
     return () => { cancelAnimationFrame(frame); cancelAnimationFrame(second); window.clearTimeout(retry); };
-  }, [previewPosition, content, open, wide]);
+  }, [previewPosition, content, open, wide, footnotes, margins]);
 
   return (
     <div ref={root} className={margins.length ? 'footnote-container has-margins' : 'footnote-container'}>
