@@ -9,7 +9,7 @@ import { FootnoteMode, FootnoteRenderer } from './FootnoteRenderer';
 import { compatibleEdit, bodyLimit } from '../lib/compatibleEdit';
 import { CorrectionCopies, CorrectionJournal } from './CorrectionJournal';
 import { SafeCorrection, CorrectionRecovery } from './SafeCorrection';
-import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
+import { EditorHelp, AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { formatReaderBody } from '../services/jisageAdapter';
 import { usePreviewReturn } from './usePreviewReturn';
@@ -432,6 +432,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }}>点検結果に戻る</button>}
       <div ref={editActions} className={'admin-edit-actions' + (actionsFloating ? ' is-floating' : '')}>
         <div className="admin-edit-buttons">
+          <EditorHelp mode="article" area={area} preview={preview} />
           {onCorrected && <div className="draft-context">
             <strong>{editNovel?.isHidden ? '非表示' : editNovel?.isRyuseigai ? '流星垓' : '公開中'}</strong>
             {preview && <ProofSelector layout={layout} setLayout={setLayout} />}

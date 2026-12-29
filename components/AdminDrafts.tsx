@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
 import { emptyDraft, sealManaged, sealDraft, unsealDraft, type DraftFields } from '../lib/adminDraftCrypto';
 import { ArticleProof, ProofToggle, ProofSelector, countedManuscript } from './ArticleLayout';
-import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
+import { EditorHelp, AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { AuthorIndentModeControl } from './AuthorIndentModeControl';
 import { usePreviewReturn } from './usePreviewReturn';
@@ -786,6 +786,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     <div className="draft-editor">
     <div className="draft-edit-actions" aria-label="下書きの操作">
       <div className="draft-context">
+          <EditorHelp mode="draft" area={area} preview={preview} />
         <button type="button" className="mobile-library" disabled={busy||uncertain}
           onClick={()=>window.history.state?.draftPane?window.history.back():void leaveGuard.current?.().then(ok=>{if(ok)showList();})}>‹ 原稿一覧</button>
         {preview ? <ProofSelector layout={layout} setLayout={setLayout} /> : <button className="desktop-library" aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}>{collapsed?'一覧を表示':'一覧を隠す'}</button>}
