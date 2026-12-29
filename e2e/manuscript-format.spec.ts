@@ -107,7 +107,7 @@ test('空白表示は選択・改行・入力・コピー元を変更しない',
   await expect(page.locator('.space-mark.break')).toHaveCount(3);
   await expect(page.locator('.space-mark.tab')).toHaveCount(1);
   await expect(page.locator('.manuscript-overlay')).toHaveAttribute('aria-hidden','true');
-  await page.getByLabel('空白の表示設定').click();
+  await page.getByLabel('空白の表示オプション').click();
   await page.getByLabel('大きく濃く').check();
   await page.getByLabel('表示範囲').selectOption('check');
   await expect(marks).toHaveCount(6);
@@ -119,7 +119,7 @@ test('空白表示は選択・改行・入力・コピー元を変更しない',
   await page.getByText('現在行の空白を確認').press('Enter');
   await expect(page.locator('.space-tools [role=status]')).toContainText('1行目。全角空白1個');
   await page.keyboard.press('Escape');
-  await expect(page.getByLabel('空白の表示設定')).toBeFocused();
+  await expect(page.getByLabel('空白の表示オプション')).toBeFocused();
   await expect(box).toHaveValue(source);
   expect(await box.evaluate(e=>e.scrollHeight)).toBe(height);
   await page.getByRole('tab',{name:'プレビュー'}).click();

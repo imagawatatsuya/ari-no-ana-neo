@@ -99,6 +99,7 @@ function withMirror<T>(area: HTMLTextAreaElement, read: (text:Text, style:CSSSty
     fontVariantNumeric:style.fontVariantNumeric, textAutospace:style.getPropertyValue("text-autospace"),
     wordBreak: style.wordBreak, tabSize: style.tabSize, lineBreak: style.lineBreak,
   });
+  mirror.setAttribute('aria-hidden','true');
   const text = document.createTextNode(area.value + '\u200b');
   mirror.append(text);
   document.body.append(mirror);
@@ -159,7 +160,7 @@ function SpaceTools({area}:{area:Props['area']}) {
     if(open && e.key==='Escape'){e.stopPropagation();show(false);trigger.current?.focus()}
   }}>
     <button type="button" aria-pressed={display.enabled} onClick={()=>update({...display,enabled:!display.enabled})}>空白を表示{display.enabled?' ✓':''}</button>
-    <button type="button" ref={trigger} aria-expanded={open} aria-label="空白の表示設定" aria-controls={id} onClick={()=>{say('');show(!open)}}>{open?'▴':'▾'}</button>
+    <button type="button" ref={trigger} aria-expanded={open} aria-label="空白の表示オプション" aria-controls={id} onClick={()=>{say('');show(!open)}}>{open?'▴':'▾'}</button>
     <div id={id} hidden={!open}>
       <label>表示範囲 <select value={display.mode} onChange={e=>update({...display,enabled:true,mode:e.target.value as Marks})}>
         <option value="all">すべて</option><option value="selection">選択範囲</option><option value="check">要確認箇所</option>
@@ -192,6 +193,7 @@ function drawSpaces(box:HTMLTextAreaElement, output:HTMLElement, mode:Marks) {
     const from=Math.max(mode==='selection'?start:0,lower(box.scrollTop-font*2));
     const to=Math.min(mode==='selection'?end:text.length-1,lower(bottom+font*2));
     const value=text.data;
+    const gutter=parseFloat(style.paddingRight);
     const marks=document.createDocumentFragment();
     const re=/[　 \t\n]/g;
     re.lastIndex=from;
@@ -205,8 +207,8 @@ function drawSpaces(box:HTMLTextAreaElement, output:HTMLElement, mode:Marks) {
       mark.textContent=c==='　'?'□':c===' '?'·':c==='\t'?'→':'↵';
       const width=c==='\n'?font:Math.max(1,rect.width);
       const x=rect.left-base.left;
-      const edge=x+width>box.clientWidth+box.scrollLeft;
-      Object.assign(mark.style,{left:(edge?box.clientWidth+box.scrollLeft-width:x)+'px',
+      const edge=c==="\n" && x+width>box.clientWidth+box.scrollLeft;
+      Object.assign(mark.style,{left:(edge?box.clientWidth+box.scrollLeft-Math.max(width,gutter):x)+'px',
         top:(rect.top-base.top+rect.height/2+(edge?font*.75:0))+'px',width:width+'px'});
       if(i>=start && i<end)mark.classList.add('selected');
       marks.append(mark);

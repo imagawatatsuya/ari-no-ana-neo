@@ -103,9 +103,9 @@ body .manuscript-editor textarea[aria-label="本文"] {
   white-space:nowrap; text-indent:0; letter-spacing:0;
 }
 .space-mark.full { font-size:100%; color:transparent; }
-.space-mark.full::after { content:""; border:1px solid var(--box-color,#526579); width:.64em; height:.64em; position:absolute; }
+.space-mark.full::after { box-sizing:border-box; content:""; border:1px solid var(--box-color,#526579); width:.64em; height:.64em; position:absolute; }
 .space-mark.half { font-size:100%; color:transparent; }
-.space-mark.half::after { content:''; width:.22em; height:.22em; flex:none; border-radius:50%; background:#526579; position:absolute; }
+.space-mark.half::after { max-width:80%; content:''; width:.22em; height:.22em; flex:none; border-radius:50%; background:#526579; position:absolute; }
 .space-mark.tab { overflow:hidden; }
 .strong .space-mark { font-size:100%; font-weight:bold; }
 .strong .full::after { width:.82em; height:.82em; border-width:2px; --box-color:#1f3850; }
@@ -127,7 +127,7 @@ body .manuscript-editor textarea[aria-label="本文"] {
 @media(forced-colors:active) {
   .space-mark, .space-mark.selected:is(.tab,.break) { color:CanvasText; background:Canvas; }
   .space-mark.full { forced-color-adjust:none; --box-color:CanvasText; }
-  .space-mark.half { font-size:0; }
-  .space-mark.half::after { font-size:1rem; background:CanvasText; forced-color-adjust:none; }
+  .space-mark.half { forced-color-adjust:none; background:Canvas; }
+  .space-mark.half::after { font-size:inherit; background:CanvasText; forced-color-adjust:none; }
   .space-tools :focus-visible { outline-color:Highlight; }
 }
