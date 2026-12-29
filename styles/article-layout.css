@@ -1,0 +1,244 @@
+:root {
+  --body-bg: #F2F2E8;
+  --text: #333333;
+  --title-color: #444444;
+  --link: #3D3832;
+  --link-visited: #7a7a72;
+  --table-border: #D3CEC0;
+  --table-bg: #FFFFFF;
+  --subtitle-bg: #D3CEC0;
+  --subtitle-empty: #B0AAA0;
+  --footnote-ref: #cc0000;
+  --footnote-heading: #800000;
+  --footnote-text: #444444;
+  --footnote-border: #999999;
+  --body-link: #598AAF;
+  /* タイポグラフィ（スマホ〜4K、投稿・閲覧向け） */
+  --reader-family: "Times New Roman", "MS PGothic", "Osaka", serif;
+  --font-root: clamp(16px, 15px + 0.35vw, 21px);
+  --line-height-ui: 1.6;
+  --line-height-read: 1.75;
+  --content-max: 68rem;
+  --article-max: 46rem;
+  --page-gutter: clamp(10px, 2.5vw, 36px);
+
+  /* ezdogノウハウ: 日本語組版ルート設定 */
+  line-break: strict;
+  hanging-punctuation: allow-end;
+  text-autospace: normal;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --body-bg: #1e1e1a;
+    --text: #d4d0c8;
+    --title-color: #c8c4b8;
+    --link: #a8c4d8;
+    --link-visited: #8a8a80;
+    --table-border: #3a3832;
+    --table-bg: #26261f;
+    --subtitle-bg: #3a3832;
+    --subtitle-empty: #6a665e;
+    --note-surface: #343a3f;
+    --note-rule: #a6c8ff;
+    --note-number: #ffb3b8;
+    --note-caption: #ffb3b8;
+    --note-ink: #b0aca4;
+    --footnote-ref: #d07070;
+    --footnote-heading: #c08080;
+    --footnote-text: #b0aca4;
+    --footnote-border: #5a5650;
+    --body-link: #6a9abf;
+  }
+}
+
+.site-shell {
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: 8px var(--page-gutter) 24px;
+}
+.article-table {
+  width: min(100%, var(--article-max));
+  margin: 0 auto 8px;
+  border-collapse: separate;
+  border-spacing: 4px;
+  border: none;
+  background: none;
+}
+
+.article-table td {
+  padding: 8px;
+  border: none;
+}
+
+.article-title {
+  font-size: 240%;
+  font-weight: bold;
+  color: var(--title-color);
+  text-align: center;
+  padding: 8px;
+}
+
+.article-page-count {
+  text-align: center;
+  padding: 4px 8px;
+  font-size: 100%;
+}
+
+.article-subtitle {
+  background: var(--subtitle-bg);
+  padding: 8px;
+  font-size: 75%;
+  text-align: center;
+}
+
+.article-subtitle-empty {
+  color: var(--subtitle-empty);
+  letter-spacing: 0.3em;
+  user-select: none;
+}
+
+/* ezdogノウハウ: 約物制御スパン */
+.nihongo {
+  font-feature-settings: "halt" 1;
+  word-spacing: 0.25em;
+}
+
+/* ezdogノウハウ: 見出しは両端揃えしない */
+.article-body h1,
+.article-body h2,
+.article-body h3,
+.article-body h4,
+.article-body h5,
+.article-body h6 {
+  font-feature-settings: "palt";
+  word-break: keep-all;
+  text-align: start;
+}
+
+.nearby-preview {
+  position: fixed;
+  z-index: 9;
+  visibility: hidden;
+  padding: 4px 9px;
+  border: 1px solid #2776c4;
+  border-radius: 8px;
+  background: #e8f2ff;
+  color: #174d86;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 1px 4px #0002;
+}
+.nearby-preview:focus-visible { outline: 2px solid #2776c4; }
+
+@media (max-width: 640px) {
+  .site-shell {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .article-title { font-size: 160%; }
+  .article-table { width: 100%; border-spacing: 2px; }
+}
+
+.draft-proof {
+  color:var(--text); background:var(--body-bg);
+  font:1rem/var(--line-height-ui) var(--reader-family);
+  word-break:break-word; overflow-wrap:break-word;
+}
+.draft-proof .footnote-list > li { position:relative; }
+.draft-proof :is(.footnote-list > li,.margin-rail aside) > .note-edit-control {
+  position:absolute; inset-inline-start:0; top:1.55em;
+  min-width:0; min-height:0; inline-size:1.65em; block-size:1.35em; margin:0;
+}
+.draft-proof .note-edit-control { scroll-margin-top:150px; }
+
+/* Fixed-width proofs use the same root-size and gutter formulas as the site.
+   These dimensions belong to the proof only, never to the workspace. */
+.draft-proof:not([data-layout="auto"]) {
+  --unit:clamp(16px, 15px + var(--screen) * .0035, 21px);
+  font-size:var(--unit);
+  overflow-x:auto;
+}
+.draft-proof[data-layout="phone"] { --screen:390px; }
+.draft-proof[data-layout="desktop"] { --screen:1366px; }
+.draft-proof[data-layout="phone"] .proof-page {
+  width:calc(var(--screen) - 16px); padding-inline:8px;
+}
+.draft-proof[data-layout="phone"] .article-title { font-size:160%; }
+.draft-proof[data-layout="phone"] .article-table { width:100%; border-spacing:2px; }
+.draft-proof[data-layout="phone"] .article-body { font-size:var(--unit); line-height:1.8; }
+.draft-proof[data-layout="phone"] .article-paragraphs p { text-align:justify; text-justify:inter-ideograph; }
+.draft-proof[data-layout="phone"] .manuscript-quotation { padding-inline-start:.8em; }
+.draft-proof[data-layout="phone"] .manuscript-quotation > .manuscript-出典 { text-align:start; }
+.draft-proof[data-layout="phone"] .footnote-container { --list-gap:.35em; }
+.draft-proof[data-layout="phone"] .manuscript-list { row-gap:.65em; }
+.draft-proof[data-layout="phone"] .footnote-list li { margin-block-end:.65em; }
+.draft-proof[data-layout="desktop"] .proof-page {
+  width:var(--screen); max-width:calc(68 * var(--unit)); padding-inline:calc(var(--screen) * .025);
+}
+.draft-proof[data-layout="desktop"] .article-title { font-size:240%; }
+.draft-proof[data-layout="desktop"] .article-table { width:calc(46 * var(--unit)); border-spacing:4px; }
+.draft-proof[data-layout="desktop"] .article-table:has(.has-margins) { width:calc(64 * var(--unit)); }
+.draft-proof[data-layout="desktop"] .article-body { font-size:calc(1.0625 * var(--unit)); line-height:var(--line-height-read); }
+.draft-proof[data-layout="desktop"] .article-paragraphs p { text-align:inherit; text-justify:inter-character; }
+.draft-proof[data-layout="desktop"] .manuscript-quotation { padding-inline-start:1.25em; }
+.draft-proof[data-layout="desktop"] .manuscript-quotation > .manuscript-出典 { text-align:end; }
+.draft-proof[data-layout="desktop"] .footnote-container { --list-gap:.5em; }
+.draft-proof[data-layout="desktop"] .manuscript-list { row-gap:.75em; }
+.draft-proof[data-layout="desktop"] .footnote-list li { margin-block-end:.75em; }
+.draft-proof[data-layout="desktop"] :is(.article-paragraphs,.footnote-section) { width:auto; margin-inline:0; }
+.draft-proof[data-layout="desktop"] .margin-rail {
+  display:block; position:relative; width:calc(15 * var(--unit)); margin-left:calc(1.5 * var(--unit));
+}
+.draft-proof[data-layout="desktop"] .margin-rail aside {
+  position:absolute; inset-inline:0; border-left:1px solid var(--footnote-border);
+}
+.draft-proof:not([data-layout="auto"]) :is(.footnote-list,.footnote-heading,.margin-rail) { font-size:calc(.9375 * var(--unit)); }
+.draft-proof:not([data-layout="auto"]) .footnote-ref-link { font-size:calc(.8125 * var(--unit)); }
+.draft-proof:not([data-layout="auto"]) .margin-layer { font-size:var(--unit); padding:calc(.5 * var(--unit)) calc(.75 * var(--unit)); }
+
+.annotation-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.annotation-tools button, .annotation-guide button, .annotation-warnings button {
+  min-height: 36px;
+  padding: 4px 9px;
+  font-size: 14px;
+}
+.annotation-hint, .annotation-guide {
+  font-size: 14px;
+  line-height: 1.6;
+  margin: 5px 0;
+  overflow-wrap: anywhere;
+}
+.annotation-guide summary {
+  cursor: pointer;
+  color: var(--footnote-ref);
+  padding: 6px 0;
+}
+.annotation-guide p, .annotation-guide pre { margin: 8px 0; }
+.annotation-guide pre {
+  white-space: pre-wrap;
+  font: inherit;
+  padding: 6px 9px;
+  background: var(--table-bg);
+  border-left: 2px solid var(--footnote-ref);
+  user-select: text;
+}
+.annotation-warnings ul { padding-inline-start: 1.2em; margin: 0; }
+.annotation-warnings li { margin-top: .5em; }
+.annotation-warnings button { margin: 4px 4px 0 0; }
+@media (max-width: 640px) {
+  .annotation-tools button, .annotation-guide button, .annotation-warnings button { min-height: 44px; }
+}
+
+.draft-studio .annotation-tools { gap:4px; display:inline-flex; vertical-align:middle; flex-wrap:wrap; max-width:100%; }
+.draft-studio .annotation-tools+.annotation-tools { margin-left:4px; max-width:calc(100% - 4px); }
+.draft-studio .annotation-tools :is(button,select) { font-size:14px; padding:6px 9px; min-height:44px; color:var(--a-text); background:var(--a-surface); border:1px solid var(--a-line); border-radius:8px; max-width:100%; }
+.draft-studio .annotation-hint { color:var(--a-muted); }
+.draft-studio .draft-editor textarea { min-height:45vh; min-height:45dvh; font:17px/1.9 serif; padding:14px; scroll-margin-block:125px 16px; }
+.draft-studio .draft-editor :is(input,summary,button) { scroll-margin-top:140px; }
+.draft-studio .draft-editor .draft-edit-actions button { scroll-margin-top:0; }

@@ -8,7 +8,7 @@ import { recoveryWriter, recoveries, readRecovery, removeRecovery, type Current,
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
 import { emptyDraft, sealManaged, sealDraft, unsealDraft, type DraftFields } from '../lib/adminDraftCrypto';
-import { ArticleProof, ProofSelector, countedManuscript } from './ArticleLayout';
+import { ArticleProof, ProofToggle, ProofSelector, countedManuscript } from './ArticleLayout';
 import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { AuthorIndentModeControl } from './AuthorIndentModeControl';
@@ -804,10 +804,10 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       </div>
       <div className="draft-command">
       <button type="button" disabled={busy || uncertain} onClick={saveClick}>{proposal ? 'この内容で保存' : '下書き保存'}</button>
-      {!uncertain && <button type="button" disabled={busy} onClick={() => {
+      {!uncertain && <ProofToggle disabled={busy} preview={preview} onToggle={()=>{
         if (preview) returnToEdit();
         else { previewReturn.capture(); setPreview(true); setConfirm(false); }
-      }}>{preview ? '← 編集に戻る' : 'プレビュー'}</button>}
+      }} />}
       {proposal && <><span>版 {proposal.revision} を確認中</span><button type="button" disabled={busy} onClick={cancelRestore}>復元を取り消す</button></>}
       {!confirm && !proposal && current?.publishedId && <button type="button" className="admin-primary" disabled={busy || uncertain} onClick={()=>onEditArticle(current.publishedId!)}>掲載記事を編集</button>}
       {!confirm && !proposal && !current?.publishedId && <button type="button" className="admin-primary" disabled={busy || uncertain} onClick={prepare}>公開する</button>}

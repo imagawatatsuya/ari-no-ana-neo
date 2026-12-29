@@ -230,13 +230,6 @@
 .draft-studio .draft-meta { border-block:1px solid var(--a-line); margin-bottom:10px; }
 .draft-studio summary { cursor:pointer; padding:10px 6px; color:var(--a-blue); }
 .admin-drafts label input[type=radio] { width:auto; flex:none; }
-.draft-studio .annotation-tools { gap:4px; display:inline-flex; vertical-align:middle; flex-wrap:wrap; max-width:100%; }
-.draft-studio .annotation-tools+.annotation-tools { margin-left:4px; max-width:calc(100% - 4px); }
-.draft-studio .annotation-tools :is(button,select) { font-size:14px; padding:6px 9px; min-height:44px; color:var(--a-text); background:var(--a-surface); border:1px solid var(--a-line); border-radius:8px; max-width:100%; }
-.draft-studio .annotation-hint { color:var(--a-muted); }
-.draft-studio .draft-editor textarea { min-height:45vh; min-height:45dvh; font:17px/1.9 serif; padding:14px; scroll-margin-block:125px 16px; }
-.draft-studio .draft-editor :is(input,summary,button) { scroll-margin-top:140px; }
-.draft-studio .draft-editor .draft-edit-actions button { scroll-margin-top:0; }
 @media(min-width:761px) {
   .draft-context { order:2; }
   .draft-command { margin:0; }
@@ -295,62 +288,6 @@
   .proofing .mobile-library { flex:none; white-space:nowrap; }
   .proofing .draft-context select { margin-left:auto; }
 }
-.draft-proof {
-  color:var(--text); background:var(--body-bg);
-  font:1rem/var(--line-height-ui) var(--reader-family);
-  word-break:break-word; overflow-wrap:break-word;
-}
-.draft-proof .footnote-list > li { position:relative; }
-.draft-proof :is(.footnote-list > li,.margin-rail aside) > .note-edit-control {
-  position:absolute; inset-inline-start:0; top:1.55em;
-  min-width:0; min-height:0; inline-size:1.65em; block-size:1.35em; margin:0;
-}
-.draft-proof .note-edit-control { scroll-margin-top:150px; }
-
-/* Fixed-width proofs use the same root-size and gutter formulas as the site.
-   These dimensions belong to the proof only, never to the workspace. */
-.draft-proof:not([data-layout="auto"]) {
-  --unit:clamp(16px, 15px + var(--screen) * .0035, 21px);
-  font-size:var(--unit);
-  overflow-x:auto;
-}
-.draft-proof[data-layout="phone"] { --screen:390px; }
-.draft-proof[data-layout="desktop"] { --screen:1366px; }
-.draft-proof[data-layout="phone"] .proof-page {
-  width:calc(var(--screen) - 16px); padding-inline:8px;
-}
-.draft-proof[data-layout="phone"] .article-title { font-size:160%; }
-.draft-proof[data-layout="phone"] .article-table { width:100%; border-spacing:2px; }
-.draft-proof[data-layout="phone"] .article-body { font-size:var(--unit); line-height:1.8; }
-.draft-proof[data-layout="phone"] .article-paragraphs p { text-align:justify; text-justify:inter-ideograph; }
-.draft-proof[data-layout="phone"] .manuscript-quotation { padding-inline-start:.8em; }
-.draft-proof[data-layout="phone"] .manuscript-quotation > .manuscript-出典 { text-align:start; }
-.draft-proof[data-layout="phone"] .footnote-container { --list-gap:.35em; }
-.draft-proof[data-layout="phone"] .manuscript-list { row-gap:.65em; }
-.draft-proof[data-layout="phone"] .footnote-list li { margin-block-end:.65em; }
-.draft-proof[data-layout="desktop"] .proof-page {
-  width:var(--screen); max-width:calc(68 * var(--unit)); padding-inline:calc(var(--screen) * .025);
-}
-.draft-proof[data-layout="desktop"] .article-title { font-size:240%; }
-.draft-proof[data-layout="desktop"] .article-table { width:calc(46 * var(--unit)); border-spacing:4px; }
-.draft-proof[data-layout="desktop"] .article-table:has(.has-margins) { width:calc(64 * var(--unit)); }
-.draft-proof[data-layout="desktop"] .article-body { font-size:calc(1.0625 * var(--unit)); line-height:var(--line-height-read); }
-.draft-proof[data-layout="desktop"] .article-paragraphs p { text-align:inherit; text-justify:inter-character; }
-.draft-proof[data-layout="desktop"] .manuscript-quotation { padding-inline-start:1.25em; }
-.draft-proof[data-layout="desktop"] .manuscript-quotation > .manuscript-出典 { text-align:end; }
-.draft-proof[data-layout="desktop"] .footnote-container { --list-gap:.5em; }
-.draft-proof[data-layout="desktop"] .manuscript-list { row-gap:.75em; }
-.draft-proof[data-layout="desktop"] .footnote-list li { margin-block-end:.75em; }
-.draft-proof[data-layout="desktop"] :is(.article-paragraphs,.footnote-section) { width:auto; margin-inline:0; }
-.draft-proof[data-layout="desktop"] .margin-rail {
-  display:block; position:relative; width:calc(15 * var(--unit)); margin-left:calc(1.5 * var(--unit));
-}
-.draft-proof[data-layout="desktop"] .margin-rail aside {
-  position:absolute; inset-inline:0; border-left:1px solid var(--footnote-border);
-}
-.draft-proof:not([data-layout="auto"]) :is(.footnote-list,.footnote-heading,.margin-rail) { font-size:calc(.9375 * var(--unit)); }
-.draft-proof:not([data-layout="auto"]) .footnote-ref-link { font-size:calc(.8125 * var(--unit)); }
-.draft-proof:not([data-layout="auto"]) .margin-layer { font-size:var(--unit); padding:calc(.5 * var(--unit)) calc(.75 * var(--unit)); }
 
 /* Published manuscripts share the full reader width with private proofs. */
 .admin-layout:has(.article-editor) { display:block; }

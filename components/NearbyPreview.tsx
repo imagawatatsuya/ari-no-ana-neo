@@ -112,7 +112,7 @@ export function NearbyPreview({ area, pointer, onPreview, disabled = false }: {
     viewport?.addEventListener('scroll',follow,opt);
     const observer = new ResizeObserver(schedule);
     // Status and validation rows can change the editor's offset without resizing it.
-    const panel = box.closest('.draft-editor, .admin-editor-row, .post-form');
+    const panel = box.closest('.draft-editor, .article-editor, .admin-editor-row, .post-form');
     if (panel) observer.observe(panel);
     observer.observe(box);
     place();

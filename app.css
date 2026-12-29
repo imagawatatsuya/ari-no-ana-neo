@@ -2,25 +2,17 @@
 
 @import './styles/footnote-renderer.css';
 @import './styles/admin-workspace.css';
+@import './styles/article-layout.css';
 
 :root {
   color-scheme: light dark;
 
-  --body-bg: #F2F2E8;
-  --text: #333333;
-  --title-color: #444444;
-  --link: #3D3832;
-  --link-visited: #7a7a72;
-  --table-border: #D3CEC0;
-  --table-bg: #FFFFFF;
   --th-bg: #CCCCCC;
   --comment-border: #C0BAAF;
   --stars-on: #598AAF;
   --stars-off: #D0D0C6;
   --point-gray: #5a5a52;
   --hr-color: #808080;
-  --subtitle-bg: #D3CEC0;
-  --subtitle-empty: #B0AAA0;
   --badge-pink: #E9BAB8;
   --badge-gray: #D8D8D8;
   --badge-text: #fff;
@@ -43,11 +35,6 @@
   --score-neg: #993333;
 
   /* 脚注 */
-  --footnote-ref: #cc0000;
-  --footnote-heading: #800000;
-  --footnote-text: #444444;
-  --footnote-border: #999999;
-  --body-link: #598AAF;
 
   /* 管理画面 */
   --admin-bulk-bg: #fffde6;
@@ -61,19 +48,6 @@
   /* ヘルプモーダル */
   --modal-backdrop: rgba(0,0,0,0.3);
 
-  /* タイポグラフィ（スマホ〜4K、投稿・閲覧向け） */
-  --reader-family: "Times New Roman", "MS PGothic", "Osaka", serif;
-  --font-root: clamp(16px, 15px + 0.35vw, 21px);
-  --line-height-ui: 1.6;
-  --line-height-read: 1.75;
-  --content-max: 68rem;
-  --article-max: 46rem;
-  --page-gutter: clamp(10px, 2.5vw, 36px);
-
-  /* ezdogノウハウ: 日本語組版ルート設定 */
-  line-break: strict;
-  hanging-punctuation: allow-end;
-  text-autospace: normal;
 }
 
 * { box-sizing: border-box; }
@@ -106,12 +80,6 @@ a:hover {
 }
 
 /* === Shell === */
-.site-shell {
-  width: 100%;
-  max-width: var(--content-max);
-  margin: 0 auto;
-  padding: 8px var(--page-gutter) 24px;
-}
 
 .site-shell-ryuseigai {
   max-width: none;
@@ -351,28 +319,6 @@ a:hover {
 }
 
 /* === Article / Reader page === */
-.article-table {
-  width: min(100%, var(--article-max));
-  margin: 0 auto 8px;
-  border-collapse: separate;
-  border-spacing: 4px;
-  border: none;
-  background: none;
-}
-
-.article-table td {
-  padding: 8px;
-  border: none;
-}
-
-.article-title {
-  font-size: 240%;
-  font-weight: bold;
-  color: var(--title-color);
-  text-align: center;
-  padding: 8px;
-}
-
 .indent-mode-control {
   width: 90%;
   max-width: 100%;
@@ -573,42 +519,6 @@ a:hover {
   height: 8px;
 }
 
-.article-page-count {
-  text-align: center;
-  padding: 4px 8px;
-  font-size: 100%;
-}
-
-.article-subtitle {
-  background: var(--subtitle-bg);
-  padding: 8px;
-  font-size: 75%;
-  text-align: center;
-}
-
-.article-subtitle-empty {
-  color: var(--subtitle-empty);
-  letter-spacing: 0.3em;
-  user-select: none;
-}
-
-/* ezdogノウハウ: 約物制御スパン */
-.nihongo {
-  font-feature-settings: "halt" 1;
-  word-spacing: 0.25em;
-}
-
-/* ezdogノウハウ: 見出しは両端揃えしない */
-.article-body h1,
-.article-body h2,
-.article-body h3,
-.article-body h4,
-.article-body h5,
-.article-body h6 {
-  font-feature-settings: "palt";
-  word-break: keep-all;
-  text-align: start;
-}
 
 .article-date {
   font-size: 1rem;
@@ -753,21 +663,6 @@ a:hover {
   position: relative;
 }
 
-.nearby-preview {
-  position: fixed;
-  z-index: 9;
-  visibility: hidden;
-  padding: 4px 9px;
-  border: 1px solid #2776c4;
-  border-radius: 8px;
-  background: #e8f2ff;
-  color: #174d86;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  box-shadow: 0 1px 4px #0002;
-}
-.nearby-preview:focus-visible { outline: 2px solid #2776c4; }
 
 .post-form-toolbar {
   position: sticky;
@@ -840,42 +735,6 @@ a:hover {
   font-size: 12px;
 }
 
-.annotation-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.annotation-tools button, .annotation-guide button, .annotation-warnings button {
-  min-height: 36px;
-  padding: 4px 9px;
-  font-size: 14px;
-}
-.annotation-hint, .annotation-guide {
-  font-size: 14px;
-  line-height: 1.6;
-  margin: 5px 0;
-  overflow-wrap: anywhere;
-}
-.annotation-guide summary {
-  cursor: pointer;
-  color: var(--footnote-ref);
-  padding: 6px 0;
-}
-.annotation-guide p, .annotation-guide pre { margin: 8px 0; }
-.annotation-guide pre {
-  white-space: pre-wrap;
-  font: inherit;
-  padding: 6px 9px;
-  background: var(--table-bg);
-  border-left: 2px solid var(--footnote-ref);
-  user-select: text;
-}
-.annotation-warnings ul { padding-inline-start: 1.2em; margin: 0; }
-.annotation-warnings li { margin-top: .5em; }
-.annotation-warnings button { margin: 4px 4px 0 0; }
-@media (max-width: 640px) {
-  .annotation-tools button, .annotation-guide button, .annotation-warnings button { min-height: 44px; }
-}
 
 .post-form-author {
   padding: 4px 8px;
@@ -1263,21 +1122,12 @@ select:focus-visible {
 /* === Dark mode (WCAG 1.4.3 contrast, prefers-color-scheme) === */
 @media (prefers-color-scheme: dark) {
   :root {
-    --body-bg: #1e1e1a;
-    --text: #d4d0c8;
-    --title-color: #c8c4b8;
-    --link: #a8c4d8;
-    --link-visited: #8a8a80;
-    --table-border: #3a3832;
-    --table-bg: #26261f;
     --th-bg: #33332c;
     --comment-border: #4a4640;
     --stars-on: #6a9abf;
     --stars-off: #2e2e28;
     --point-gray: #b0aca4;
     --hr-color: #5a5a52;
-    --subtitle-bg: #3a3832;
-    --subtitle-empty: #6a665e;
     --badge-pink: #7a4a48;
     --badge-gray: #4a4a44;
     --badge-text: #e0e0d8;
@@ -1297,16 +1147,6 @@ select:focus-visible {
     --score-pos: #6aaa6a;
     --score-neg: #cc7777;
 
-    --note-surface: #343a3f;
-    --note-rule: #a6c8ff;
-    --note-number: #ffb3b8;
-    --note-caption: #ffb3b8;
-    --note-ink: #b0aca4;
-    --footnote-ref: #d07070;
-    --footnote-heading: #c08080;
-    --footnote-text: #b0aca4;
-    --footnote-border: #5a5650;
-    --body-link: #6a9abf;
 
     --admin-bulk-bg: #2e2c22;
     --admin-bulk-border: #5a5640;
@@ -1414,10 +1254,6 @@ select:focus-visible {
 
 /* === Responsive (mobile only — desktop はオリジナル CGI デザインを維持) === */
 @media (max-width: 640px) {
-  .site-shell {
-    padding-left: 8px;
-    padding-right: 8px;
-  }
 
   /* --- 基本: 余白確保 & ezdog組版維持 --- */
   body {
@@ -1433,8 +1269,6 @@ select:focus-visible {
   }
 
   .site-title { font-size: 180%; }
-  .article-title { font-size: 160%; }
-  .article-table { width: 100%; border-spacing: 2px; }
   .indent-mode-control { width: 100%; }
   .point-box { width: 100%; }
 
