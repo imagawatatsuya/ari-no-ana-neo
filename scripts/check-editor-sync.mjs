@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 
 const dir=resolve('.e2e/editor-check');
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
-const expected='f71ac762ae4a62a02362f566840f8510a8096993';
+const expected='bad3a6890270dcdbd875dd8be4ed5440fcca4039';
 if(git('-C',dir,'rev-parse','HEAD')!==expected || git('-C',dir,'status','--porcelain'))
   throw Error('Expected a clean pinned editor checkout');
 const manifest=JSON.parse(readFileSync(dir+'/public/editor-source.json','utf8'));

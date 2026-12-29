@@ -1,5 +1,6 @@
 import { expect, test, type Page } from 'playwright/test';
 import {emptyDraft,sealManaged} from '../lib/adminDraftCrypto';
+import { resolve, sep } from 'node:path';
 import { readFileSync } from 'node:fs';
 
 const samples: Record<string,string> = JSON.parse(readFileSync(new URL('./fixtures/fragment-samples.json', import.meta.url), 'utf8'));
@@ -26,12 +27,12 @@ async function geometry(page: Page) {
 
 for(const [sample,story] of Object.entries(samples)) for(const width of [390,1366]) test.describe('校正版面 '+sample+' '+width,()=>{
   test.use({hasTouch:width===390,isMobile:width===390,colorScheme:sample==='article'?'dark':'light'});
-  for (const linked of [false,true]) test((linked?'掲載記事':'下書き')+'と公開記事の折り返し・校正復帰',async({page,context})=>{
+  for (const mode of (process.env.ARI_EDITOR_OUT?['standalone']:['draft','linked'])) test((mode==='standalone'?'単体エディタ':mode==='linked'?'掲載記事':'下書き')+'と公開記事の折り返し・校正復帰',async({page,context})=>{
     test.setTimeout(60000);
     const mobile=width===390;
     await page.setViewportSize({width,height:850});
     const reader=await context.newPage();
-    const title=sample==='article'?'一枚の観測':'雨の図書室';
+    const title=sample==='article'?'一枚の観測':'十二人目のあとで';
     await reader.goto('http://127.0.0.1:5179/');
     await expect(reader.locator('.entry-title-link').first()).toBeVisible();
     await reader.evaluate(({title,story})=>{
@@ -41,9 +42,20 @@ for(const [sample,story] of Object.entries(samples)) for(const width of [390,136
       localStorage.setItem(key,JSON.stringify(novels));
     },{title,story});
     await reader.goto('http://127.0.0.1:5179/read/proof-sample');
-    await openProof(page,title,linked?story:undefined);
-    const body=page.locator(linked?'#admin-edit-body':'.admin-drafts textarea[aria-label="本文"]');
-    if(linked) await expect(body).toHaveValue(story);
+    const linked=mode==='linked';
+    const standalone=mode==='standalone';
+    const unexpected=standalone?await openStandalone(page,title,story):[];
+    if(!standalone) await openProof(page,title,linked?story:undefined);
+    const body=page.locator(standalone?'textarea[aria-label="本文"]':linked?'#admin-edit-body':'.admin-drafts textarea[aria-label="本文"]');
+    if(standalone) {
+      await expect(page.locator('.writing .proof-panel')).toBeVisible({visible:!mobile});
+      await expect(page.locator('.commands')).toBeInViewport();
+      if(!mobile){
+        await page.getByRole('button',{name:'左右分割'}).click();
+        await expect(page.locator('.writing .proof-panel')).toBeHidden();
+      }
+    }
+    if(linked || standalone) await expect(body).toHaveValue(story);
     else await body.fill(story);
     await page.getByRole('button',{name:'プレビュー',exact:true}).click();
     const select=page.getByLabel('プレビューの版面');
@@ -109,6 +121,14 @@ for(const [sample,story] of Object.entries(samples)) for(const width of [390,136
     await expect.poll(()=>note.evaluate(el=>el.getBoundingClientRect().left)).toBeGreaterThanOrEqual(0);
     await expect(note).toBeInViewport();
     if(process.env.ARI_SHOTS)await page.screenshot({path:process.env.ARI_SHOTS+'/margin-'+sample+'-'+width+'.png'});
+    if(standalone){
+      await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('ari_preview_editor_draft_v2')!).content.includes('Z'))).toBe(true);
+      await page.reload();
+      await expect(body).toHaveValue(/X/);
+      await expect(body).toHaveValue(/Y/);
+      await expect(body).toHaveValue(/Z/);
+      expect(unexpected).toEqual([]);
+    }
     await reader.close();
   });
 });
@@ -178,3 +198,68 @@ async function openProof(page:Page,title:string,article?:string,failFirst=false)
   await page.getByLabel('タイトル',{exact:true}).fill(title);
   await page.getByLabel('作者名',{exact:true}).fill('合成作者');
 }
+
+async function openStandalone(page: Page,title:string,content:string) {
+  const root=resolve(process.env.ARI_EDITOR_OUT!);
+  const base='http://127.0.0.1:5197/ari-preview-editor/';
+  const raw=JSON.stringify({title,content,subtitle:'',author:'例',authorMessage:'保存確認',previewMode:'production',authorIndentMode:'none'});
+  await page.addInitScript(raw=>{
+    if(!localStorage.getItem('ari_preview_editor_draft_v2')) localStorage.setItem('ari_preview_editor_draft_v2',raw);
+  },raw);
+  const unexpected:string[]=[];
+  await page.route('**/*',route=>{
+    const req=route.request();
+    if(!req.url().startsWith(base)||req.method()!=='GET'){
+      unexpected.push(req.method()); return route.abort();
+    }
+    const file=resolve(root,new URL(req.url()).pathname.slice('/ari-preview-editor/'.length)||'index.html');
+    if(!file.startsWith(root+sep))return route.abort();
+    return route.fulfill({path:file});
+  });
+  await page.goto(base);
+  await expect(page.getByText('端末に自動保存')).toBeVisible();
+  expect(await page.evaluate(()=>localStorage.getItem('ari_preview_editor_draft_v2'))).toBe(raw);
+  return unexpected;
+}
+
+if(process.env.ARI_EDITOR_OUT) test('単体エディタで破損・競合・保存失敗時に元の原稿を保持する',async({page,context})=>{
+  const key='ari_preview_editor_draft_v2';
+  const unexpected=await openStandalone(page,'合成原稿','変更前');
+  const body=page.getByLabel('本文',{exact:true});
+  const raw=()=>page.evaluate(k=>localStorage.getItem(k),key);
+  const original=await raw();
+  await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw new Error('quota')};});
+  await body.fill('未保存の変更');
+  await expect(page.locator('.commands [role=alert]')).toContainText('保存できません');
+  await expect(body).toHaveValue('未保存の変更');
+  expect(await raw()).toBe(original);
+  await page.evaluate(k=>localStorage.removeItem(k),key);
+  await page.reload();
+  await page.evaluate(k=>localStorage.setItem(k,'{broken'),key);
+  await page.reload();
+  await expect(page.locator('.commands [role=alert]')).toContainText('保存できません');
+  await body.fill('上書き禁止');
+  await page.waitForTimeout(400);
+  expect(await raw()).toBe('{broken');
+  await page.evaluate(k=>localStorage.removeItem(k),key);
+  await page.reload();
+  await expect(body).toHaveValue('変更前');
+  const other=await context.newPage();
+  await openStandalone(other,'合成原稿','変更前');
+  await body.fill('先に保存した内容');
+  await expect(other.locator('.commands [role=alert]')).toContainText('別タブ');
+  await other.getByLabel('本文',{exact:true}).fill('別タブの入力');
+  await other.getByRole('button',{name:'設定'}).click();
+  await expect(other.getByRole('button',{name:'下書きを消去'})).toBeDisabled();
+  await expect(other.getByLabel('本文',{exact:true})).toHaveValue('別タブの入力');
+  expect(JSON.parse((await raw())!).content).toBe('先に保存した内容');
+  expect(unexpected).toEqual([]);
+  await page.addInitScript(()=>Object.defineProperty(navigator,'locks',{value:undefined}));
+  await page.reload();
+  await expect(page.locator('.commands [role=alert]')).toContainText('未対応');
+  await expect(body).toHaveValue('先に保存した内容');
+  await body.fill('排他制御なし');
+  await page.getByRole('button',{name:'設定'}).click();
+  await expect(page.getByRole('button',{name:'下書きを消去'})).toBeDisabled();
+  expect(JSON.parse((await raw())!).content).toBe('先に保存した内容');
+});
