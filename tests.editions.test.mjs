@@ -39,6 +39,14 @@ test('public editions, private transitions, comments and exceptional powers',asy
     set role authenticated;
     select set_config('request.jwt.claim.sub','${owner}',false);select set_config('request.jwt.claims',jsonb_build_object('session_id','${sid}')::text,false);`);
  const manage=async (action,num=1)=>q("select public.manage_edition('100',"+num+",(public.read_editions('100','{}',false,true)->>'revision')::bigint,(public.read_editions('100','{}',false,true)->'versions'->"+(num===1?"-1":"0")+"->>'stamp')::uuid,'"+action+"','{\"body\":\"redacted\"}')");
+ await assert.rejects(q("select public.manage_edition('100',1,0,gen_random_uuid(),'delete')"));
+ await db.exec("reset role;update public.novels set is_ryuseigai=true where id='100';set role anon");
+ assert.equal((await q("select public.read_editions('100',array[1,2]) data"))[0].data,null);
+ const archive=(await q("select public.read_editions('100',array[1,2],true) data"))[0].data;
+ assert.equal(archive.versions.length,2);
+ assert.ok(archive.versions.every(e=>!e.stamp&&!e.restricted));
+ await assert.rejects(q("select public.read_editions('100',array[1,2,3],true)"));
+ await db.exec("reset role;update public.novels set is_ryuseigai=false where id='100';set role authenticated");
  await manage('restrict');assert.equal((await list()).length,1);
  await assert.rejects(q("insert into public.comments(id,novel_id,name,text,edition_no) values('90','100','a','b',1)"));
  await manage('redact');await manage('allow');await manage('restore');
@@ -51,6 +59,7 @@ test('public editions, private transitions, comments and exceptional powers',asy
  await manage('delete');assert.equal((await list()).length,2);
  assert.equal((await q("select public.editorial_schema_ready_v19() ok"))[0].ok,true);
  await db.exec("reset role;alter table public.comments drop constraint comments_novel_id_fkey;alter table public.comments add foreign key(novel_id) references public.novels(id);insert into public.comments(id,novel_id,name,text,edition_no) values('91','100','a','b',3);update public.novels set is_hidden=true,trashed_at=now() where id='100';set role authenticated");
+ assert.equal((await q("select public.read_editions('100',array[2,3]) data"))[0].data,null);
  await manage('purge',3);
  await db.exec('reset role');
  assert.equal((await q("select count(*) n from private.editions where novel_id='100' and manuscript is not null"))[0].n,0);

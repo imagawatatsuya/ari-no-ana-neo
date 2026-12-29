@@ -1,0 +1,23 @@
+.edition-info {display:flex;justify-content:center;align-items:center;gap:.5em;flex-wrap:wrap;font-size:.9em}
+.edition-info:empty {display:none}
+.edition-pair {display:flex;align-items:center;flex-wrap:wrap;gap:.75rem;margin-block:1.25rem}
+.edition-pair select,.edition-pair a {min-height:44px;display:inline-flex;align-items:center;font:inherit;margin-inline:.4em}
+.editions > section h2,dialog.editions h3,.revision-diff h2 {font-size:1.1em;margin:.4em 0}
+.editions > section time,dialog.editions time {font-size:.9em}
+.editions > section p,dialog.editions .editor-panel-body,.revision-diff {overflow-wrap:anywhere}
+.editions :is(a,summary,button,select,textarea):focus-visible,.edition-link:focus-visible {outline:3px solid currentColor;outline-offset:2px}
+.editions .revision-diff {line-height:1.9;white-space:pre-wrap}
+.revision-diff section {padding-block:.75em;border-top:1px solid #8888}
+.revision-diff :is(ins,del) {display:block;text-decoration:none;padding:.25em .4em;border-inline-start:3px solid}
+.revision-diff ins {background:rgba(33,165,119,.18)}
+.revision-diff del {background:rgba(212,90,59,.18)}
+.revision-line :is(ins,del) {display:inline;padding:.08em .14em;border:none;box-decoration-break:clone}
+.revision-line :is(ins,del) span {font:bold .75em system-ui;margin-inline-end:.3em}
+.revision-line del {text-decoration:line-through}
+.revision-line ins {text-decoration:underline}
+.revision-line del span {display:inline-block}
+.revision-context summary {min-height:44px;cursor:pointer;line-height:44px;text-decoration:underline}
+dialog.editions :is(button,textarea) {max-width:100%;white-space:normal}
+dialog.editions textarea {white-space:pre-wrap}
+dialog.editions .edition-danger {background:#a51d20;color:white}
+@media(forced-colors:active){.revision-line :is(ins,del){border:1px solid}}
