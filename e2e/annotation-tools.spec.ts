@@ -102,7 +102,7 @@ test('記入例をコピーでき、空欄・未指定・重複・本文なし�
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
     value: { writeText: async (s: string) => { document.body.dataset.sample = s; } },
   }));
-  await page.getByRole('button', { name: '書き方', exact: true }).click();
+  await page.getByRole('button', { name: '記法ガイド', exact: true }).click();
   await page.getByText('応用的な書き方').click();
   await expect(page.locator('.annotation-guide')).toContainText('［＠雲］：');
   await page.getByText('記入例をコピー').click();
@@ -110,6 +110,7 @@ test('記入例をコピーでき、空欄・未指定・重複・本文なし�
   await page.getByText('複数ルビの例をコピー').click();
   expect(await page.locator('body').getAttribute('data-sample')).toContain('［｜夏目《なつめ》｜漱石《そうせき》］[@]\n\n[@夏目漱石]:');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await page.keyboard.press('Escape');
   await page.locator('textarea[maxlength="100000"]').fill('水[@]と｜山[^]\n\n[@]: 説明\n[^山]: 一\n[^山]: 二\n[@川]: 余り');
   await page.getByRole('tab', { name: 'プレビュー' }).click();
   const warnings = page.locator('.annotation-warnings');

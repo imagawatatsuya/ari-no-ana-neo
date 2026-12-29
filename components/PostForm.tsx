@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
+import { EditorHelp, AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
 import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { AuthorIndentMode, Novel, SubmitResult } from '../types';
 import { formatManuscriptPages, formatDate, countBodyCharacters, resolveAuthorName, getCooldownRemainSec, markCooldown, cooldownErrorText, LAST_POST_KEY } from '../utils';
@@ -293,6 +293,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
         <strong>投稿後の編集・削除はできません。</strong> 誤字脱字や個人情報の記載を確認し、原稿はお手元にも保存してください。
       </div>}
       <div className="post-form-toolbar">
+          <EditorHelp mode="post" area={area} preview={mode==='preview'} />
       <div className="post-form-tabs" role="tablist" aria-label="投稿モード">
         <button
           type="button"

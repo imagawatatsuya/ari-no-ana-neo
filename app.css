@@ -675,7 +675,12 @@ a:hover {
   background: var(--table-bg);
   padding-bottom: 4px;
 }
-.post-form-toolbar .post-form-tabs { flex: 1; }
+.post-form-toolbar .post-form-tabs { flex: 1; margin-top:0; }
+.post-form-toolbar .post-form-tab { min-height:44px; padding:4px 6px; flex:auto; }
+@media (max-width:480px) {
+  .post-form-toolbar { gap:4px; }
+  .post-form-toolbar :is(.editor-launch,.post-form-action-primary) { padding-inline:6px; font-size:14px; min-height:44px; }
+}
 
 .post-form-header {
   margin-bottom: 6px;

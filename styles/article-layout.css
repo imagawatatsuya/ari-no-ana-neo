@@ -242,3 +242,46 @@
 .draft-studio .draft-editor textarea { min-height:45vh; min-height:45dvh; font:17px/1.9 serif; padding:14px; scroll-margin-block:125px 16px; }
 .draft-studio .draft-editor :is(input,summary,button) { scroll-margin-top:140px; }
 .draft-studio .draft-editor .draft-edit-actions button { scroll-margin-top:0; }
+
+/* Shared keyboard and help surfaces. Keep the document at the editing position. */
+html:has(.editor-help) { scroll-padding-block-start:var(--editor-inset,72px); }
+html:has(.editor-panel[open]) { overflow:hidden; }
+.editor-help { display:inline-flex; flex:none; align-items:center; }
+.editor-help .editor-launch, .editor-panel button, .annotation-tools .editor-launch {
+  min-height:44px; padding:6px 10px; border-radius:8px; border:1px solid #74777b;
+  background:var(--table-bg); color:var(--text); font:inherit; cursor:pointer;
+}
+.editor-help .skip-manuscript:not(:focus) { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+.editor-help .skip-manuscript:focus { position:absolute; top:4px; left:6px; z-index:10; background:var(--table-bg); color:var(--text); min-height:44px; }
+dialog.editor-panel {
+  box-sizing:border-box; color-scheme:light dark; background:var(--table-bg); color:var(--text);
+  width:min(92vw,36rem); max-width:100%; max-height:85vh; max-height:85dvh; padding:0;
+  border:1px solid var(--table-border); border-radius:16px; margin:auto; text-align:start;
+  font:16px/1.65 system-ui,sans-serif; white-space:normal; overflow-wrap:anywhere; overscroll-behavior:contain;
+  scroll-padding-top:76px;
+}
+.editor-panel::backdrop { background:rgb(0 0 0 / 42%); }
+.editor-panel-head { position:sticky; inset-block-start:0; z-index:1; display:flex; align-items:center; justify-content:space-between;
+  padding:8px 16px; background:var(--table-bg); border-bottom:1px solid var(--table-border); }
+.editor-panel .editor-panel-head h2 { font-size:1.2em; margin:0; }
+.editor-panel-body { padding:4px 18px 18px; }
+.editor-panel .annotation-guide { font-size:inherit; }
+.editor-panel-body h3 { font-size:1.06em; margin:1em 0 .25em; }
+.editor-panel-body p { margin:0 0 .75em; }
+.editor-panel-body a { text-decoration:underline; color:var(--text); }
+.editor-panel-body pre { max-width:100%; overflow-wrap:anywhere; }
+.editor-panel-body :is(fieldset,label) { min-width:0; }
+.editor-panel-body label { display:flex; align-items:center; gap:6px; min-height:44px; }
+.editor-panel-body fieldset { padding:0; border:0; margin:1em 0; }
+.editor-panel-body legend { font-weight:700; color:inherit; }
+:is(.editor-panel,.annotation-tools,.editor-help) :focus-visible { outline:3px solid #0066cc; outline-offset:2px; }
+@media (max-width:640px) {
+  dialog.editor-panel { width:100%; margin:auto 0 0; border-radius:16px 16px 0 0; padding-bottom:env(safe-area-inset-bottom); }
+}
+@media (prefers-color-scheme:dark) {
+  .editor-panel :focus-visible { outline-color:#a6c8ff; }
+  .editor-panel .annotation-guide summary { color:#ffb3b8; }
+}
+@media (forced-colors:active) {
+  :is(.editor-panel,.annotation-tools,.editor-help) :focus-visible { outline-color:Highlight; }
+}

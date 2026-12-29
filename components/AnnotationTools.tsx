@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { noteFields, overlappingNote, rubyBase, rubyToken, type NoteEdit } from './FootnoteRenderer';
+import { ViewMasked, noteFields, overlappingNote, rubyBase, rubyToken, type NoteEdit } from './FootnoteRenderer';
 import { FORMAT_HEADER, formatOpening, formatClosing, formatHeaderLength, isBlockKind, formatSpans, type FormatKind } from './FootnoteRenderer';
 
 const prose = '茶わんから｜湯げ[@]が立っている。\nこれは｜水蒸気[^]とは異なる。';
@@ -117,7 +117,7 @@ export function AnnotationTools({ area, apply, hint, setHint, children }: {
   hint: string;
   setHint: (hint: string) => void;
 }) {
-  const guide = useRef<HTMLDetailsElement>(null);
+
   const insert = (tool: Tool) => {
     const box = area.current!;
     const result = annotate(box.value, box.selectionStart, box.selectionEnd, tool);
@@ -129,18 +129,19 @@ export function AnnotationTools({ area, apply, hint, setHint, children }: {
       {(['ルビ', '傍注', '脚注'] as const).map(tool =>
         <button type="button" className="classic-button" key={tool}
           onMouseDown={e => e.preventDefault()} onClick={() => insert(tool)}>{tool}</button>)}
-      <button type="button" className="classic-button" onClick={() => {
-        const panel = guide.current!;
-        panel.open = true;
-        panel.querySelector('summary')?.focus();
-        panel.scrollIntoView({ block: 'start' });
-      }}>書き方</button>
+      <EditorPanel label="記法ガイド" area={area}>
+        <NotationGuide />
+      </EditorPanel>
     </div>
     <ManuscriptFormatTools area={area} apply={apply} setHint={setHint} />
     <div role="status" id="annotation-hint" className="annotation-hint">{hint || '本文の言葉を選択してからボタンを押します。'}</div>
     {children}
-    <details className="annotation-guide" ref={guide}>
-      <summary>ルビ・傍注・脚注の書き方</summary>
+  </>;
+}
+
+function NotationGuide() {
+  return <div className="annotation-guide">
+      <h3>ルビ・傍注・脚注の書き方</h3>
       <p><b>文章の書式</b>　本文を選択して傍点、太字、取消線、見出し・引用を選びます。初回に原稿先頭へ組版の識別行が付きます。書式解除は囲まれた文字を選んで押します。</p>
       <p>見出しと引用は行単位で指定してください。ルビや注釈の記号を含む場合は、その全体を選択してください。</p>
       <p><b>ルビ</b>　読みがなを付けます。<br /><code>大きな｜竜巻《たつまき》が発生した。</code></p>
@@ -170,8 +171,7 @@ export function AnnotationTools({ area, apply, hint, setHint, children }: {
         <p>長い言葉も本文と説明欄で名前をそろえます。</p>
         <pre>{'｜冷えて重くなり[@]\n\n[@冷えて重くなり]: 空気が冷えたときの変化'}</pre>
       </details>
-    </details>
-  </>;
+    </div>;
 }
 
 export function applyFormat(text: string, start: number, end: number, kind: FormatKind): Revision | string {
@@ -252,4 +252,88 @@ export function ManuscriptFormatTools({ area, apply, setHint }: {
     </select>
     {button('解除', '書式解除')}
   </div>;
+}
+
+export const editorSample = `［＃ari:組版V1］
+［＃大見出し］朝の図書室［＃大見出し終わり］
+
+　｜栞《しおり》を挟んだままの本が、｜返却箱[@]に一冊あった。
+
+　窓を開けると、｜貸出簿[^]の白いページが一枚めくれた。今日、最初の読者は風だった。
+
+[@返却箱]: 図書室の扉の外に置いた、閉室中でも本を返せる箱。
+[^貸出簿]: 本の貸し出しと返却を記録する帳面。`;
+
+type Area = React.RefObject<HTMLTextAreaElement | null>;
+
+export function EditorPanel({label,area,children}:React.PropsWithChildren<{label:string;area?:Area}>) {
+  const id=React.useId();
+  const dialog=useRef<HTMLDialogElement>(null);
+  const trigger=useRef<HTMLButtonElement>(null);
+  const masked=React.useContext(ViewMasked);
+  const [open,setOpen]=useState(false);
+  React.useEffect(()=>{
+    const panel=dialog.current;
+    if (!open || masked || !panel?.isConnected) return;
+    panel.showModal();
+    panel.scrollTop=0;
+    return ()=>panel.close();
+  },[open,masked]);
+  const close=()=>{
+    dialog.current?.close();
+    setOpen(false);
+    const target=area?.current ?? trigger.current;
+    if (!target) return;
+    target.focus({preventScroll:true});
+    const rect=target.getBoundingClientRect();
+    if (rect.bottom<80 || rect.top>window.innerHeight-40) target.scrollIntoView({block:'center'});
+  };
+  return <>
+    <button ref={trigger} type="button" className="editor-launch" aria-haspopup="dialog"
+      aria-expanded={open} aria-controls={open?id:undefined}
+      onClick={()=>{if(!document.querySelector('dialog[open]'))setOpen(true);}}>{label}</button>
+    {open && <dialog ref={dialog} id={id} aria-labelledby={id+'-heading'} className="editor-panel"
+      onCancel={e=>{e.preventDefault();close();}}>
+      <div className="editor-panel-head">
+        <h2 id={id+'-heading'}>{label}</h2>
+        <button type="button" onClick={close}>閉じる</button>
+      </div>
+      <div className="editor-panel-body">{children}</div>
+    </dialog>}
+  </>;
+}
+
+export function EditorHelp({mode,area,preview}:{preview?:boolean;mode:'local'|'post'|'draft'|'article';area:Area}) {
+  const anchor=useRef<HTMLSpanElement>(null);
+  React.useEffect(()=>{
+    const bar=anchor.current?.closest<HTMLElement>('.commands,.post-form-toolbar,.draft-edit-actions,.admin-edit-actions');
+    if (!bar) return;
+    const root=document.documentElement;
+    const update=()=>root.style.setProperty('--editor-inset',Math.ceil(bar.getBoundingClientRect().height+10)+'px');
+    const observer=new ResizeObserver(update);
+    observer.observe(bar);
+    update();
+    return ()=>{observer.disconnect();root.style.removeProperty('--editor-inset');};
+  },[]);
+  return <span ref={anchor} className="editor-help">
+    <EditorPanel label="使い方">
+      <h3>原稿を用意する</h3>
+      {mode==='local' && <p>タイトルと本文を入力します。副題・作者名・メッセージは「原稿情報」にあります。PCの左右分割は執筆用です。公開時の折り返しは「プレビュー」で確認できます。</p>}
+      {mode==='post' && <p>完成原稿を貼り付け、タイトルを入力します。投稿はプレビューから行います。投稿後、ご自身での編集・削除はできません。</p>}
+      {mode==='draft' && <p>「下書き保存」で非公開のまま保存します。「公開する」で確認し「一般公開する」で公開します。公開元の下書きと掲載記事は別々に保存されます。</p>}
+      {mode==='article' && <p>「更新する」で変更箇所を確認し、もう一度「更新する」で確定します。非表示の記事は非表示のままです。</p>}
+      <h3>記法とエラーの直し方</h3>
+      <p>本文の言葉を選んで「ルビ」「傍注」「脚注」を押します。「記法ガイド」に例があります。エラーが出たら「該当箇所へ」で本文を確認し、「説明欄へ」で対象語をそろえます。</p>
+      <h3>プレビューから直す</h3>
+      <p>本文をダブルクリックまたはダブルタップするとその位置を編集できます。注釈には編集ボタンがあります。キーボードでは編集画面に戻り、本文で検索・移動してください。</p>
+      <p>本文で Ctrl＋Enter（Mac は ⌘＋Enter）または本文近くの「プレビュー」で再確認します。Esc でプレビューを閉じます。</p>
+      {mode==='local' && <>
+        <h3>保存と投稿</h3>
+        <p>このブラウザに平文で1件保存します。別の端末とは同期されません。保存停止や競合が表示されたら、閉じる前に手元の入力を別の場所へコピーしてください。</p>
+        <p>完成した本文を自分でコピーして、<a href="https://ari.denmei.org/post" target="_blank" rel="noopener noreferrer">投稿画面（別タブ）</a>に貼り付けます。タイトルなども別途入力してください。</p>
+      </>}
+    </EditorPanel>
+    <button type="button" hidden={preview} className="skip-manuscript"
+      onClick={()=>{const box=area.current;box?.focus({preventScroll:true});box?.scrollIntoView({block:'center'});}}>本文へ移動</button>
+  </span>;
 }

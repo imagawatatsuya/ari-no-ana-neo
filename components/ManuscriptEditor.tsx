@@ -251,6 +251,9 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
     setCaret(start);
     setFlash(target ? { ...target } : null);
     box.scrollIntoView({ block: 'nearest' });
+    const top=box.getBoundingClientRect().top+y-box.scrollTop;
+    const inset=parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)||0;
+    if (top<inset || top+height>window.innerHeight) window.scrollBy({top:top-window.innerHeight/2,behavior:'instant'});
   };
 
   useImperativeHandle(handle, () => ({
