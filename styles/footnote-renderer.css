@@ -101,6 +101,8 @@
 }
 
 .footnote-list li {
+  /* Reserve the marker and proof pencil rows even for one-line notes. */
+  min-block-size: calc(1.75em + max(1.5em, 24px));
   margin-block-end: .75em;
   padding-inline-start: calc(var(--note-column) + var(--list-gap) + .4em);
 }
