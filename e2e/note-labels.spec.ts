@@ -11,6 +11,8 @@ for (const width of [900, 390, 320]) {
     await foot.click();
     await expect(page.locator('#footnote-1 .note-caption')).toHaveText('書き方');
     await page.locator('#footnote-1 .note-return-heading').click();
+    await expect(foot).toBeFocused();
+    await expect(foot).toBeInViewport();
     const margin = page.getByRole('button', { name: '傍注 1、延べ人数' });
     await margin.click();
     await expect(page.locator('.margin-layer .note-caption')).toContainText('延べ人数');
