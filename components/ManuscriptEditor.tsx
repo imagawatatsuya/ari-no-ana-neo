@@ -122,8 +122,8 @@ function measure(area: HTMLTextAreaElement, start: number, end: number) {
 }
 
 type Marks = 'standard' | 'all' | 'selection' | 'check';
-type Display = { mode: Marks; enabled: boolean; strong: boolean };
-const defaults: Display = { mode:'standard', enabled:false, strong:false };
+type Display = { mode: Marks; enabled: boolean; strong: boolean; transparency:number };
+const defaults: Display = { mode:'standard', enabled:false, strong:false, transparency:20 };
 const DisplayContext = React.createContext<{display:Display; update:(value:Display)=>void}>({display:defaults,update:()=>{}});
 export function WritingDisplay({children,preferences}:React.PropsWithChildren<{preferences?:(value?:string)=>string|null}>) {
   const [display, set] = useState<Display>(defaults);
@@ -131,7 +131,9 @@ export function WritingDisplay({children,preferences}:React.PropsWithChildren<{p
     try {
       const saved = JSON.parse(preferences?.() || 'null');
       if (saved && ['standard','all','selection','check'].includes(saved.mode))
-        set({mode:saved.mode,enabled:saved.enabled===true,strong:saved.strong===true});
+        set({mode:saved.mode,enabled:saved.enabled===true,strong:saved.strong===true,
+          transparency:Number.isInteger(saved.transparency) && saved.transparency>=0 && saved.transparency<=75 && saved.transparency%5===0
+            ? saved.transparency : defaults.transparency});
     } catch { /* storage unavailable: keep this tab's settings */ }
   },[preferences]);
   function update(next:Display) {
@@ -168,10 +170,18 @@ function SpaceTools({area}:{area:Props['area']}) {
         <option value="standard">標準</option><option value="all">すべて</option><option value="selection">選択範囲</option><option value="check">要確認箇所</option>
       </select></label>
       <label><input type="checkbox" checked={display.strong} onChange={()=>update({...display,enabled:true,strong:!display.strong})}/> 大きく濃く</label>
+      <div className="mark-opacity">
+        <label>記号の透明度 <span aria-hidden="true">{display.transparency}%</span>
+          <input type="range" min="0" max="75" step="5" value={display.transparency}
+            aria-valuetext={display.transparency+'%'} onChange={e=>update({...display,enabled:true,transparency:Number(e.target.value)})}/>
+        </label>
+        <button type="button" onClick={()=>update({...display,enabled:true,transparency:defaults.transparency})}>透明度を戻す</button>
+        <div>数値が大きいほど薄くなります。強制カラーモードでは不透明です。</div>
+      </div>
       <button type="button" onClick={describe}>現在行の空白を確認</button>
       <div role="status" aria-atomic="true"><span key={request}>{report}</span></div>
       <div><span aria-hidden="true" className="space-key full"/> 全角　<span aria-hidden="true" className="space-key half"/> 半角　→ タブ　↵ 改行・空行</div>
-      <div>標準では英単語間の空白を省き、字下げと空行を控えめに示します。要確認箇所は行末・連続する空白とタブです。記号はコピーや投稿に含まれません。</div>
+      <div>標準では英単語間も表示し、字下げと空行を控えめに示します。要確認箇所は行末・連続する空白とタブです。記号はコピーや投稿に含まれません。</div>
     </div>
   </div>;
 }
@@ -204,7 +214,6 @@ function drawSpaces(box:HTMLTextAreaElement, output:HTMLElement, mode:Marks) {
       if(mode==='check' && c!=='\t' && (c==='\n' || !/[　 \t]/.test(value[i-1]||'') && !/[　 \t\n\u200b]/.test(value[i+1])))continue;
       const leading=i===0 || value[i-1]==='\n';
       const next=value[i+1];
-      if(mode==='standard' && c===' ' && /[A-Za-z]/.test(value[i-1]||'') && /[A-Za-z]/.test(next))continue;
       const quiet=mode==='standard' && leading && (c==='\n' ||
         (c==='　' && !/[　 \t\n\u200b]/.test(next)));
       const rect=at(i);
@@ -284,7 +293,7 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
       for(const type of events)box.removeEventListener(type,refresh);
       document.fonts.removeEventListener('loadingdone',refresh);
     };
-  },[area,text,display,composing]);
+  },[area,text,display.enabled,display.mode,composing]);
   const glow = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -447,7 +456,7 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
       <div ref={layer} className="manuscript-overlay" aria-hidden="true">
         <div ref={ink}>
           <div className="manuscript-glow" ref={glow} />
-          <div className={display.strong?"space-marks strong":"space-marks"} ref={marks} />
+          <div className={display.strong?"space-marks strong":"space-marks"} ref={marks} style={{opacity:(100-display.transparency)/100}} />
         </div>
       </div>
     </div>

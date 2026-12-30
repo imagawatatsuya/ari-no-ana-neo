@@ -128,7 +128,7 @@ test('空白表示は選択・改行・入力・コピー元を変更しない',
   await expect(box).toHaveValue(source);
 });
 
-test('標準は字下げと空行を抑え、英単語間だけを省く',async({page})=>{
+test('標準は字下げと空行を抑え、英単語間も表示する',async({page})=>{
   await page.setViewportSize({width:375,height:667});
   await page.goto('/post');
   const box=page.getByLabel('本文',{exact:true});
@@ -138,19 +138,31 @@ test('標準は字下げと空行を抑え、英単語間だけを省く',async(
   const marks=page.locator('.space-mark');
   await expect(page.locator('.quiet.full')).toHaveCount(1);
   await expect(page.locator('.quiet.break')).toHaveCount(1);
-  await expect(page.locator('.space-mark.half')).toHaveCount(4);
+  await expect(page.locator('.space-mark.half')).toHaveCount(5);
   await expect(page.locator('.space-mark.full')).toHaveCount(5);
   const shape=async(kind:string)=>marks.and(page.locator('.'+kind)).first().evaluate(el=>{
     const c=getComputedStyle(el,'::after');
-    return [c.borderTopWidth,c.borderBottomWidth,c.width];
+    return [c.borderTopWidth,c.borderBottomWidth,c.width,c.height];
   });
-  expect((await shape('full')).slice(0,2)).toEqual(['0px','1px']);
-  expect((await shape('half'))[2]).toBe('1px');
+  const square=await shape('full');
+  expect(square.slice(0,2)).toEqual(['1px','1px']);
+  expect(square[2]).toBe(square[3]);
+  const tray=await shape('half');
+  expect(tray.slice(0,2)).toEqual(['0px','1px']);
   await page.getByLabel('空白の表示オプション').click();
   await page.getByLabel('表示範囲').selectOption('all');
   await expect(page.locator('.space-mark.half')).toHaveCount(5);
   await expect(page.locator('.space-mark.quiet')).toHaveCount(0);
   await page.getByLabel('大きく濃く').check();
-  await expect.poll(async()=> (await shape('half'))[2]).toBe('2px');
+  expect(parseFloat((await shape('half'))[3])).toBeGreaterThan(parseFloat(tray[3]));
+  const slider=page.getByRole('slider',{name:'記号の透明度'});
+  const layer=page.locator('.space-marks');
+  await expect(layer).toHaveCSS('opacity','0.8');
+  await slider.press('ArrowRight');
+  await expect(layer).toHaveCSS('opacity','0.75');
+  await slider.press('End');
+  await expect(layer).toHaveCSS('opacity','0.25');
+  await page.getByRole('button',{name:'透明度を戻す'}).click();
+  await expect(layer).toHaveCSS('opacity','0.8');
   await expect(box).toHaveValue(value);
 });
