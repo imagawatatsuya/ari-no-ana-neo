@@ -123,7 +123,7 @@ function measure(area: HTMLTextAreaElement, start: number, end: number) {
 
 type Marks = 'standard' | 'all' | 'selection' | 'check';
 type Display = { mode: Marks; enabled: boolean; strong: boolean; transparency:number };
-const defaults: Display = { mode:'standard', enabled:false, strong:false, transparency:20 };
+const defaults: Display = { mode:'standard', enabled:false, strong:false, transparency:65 };
 const DisplayContext = React.createContext<{display:Display; update:(value:Display)=>void}>({display:defaults,update:()=>{}});
 export function WritingDisplay({children,preferences}:React.PropsWithChildren<{preferences?:(value?:string)=>string|null}>) {
   const [display, set] = useState<Display>(defaults);
@@ -132,7 +132,7 @@ export function WritingDisplay({children,preferences}:React.PropsWithChildren<{p
       const saved = JSON.parse(preferences?.() || 'null');
       if (saved && ['standard','all','selection','check'].includes(saved.mode))
         set({mode:saved.mode,enabled:saved.enabled===true,strong:saved.strong===true,
-          transparency:Number.isInteger(saved.transparency) && saved.transparency>=0 && saved.transparency<=75 && saved.transparency%5===0
+          transparency:Number.isInteger(saved.transparency) && saved.transparency>=0 && saved.transparency<=99
             ? saved.transparency : defaults.transparency});
     } catch { /* storage unavailable: keep this tab's settings */ }
   },[preferences]);
@@ -172,7 +172,7 @@ function SpaceTools({area}:{area:Props['area']}) {
       <label><input type="checkbox" checked={display.strong} onChange={()=>update({...display,enabled:true,strong:!display.strong})}/> 大きく濃く</label>
       <div className="mark-opacity">
         <label>記号の透明度 <span aria-hidden="true">{display.transparency}%</span>
-          <input type="range" min="0" max="75" step="5" value={display.transparency}
+          <input type="range" min="0" max="99" step="1" value={display.transparency}
             aria-valuetext={display.transparency+'%'} onChange={e=>update({...display,enabled:true,transparency:Number(e.target.value)})}/>
         </label>
         <button type="button" onClick={()=>update({...display,enabled:true,transparency:defaults.transparency})}>透明度を戻す</button>
