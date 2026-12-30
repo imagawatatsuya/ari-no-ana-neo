@@ -24,8 +24,8 @@ export function FileInput({draft,apply,notice,disabled=false,limited=false}:{
   const version=useRef(0);
   const valid=(id:number)=>version.current===id && input.current?.isConnected && !input.current.matches(':disabled') && !input.current.closest('details:not([open])');
   React.useLayoutEffect(()=>{
-    version.current++;setChoice(undefined);setReading(false);report('');
-    return ()=>{version.current++};
+    const counter=version;counter.current++;setChoice(undefined);setReading(false);report('');
+    return ()=>{counter.current++};
   },[disabled,draft.content,draft.title,draft.subtitle,draft.author,draft.authorMessage,draft.authorIndentMode,draft.previewMode]);
   function cancel(){setChoice(undefined);input.current?.focus({preventScroll:true})}
   async function confirmFile(source:Source,id:number,full=source.full){
