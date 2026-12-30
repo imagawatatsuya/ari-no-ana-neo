@@ -838,7 +838,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       <label className="draft-author">作者名<input {...manuscriptInput} value={fields.author} maxLength={100} onChange={e=>change({author:e.target.value})}/></label>
       <details className="draft-meta"><summary>副題・作者メッセージ・字下げ{(fields.description||fields.authorMessage)?'（設定あり）':''}</summary>
       <label>副題<input {...manuscriptInput} value={fields.description} maxLength={500} onChange={e=>change({description:e.target.value})}/></label>
-      <label>作者メッセージ<input {...manuscriptInput} value={fields.authorMessage} maxLength={500} onChange={e=>change({authorMessage:e.target.value})}/></label>
+      <label>作者メッセージ<textarea aria-label="作者メッセージ" rows={3} className="manuscript-message" {...manuscriptInput} value={fields.authorMessage} maxLength={500} onChange={e=>change({authorMessage:e.target.value})}/></label>
       <AuthorIndentModeControl mode={fields.authorIndentMode} onChange={v => change({ authorIndentMode: v })} name="draft-indent" note="本文は原文のまま保存します。" />
       </details></>}
       {!preview && <AnnotationTools area={area} apply={apply} hint={hint} setHint={setHint}>
