@@ -25,9 +25,9 @@ test('保存を拒否されたときは通知して原稿をダウンロード�
   await page.locator(body).fill('　保存失敗\n\n｜原稿《げんこう》');
   await expect(page.getByText(/この端末に保存できません/)).toBeVisible();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: '原稿をダウンロード' }).click();
+  await page.getByRole('button', { name: '原稿一式（JSON）' }).click();
   const { readFile } = await import('node:fs/promises');
-  expect(await readFile(await (await download).path(), 'utf8')).toContain('　保存失敗\n\n｜原稿《げんこう》');
+  expect(JSON.parse(await readFile(await (await download).path(), 'utf8')).content).toBe('　保存失敗\n\n｜原稿《げんこう》');
 });
 
 for (const width of [375, 390, 1366]) test('旧原稿の検証移行と保存停止 ' + width, async ({page}) => {

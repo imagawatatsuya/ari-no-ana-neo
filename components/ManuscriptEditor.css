@@ -171,3 +171,12 @@ body .manuscript-editor textarea[aria-label="本文"] {
   :is(.space-marks,.sample-ink) { opacity:1 !important; }
   .space-tools :focus-visible { outline-color:Highlight; }
 }
+
+.manuscript-file, .export-controls { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.manuscript-file input[type=file] { display:block; width:100%; min-width:0; min-height:44px; max-width:100%; font:inherit; }
+.manuscript-file button, .export-controls button, .draft-files summary, .temporary-link { min-height:44px; cursor:pointer; }
+.export-controls { justify-content:center; margin-block:6px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.export-controls small { text-align:center; flex-basis:100%; font-size:14px; }
+.draft-files summary, .temporary-link { padding-block:10px; }
+.temporary-link { display:inline-block; text-decoration:underline; color:inherit; }
+@media(forced-colors:active){.mark-tip{display:none}}

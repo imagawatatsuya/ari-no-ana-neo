@@ -7,6 +7,7 @@ import { isAuthorIndentMode } from '../types';
 import { recoveryWriter, recoveries, readRecovery, removeRecovery, type Current, type Snapshot, type RecoveryKind } from '../lib/adminRecovery';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../services/supabaseClient';
+import { FileExports, FileInput } from './ManuscriptFile';
 import { emptyDraft, sealManaged, sealDraft, unsealDraft, type DraftFields } from '../lib/adminDraftCrypto';
 import { ArticleProof, ProofToggle, ProofSelector, countedManuscript } from './ArticleLayout';
 import { EditorHelp, AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
@@ -824,6 +825,15 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     {current?.publishedId && <p>公開元の下書きです。下書き保存では掲載記事は変わりません。「掲載記事を編集」で掲載中の最新版を開きます。</p>}
     <fieldset disabled={(busy && !autosaving) || uncertain} onCompositionStart={()=>setComposing(true)} onCompositionEnd={()=>setComposing(false)} onBlur={()=>setComposing(false)}><legend>非公開の編集欄</legend>
       {!preview && <>
+      {!preview && <details className="draft-files"><summary>原稿ファイル</summary>
+        <FileExports compact draft={{title:fields.title,subtitle:fields.description,author:fields.author,
+          authorMessage:fields.authorMessage,authorIndentMode:fields.authorIndentMode,content:fields.body,previewMode:'production'}}/>
+        {!current&&!busy&&!uncertain&&!dirty&&!recovering&&!proposal&&!confirm&&
+          !fields.title&&!fields.description&&!fields.author&&!fields.body&&!fields.authorMessage&&
+          <FileInput limited draft={{title:'',subtitle:'',author:'',authorMessage:'',content:'',authorIndentMode:fields.authorIndentMode,previewMode:'production'}}
+            notice="新しい非公開の下書きとして扱います。" apply={next=>change({title:next.title,description:next.subtitle,author:next.author,
+              authorMessage:next.authorMessage,body:next.content,authorIndentMode:next.authorIndentMode})}/>}
+      </details>}
       <label className="draft-title"><span>タイトル</span><input {...manuscriptInput} placeholder="タイトル" value={fields.title} maxLength={200} onChange={e=>change({title:e.target.value})}/></label>
       <label className="draft-author">作者名<input {...manuscriptInput} value={fields.author} maxLength={100} onChange={e=>change({author:e.target.value})}/></label>
       <details className="draft-meta"><summary>副題・作者メッセージ・字下げ{(fields.description||fields.authorMessage)?'（設定あり）':''}</summary>

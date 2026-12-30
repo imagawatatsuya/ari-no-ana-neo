@@ -434,14 +434,45 @@ if(process.env.ARI_EDITOR_OUT) test('単体エディタ WebKit 375px の空白�
       await p.getByLabel('空白の表示オプション').tap();
       return sizes;
     };
-    expect(await controls(editor)).toEqual(await controls(reader));
+    for(const colorScheme of ['light','dark'] as const){
+      for(const p of [editor,reader])await p.emulateMedia({colorScheme});
+      expect(await controls(editor)).toEqual(await controls(reader));
+    }
     for(const p of [editor,reader]){
       await p.getByRole('button',{name:/空白を表示/}).tap();
       await expect(p.locator('.space-mark').first()).toBeAttached();
       await expect(p.getByLabel('本文',{exact:true})).toHaveValue(story);
+      await p.getByLabel('空白の表示オプション').tap();
+      await p.getByLabel(/大きく濃く/).check();
+      await expect(p.locator('.space-marks.strong')).toHaveCSS('opacity','0.8');
+      await p.getByLabel('空白の表示オプション').tap();
       await p.getByRole(p===reader?'tab':'button',{name:'プレビュー',exact:true}).tap();
     }
     expect(await geometry(editor)).toEqual(await geometry(reader));
     expect(unexpected).toEqual([]);
   } finally { await browser.close(); }
+});
+
+if(process.env.ARI_EDITOR_OUT)test('単体エディタから投稿欄へ原稿を往復し一時編集で開く',async({page,context})=>{
+ const unexpected=await openStandalone(page,'十二人目のあとで',samples.story);
+ const post=await context.newPage();
+ await post.goto('http://127.0.0.1:5179/post');
+ const transfer=async(from:Page,to:Page)=>{
+   const next=from.waitForEvent('download');
+   await from.locator('.export-controls button').first().click();
+   const file=await next;
+   to.once('dialog',d=>d.accept());
+   await to.locator('.manuscript-file input').setInputFiles({name:'test.json',mimeType:'application/json',buffer:readFileSync(await file.path())});
+   await expect(to.getByLabel('本文',{exact:true})).toHaveValue(samples.story);
+   await expect(to.getByLabel('タイトル',{exact:true})).toHaveValue('十二人目のあとで');
+ };
+ await transfer(page,post);
+ const stored=()=>page.evaluate(()=>localStorage.getItem('ari_preview_editor_draft_v2'));
+ const original=await stored();
+ await page.goto(page.url()+'?temporary=1');
+ await page.locator('.metadata summary').click();
+ await transfer(post,page);
+ await expect(page.getByLabel('作者メッセージ',{exact:true})).toHaveValue('保存確認');
+ expect(await stored()).toBe(original);
+ expect(unexpected).toEqual([]);
 });

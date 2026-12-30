@@ -156,10 +156,7 @@ export function postWriter(recovery = false) {
   };
 }
 
-export function downloadDraft(draft: PostDraft) {
-  const { body, ...metadata } = draft;
-  const url = URL.createObjectURL(new Blob([JSON.stringify(metadata, null, 2), '\n\n', body], { type: 'text/plain;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url; link.download = 'ari-manuscript.txt'; link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
+export function portableDraft(draft:PostDraft) {
+  return {title:draft.title,subtitle:draft.description,author:draft.name,authorMessage:draft.authorMessage,
+    content:draft.body,authorIndentMode:draft.authorIndentMode,previewMode:'production' as const};
 }
