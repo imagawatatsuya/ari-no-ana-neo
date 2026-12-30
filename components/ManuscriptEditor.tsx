@@ -121,16 +121,16 @@ function measure(area: HTMLTextAreaElement, start: number, end: number) {
   });
 }
 
-type Marks = 'all' | 'selection' | 'check';
+type Marks = 'standard' | 'all' | 'selection' | 'check';
 type Display = { mode: Marks; enabled: boolean; strong: boolean };
-const defaults: Display = { mode:'all', enabled:false, strong:false };
+const defaults: Display = { mode:'standard', enabled:false, strong:false };
 const DisplayContext = React.createContext<{display:Display; update:(value:Display)=>void}>({display:defaults,update:()=>{}});
 export function WritingDisplay({children,preferences}:React.PropsWithChildren<{preferences?:(value?:string)=>string|null}>) {
   const [display, set] = useState<Display>(defaults);
   React.useEffect(()=>{
     try {
       const saved = JSON.parse(preferences?.() || 'null');
-      if (saved && ['all','selection','check'].includes(saved.mode))
+      if (saved && ['standard','all','selection','check'].includes(saved.mode))
         set({mode:saved.mode,enabled:saved.enabled===true,strong:saved.strong===true});
     } catch { /* storage unavailable: keep this tab's settings */ }
   },[preferences]);
@@ -165,13 +165,13 @@ function SpaceTools({area}:{area:Props['area']}) {
     <button type="button" ref={trigger} aria-expanded={open} aria-label="空白の表示オプション" aria-controls={id} onClick={()=>{say('');show(!open)}}>{open?'▴':'▾'}</button>
     <div id={id} hidden={!open}>
       <label>表示範囲 <select value={display.mode} onChange={e=>update({...display,enabled:true,mode:e.target.value as Marks})}>
-        <option value="all">すべて</option><option value="selection">選択範囲</option><option value="check">要確認箇所</option>
+        <option value="standard">標準</option><option value="all">すべて</option><option value="selection">選択範囲</option><option value="check">要確認箇所</option>
       </select></label>
       <label><input type="checkbox" checked={display.strong} onChange={()=>update({...display,enabled:true,strong:!display.strong})}/> 大きく濃く</label>
       <button type="button" onClick={describe}>現在行の空白を確認</button>
       <div role="status" aria-atomic="true"><span key={request}>{report}</span></div>
-      <div>□ 全角　· 半角　→ タブ　↵ 改行・空行</div>
-      <div>要確認箇所は行末・連続する空白とタブです。記号はコピーや投稿に含まれません。</div>
+      <div><span aria-hidden="true" className="space-key full"/> 全角　<span aria-hidden="true" className="space-key half"/> 半角　→ タブ　↵ 改行・空行</div>
+      <div>標準では英単語間の空白を省き、字下げと空行を控えめに示します。要確認箇所は行末・連続する空白とタブです。記号はコピーや投稿に含まれません。</div>
     </div>
   </div>;
 }
@@ -202,12 +202,17 @@ function drawSpaces(box:HTMLTextAreaElement, output:HTMLElement, mode:Marks) {
     for(let match=re.exec(value);match && match.index<to;match=re.exec(value)){
       const i=match.index, c=match[0];
       if(mode==='check' && c!=='\t' && (c==='\n' || !/[　 \t]/.test(value[i-1]||'') && !/[　 \t\n\u200b]/.test(value[i+1])))continue;
+      const leading=i===0 || value[i-1]==='\n';
+      const next=value[i+1];
+      if(mode==='standard' && c===' ' && /[A-Za-z]/.test(value[i-1]||'') && /[A-Za-z]/.test(next))continue;
+      const quiet=mode==='standard' && leading && (c==='\n' ||
+        (c==='　' && !/[　 \t\n\u200b]/.test(next)));
       const rect=at(i);
       if(rect.right<base.left+box.scrollLeft || rect.left>base.left+box.scrollLeft+box.clientWidth)continue;
       const kind=c==='　'?'full':c===' '?'half':c==='\t'?'tab':'break';
       const mark=document.createElement('span');
-      mark.className='space-mark '+kind;
-      mark.textContent=c==='　'?'□':c===' '?'·':c==='\t'?'→':'↵';
+      mark.className='space-mark '+kind+(quiet?' quiet':'');
+      mark.textContent=c==='\t'?'→':c==='\n'?'↵':'';
       const width=c==='\n'?font:Math.max(1,rect.width);
       const x=rect.left-base.left;
       const edge=c==="\n" && x+width>box.clientWidth+box.scrollLeft;

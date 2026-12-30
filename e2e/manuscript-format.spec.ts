@@ -127,3 +127,30 @@ test('空白表示は選択・改行・入力・コピー元を変更しない',
   await page.getByRole('tab').first().click();
   await expect(box).toHaveValue(source);
 });
+
+test('標準は字下げと空行を抑え、英単語間だけを省く',async({page})=>{
+  await page.setViewportSize({width:375,height:667});
+  await page.goto('/post');
+  const box=page.getByLabel('本文',{exact:true});
+  const value='　雨の日　A book  B。\n\n　　日 本・… \n　\n末尾';
+  await box.fill(value);
+  await page.getByRole('button',{name:'空白を表示'}).click();
+  const marks=page.locator('.space-mark');
+  await expect(page.locator('.quiet.full')).toHaveCount(1);
+  await expect(page.locator('.quiet.break')).toHaveCount(1);
+  await expect(page.locator('.space-mark.half')).toHaveCount(4);
+  await expect(page.locator('.space-mark.full')).toHaveCount(5);
+  const shape=async(kind:string)=>marks.and(page.locator('.'+kind)).first().evaluate(el=>{
+    const c=getComputedStyle(el,'::after');
+    return [c.borderTopWidth,c.borderBottomWidth,c.width];
+  });
+  expect((await shape('full')).slice(0,2)).toEqual(['0px','1px']);
+  expect((await shape('half'))[2]).toBe('1px');
+  await page.getByLabel('空白の表示オプション').click();
+  await page.getByLabel('表示範囲').selectOption('all');
+  await expect(page.locator('.space-mark.half')).toHaveCount(5);
+  await expect(page.locator('.space-mark.quiet')).toHaveCount(0);
+  await page.getByLabel('大きく濃く').check();
+  await expect.poll(async()=> (await shape('half'))[2]).toBe('2px');
+  await expect(box).toHaveValue(value);
+});
