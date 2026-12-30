@@ -171,8 +171,11 @@ a:hover {
   margin-bottom: 0;
 }
 
-.list-toolbar + .classic-table,
-.list-toolbar + .list-cache-notice + .classic-table {
+.novel-index {
+  container-type: inline-size;
+}
+
+.list-toolbar + .novel-index .classic-table {
   border-top: none;
 }
 
@@ -205,8 +208,8 @@ a:hover {
 }
 
 .classic-table .col-date { width: 11rem; }
-.classic-table .col-comments { width: 3rem; }
-.classic-table .col-point { width: 6.5rem; }
+.classic-table .col-comments { width: 4rem; }
+.classic-table .col-point { width: 11rem; }
 
 .classic-table th {
   background: var(--th-bg);
@@ -228,7 +231,7 @@ a:hover {
 /* === List entry rows === */
 .entry-group {
   cursor: pointer;
-  border-bottom: 1px solid var(--hr-color);
+  line-height: 1.4;
 }
 .entry-group:hover {
   background: #f6f6f0;
@@ -242,33 +245,62 @@ a:hover {
 }
 
 .entry-title-row td {
-  padding: 6px 4px 2px;
+  padding: 6px 8px;
+}
+.entry-group + .entry-group td {
+  border-top: 1px solid var(--comment-border);
 }
 
+.entry-heading {
+  display: flex;
+  align-items: baseline;
+  gap: .4em;
+}
+.entry-title-link,
+.entry-author {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .entry-title-link {
   font-weight: bold;
   color: var(--link);
-  text-decoration: none;
   font-size: 1.0625rem;
 }
-
-.entry-date {
-  font-size: 0.8125rem;
-  text-align: right;
-  white-space: nowrap;
-  vertical-align: top;
+.entry-author {
+  padding-left: 1em;
+  color: var(--point-gray);
 }
-
-.entry-comments {
-  font-size: 0.8125rem;
+.entry-author,
+.entry-date,
+.entry-comments,
+.entry-point {
+  font-size: .875rem;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.entry-date,
+.entry-comments,
+.entry-point {
   text-align: center;
   vertical-align: top;
 }
-
-.entry-point {
-  font-size: 0.8125rem;
+.entry-date,
+.entry-new-badge,
+.entry-stars {
   white-space: nowrap;
-  vertical-align: top;
+}
+.entry-comments span {
+  display: none;
+}
+.entry-rating {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  column-gap: .35em;
+}
+.entry-stars {
+  color: #396884;
 }
 
 .stars-on {
@@ -279,31 +311,11 @@ a:hover {
   color: var(--stars-off);
 }
 
-.point-score {
-  color: var(--text);
-  font-size: 0.8125rem;
-  font-weight: 500;
-}
-
-.entry-meta-row td {
-  padding: 0 4px 6px;
-  font-size: 0.8125rem;
-  color: #5a564e;
-}
-
 .entry-new-badge {
   color: var(--footnote-ref);
   font-size: 0.75rem;
   font-weight: bold;
   letter-spacing: 0.06em;
-  margin-left: 4px;
-}
-
-.entry-separator {
-  border: 0;
-  border-top: 1px solid var(--hr-color);
-  margin: 0 10px;
-  height: 0;
 }
 
 /* === Section header (TH-style gray bar) === */
@@ -1198,18 +1210,21 @@ select:focus-visible {
     background: #2e2e28;
   }
 
-  .entry-meta-row td {
-    color: #a8a4a0;
+  .entry-new-badge {
+    color: #ea8787;
+  }
+
+  .entry-stars {
+    color: #94bedb;
   }
 }
 
 /* === 大画面（タブレット横・4K）: 補助テキストも根拠サイズに連動 === */
 @media (min-width: 1024px) {
-  .entry-meta-row td,
+  .entry-author,
   .entry-date,
   .entry-point,
   .entry-comments,
-  .point-score,
   .comment-footer,
   .comment-date,
   .comment-number,
@@ -1257,7 +1272,42 @@ select:focus-visible {
 
 }
 
-/* === Responsive (mobile only — desktop はオリジナル CGI デザインを維持) === */
+/* 狭い画面では作品名・作者の下に、日付・感想・評価をまとめる。 */
+@container (max-width: 42rem) {
+  .classic-table,
+  .classic-table tbody,
+  .classic-table td { display: block; }
+  .classic-table colgroup,
+  .classic-table thead { display: none; }
+  .entry-group + .entry-group { border-top: 1px solid var(--comment-border); }
+  .entry-group + .entry-group td { border: none; }
+  .entry-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px .75em;
+    padding: 7px 8px;
+  }
+  .entry-title-row td {
+    padding: 0;
+    font-size: .8125rem;
+  }
+  .entry-title-row td:first-child {
+    flex-basis: 100%;
+    min-width: 0;
+    font-size: 1rem;
+  }
+  .entry-comments span { display: inline; }
+  .entry-date { white-space: normal; }
+  .entry-point { min-width: 0; }
+  .entry-rating { justify-content: flex-start; }
+}
+
+@container (max-width: 21rem) {
+  .entry-title-row { column-gap: .4em; }
+  .entry-weekday { display: none; }
+}
+
 @media (max-width: 640px) {
 
   /* --- 基本: 余白確保 & ezdog組版維持 --- */
@@ -1288,65 +1338,6 @@ select:focus-visible {
     padding: 6px 6px;
     min-height: 40px;
     line-height: 28px;
-  }
-
-  /* --- 一覧テーブル: カード型レイアウト（横スクロール廃止） --- */
-  .classic-table {
-    display: block;
-    overflow-x: visible;
-    border: 1px solid var(--table-border);
-  }
-  .classic-table thead { display: none; }
-  .classic-table tbody,
-  .classic-table tbody.entry-group { display: block; }
-  .classic-table tr { display: block; }
-  .classic-table td { display: block; width: auto; }
-
-  /* タイトル行: 1行目=タイトル全幅, 2行目=日付+ポイント */
-  .entry-title-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    column-gap: 10px;
-    row-gap: 2px;
-    padding: 12px 8px 4px;
-  }
-  .entry-title-row td:first-child {
-    flex-basis: 100%;
-    padding: 0;
-  }
-  /* エントリ全体がタップ領域 */
-  .entry-group {
-    border-bottom-color: var(--table-border);
-  }
-  .entry-title-link {
-    display: inline;
-    padding: 0;
-    min-height: 0;
-    line-height: inherit;
-  }
-  .entry-title-row .entry-date {
-    padding: 0;
-    text-align: left;
-    white-space: nowrap;
-    font-size: 0.75rem;
-  }
-  .entry-title-row .entry-comments {
-    display: none; /* meta行の［N件］と重複するため非表示 */
-  }
-  .entry-title-row .entry-point {
-    padding: 0;
-    text-align: left;
-    white-space: nowrap;
-    font-size: 0.75rem;
-  }
-  .entry-point br { display: none; }
-  .entry-point .point-score { margin-left: 4px; }
-
-  /* メタ行 */
-  .entry-meta-row td {
-    padding: 2px 8px 12px;
-    font-size: 0.75rem;
   }
 
   /* --- フォーム: 縦積み --- */
@@ -1814,7 +1805,6 @@ select:focus-visible {
 .receipt-list summary { cursor: pointer; padding-block: .4rem; }
 .receipt-list details > div { margin-block: .6rem; }
 
-@media(min-width:641px){ .entry-mobile-comments { display:none; } }
 .entry-group:focus .entry-title-link { text-decoration:underline; text-underline-offset:.2em; }
 .post-intro { margin-block:.5rem; line-height:1.7; }
 .draft-storage { padding-block:.5rem; border-block:1px solid var(--border-color, #8888); }
