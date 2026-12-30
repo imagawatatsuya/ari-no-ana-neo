@@ -135,15 +135,16 @@ test('標準は字下げと空行を抑え、英単語間も表示する',async(
   const value='　雨の日　A book  B。\n\n　　日 本・… \n　\n末尾';
   await box.fill(value);
   await page.getByRole('button',{name:'空白を表示'}).click();
-  const marks=page.locator('.space-mark');
   await expect(page.locator('.quiet.full')).toHaveCount(1);
   await expect(page.locator('.quiet.break')).toHaveCount(1);
   await expect(page.locator('.space-mark.half')).toHaveCount(5);
   await expect(page.locator('.space-mark.full')).toHaveCount(5);
-  const shape=async(kind:string)=>marks.and(page.locator('.'+kind)).first().evaluate(el=>{
+  const shape=async(kind:string)=>page.evaluate(kind=>{
+    // Read the current marker and its style in one task: redraws replace the nodes.
+    const el=document.querySelector('.space-mark.'+kind)!;
     const c=getComputedStyle(el,'::after');
     return [c.borderTopWidth,c.borderBottomWidth,c.width,c.height];
-  });
+  },kind);
   const square=await shape('full');
   expect(square.slice(0,2)).toEqual(['1px','1px']);
   expect(square[2]).toBe(square[3]);
