@@ -1377,6 +1377,34 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     onBookmarkToggle,
   ]);
 
+  // Measure native group ruby before falling back to a stacked, intact reading.
+  const [wideRuby, setWideRuby] = React.useState(false);
+  React.useLayoutEffect(() => {
+    const host = root.current;
+    if (!host) return;
+    const fit = () => {
+      const groups = Array.from(host.querySelectorAll<HTMLElement>('ruby,.novel-dash-run'));
+      for (const el of groups) el.classList.remove('stacked-ruby','wrap-dash');
+      const wide = groups.filter(el => {
+        const line = el.closest('p, li, aside, .note-text, .manuscript-heading, .article-paragraphs') || host;
+        const block = line.clientWidth ? line : line.parentElement || host;
+        const style = getComputedStyle(block);
+        const room = block.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const width = Math.max(el.getBoundingClientRect().width, el.querySelector('rt')?.getBoundingClientRect().width || 0);
+        const unit = el.closest('.note-unit');
+        const reserve = unit ? (unit.querySelector('sup,button')?.getBoundingClientRect().width || 0) : 0;
+        return room > 0 && width + reserve > room;
+      });
+      for (const el of wide) el.classList.add(el.tagName==='RUBY'?'stacked-ruby':'wrap-dash');
+      setWideRuby(wide.some(el=>el.tagName==='RUBY'));
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(host);
+    fit();
+    document.fonts.addEventListener('loadingdone', fit);
+    return () => { observer.disconnect(); document.fonts.removeEventListener('loadingdone', fit); };
+  }, [content, segmentBody, activeMargin, activeTooltip, indentMode]);
+
   // Center a corrected line even on a horizontally panned proof.
   React.useLayoutEffect(() => {
     if (!previewPosition || !root.current) return;
@@ -1496,6 +1524,7 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
 
   return (
     <div ref={root} className={margins.length ? 'footnote-container has-margins' : 'footnote-container'}>
+      {preview && wideRuby && <div className="annotation-warnings" role="status">長いルビを上下に分けて表示しています。必要に応じて読みのまとまりごとにルビを付けてください。</div>}
       {preview && warnings.length > 0 && <div className="annotation-warnings" role="alert">
         <strong>注釈に確認が必要な箇所が{warnings.length}件あります</strong>
         <ul>{warnings.map(issue => <li key={issue.start + issue.message}>

@@ -57,6 +57,7 @@
   margin: 0 auto;
   padding: 8px var(--page-gutter) 24px;
 }
+.article-date, .edition-link, .edition-info, .comment-date, .admin-meta, .entry-meta-row, .ryuseigai-entry-meta, .point-value, .counter { font-variant-numeric: lining-nums tabular-nums; }
 .article-table {
   /* Long headings and identifiers must not widen the reading pane. */
   table-layout: fixed;

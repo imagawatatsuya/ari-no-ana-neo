@@ -31,6 +31,8 @@
 }
 
 /* ezdogノウハウ: 本文両端揃え + 日本語組版 */
+.article-table, .article-body, .footnote-container, .footnote-tooltip { font-variant-numeric: lining-nums; }
+.note-marker, .list-marker, .footnote-ref-link, .margin-anchor, .article-page-count { font-variant-numeric: lining-nums tabular-nums; }
 .article-body {
   padding: 8px;
   font-size: 1.0625rem;
@@ -592,7 +594,6 @@ main:has(.overflow-y-auto .has-margins) {
 .list-marker, .note-marker {
   text-align: end;
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 .list-paragraph.gyoukan { margin-top: 6.8px; }
 .manuscript-list .manuscript-list, .list-paragraph > * + * { margin-block-start: .5em; }
@@ -625,3 +626,21 @@ main:has(.overflow-y-auto .has-margins) {
   .manuscript-list { row-gap: .65em; }
   .footnote-list li { margin-block-end: .65em; }
 }
+
+/* Keep group readings above their base even when one exceeds a full line. */
+.footnote-container ruby:not(.stacked-ruby) { white-space:nowrap; word-break:keep-all; overflow-wrap:normal; }
+.novel-dash-run.wrap-dash { white-space: normal; line-break: anywhere; }
+ruby.stacked-ruby {
+  display: inline-flex;
+  flex-direction: column-reverse;
+  max-inline-size: 100%;
+  white-space: normal;
+  line-break: strict;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  vertical-align: bottom;
+  text-align: center;
+}
+ruby.stacked-ruby rt { display: block; align-self: center; max-inline-size:100%; text-align:center; font-size: .55em; line-height: 1.4; white-space: normal; }
+ruby.stacked-ruby rp { display: none; }
+.note-unit ruby.stacked-ruby { max-inline-size: max(1em, 100% - 3.5em); }

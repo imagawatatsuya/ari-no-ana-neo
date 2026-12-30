@@ -1,4 +1,4 @@
-import { expect, test, type Page } from 'playwright/test';
+import { expect, test, webkit, type Page } from 'playwright/test';
 import {emptyDraft,sealManaged} from '../lib/adminDraftCrypto';
 import { resolve, sep } from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -407,4 +407,30 @@ if(process.env.ARI_EDITOR_OUT)test('単体エディタ 消去失敗を保存失�
   await expect(page.getByRole('button',{name:'保存を再試行'})).toHaveCount(0);
   await expect(page.getByLabel('本文',{exact:true})).toHaveValue('残す内容');
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('ari_preview_editor_draft_v2')!).content)).toBe('残す内容');
+});
+
+if(process.env.ARI_EDITOR_OUT) test('単体エディタ WebKit 375px の空白表示と公開組版',async()=>{
+  const browser=await webkit.launch();
+  try {
+    const context=await browser.newContext({viewport:{width:375,height:667},hasTouch:true,isMobile:true,deviceScaleFactor:2});
+    const reader=await context.newPage(), editor=await context.newPage();
+    const title='一枚の観測', story=samples.article;
+    const unexpected=await openStandalone(editor,title,story);
+    await reader.goto('http://127.0.0.1:5179/post');
+    await reader.getByLabel('タイトル',{exact:true}).fill(title);
+    await reader.getByLabel('本文',{exact:true}).fill(story);
+    const metrics=async (p:Page)=>p.getByLabel('本文',{exact:true}).evaluate(e=>{
+      const s=getComputedStyle(e);
+      return [s.fontSize,s.lineHeight,s.tabSize,s.fontFamily,s.padding];
+    });
+    expect(await metrics(editor)).toEqual(await metrics(reader));
+    for(const p of [editor,reader]){
+      await p.getByRole('button',{name:/空白を表示/}).tap();
+      await expect(p.locator('.space-mark').first()).toBeAttached();
+      await expect(p.getByLabel('本文',{exact:true})).toHaveValue(story);
+      await p.getByRole(p===reader?'tab':'button',{name:'プレビュー',exact:true}).tap();
+    }
+    expect(await geometry(editor)).toEqual(await geometry(reader));
+    expect(unexpected).toEqual([]);
+  } finally { await browser.close(); }
 });

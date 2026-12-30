@@ -71,3 +71,63 @@
 .note-lint div { display: flex; flex-wrap: wrap; gap: 4px; }
 .note-lint button { min-height: 44px; padding-inline: 8px; font: inherit; }
 .note-lint ul { max-height: 8em; overflow: auto; padding-inline-start: 20px; }
+
+/* One input metric across post, admin and standalone. Keep integral line boxes. */
+body .manuscript-editor textarea[aria-label="本文"] {
+  font: max(16px, 1rem)/2 "Yu Mincho", "Hiragino Mincho ProN", serif;
+  line-height: round(up, 2em, 1px);
+  font-variant-numeric: lining-nums;
+  tab-size: 8;
+  color: #282825;
+  background-color: #fff;
+  caret-color: currentColor;
+  padding: 8px 10px;
+  text-autospace: no-autospace;
+}
+.manuscript-editor textarea::selection { background: #b8dbff; color: #132b40; }
+.space-tools { display:flex; flex-wrap:wrap; align-items:center; margin-block:4px; gap:4px; font-size:max(14px,.875rem); }
+.space-tools :is(button,select) {
+  background:var(--table-bg,#fff); color:var(--text,#333); border:1px solid currentColor;
+  min-height:44px; min-width:44px; padding:4px 10px; border-radius:7px; font:inherit; max-width:100%;
+}
+.space-tools button[aria-pressed=true] { background:#245387; color:white; }
+.space-tools :focus-visible { outline:3px solid var(--text,#333); outline-offset:2px; }
+.space-tools div:not([hidden]) { flex-basis:100%; }
+.space-tools > div { line-height:1.7; padding:.4em; border-inline-start:3px solid currentColor; }
+.space-tools label { display:inline-flex; gap:.4em; align-items:center; min-height:44px; margin-right:.6em; flex-wrap:wrap; }
+.space-tools input[type=checkbox] { width:1.2em; height:1.2em; }
+.space-marks { color:#526579; }
+.space-mark {
+  position:absolute; display:flex; align-items:center; justify-content:center;
+  height:1em; transform:translateY(-50%); font: 85%/1 system-ui,sans-serif;
+  white-space:nowrap; text-indent:0; letter-spacing:0;
+}
+.space-mark.full { font-size:100%; color:transparent; }
+.space-mark.full::after { box-sizing:border-box; content:""; border:1px solid var(--box-color,#526579); width:.64em; height:.64em; position:absolute; }
+.space-mark.half { font-size:100%; color:transparent; }
+.space-mark.half::after { max-width:80%; content:''; width:.22em; height:.22em; flex:none; border-radius:50%; background:#526579; position:absolute; }
+.space-mark.tab { overflow:hidden; }
+.strong .space-mark { font-size:100%; font-weight:bold; }
+.strong .full::after { width:.82em; height:.82em; border-width:2px; --box-color:#1f3850; }
+.strong.space-marks { color:#1f3850; }
+.strong .half::after { width:.30em; height:.30em; background:#1f3850; }
+@media(prefers-color-scheme:dark) {
+  body .manuscript-editor textarea[aria-label="本文"] { background-color:#26261f; color:#ededdf; }
+  .space-marks { color:#b2c6d9; }
+  .space-mark.half::after { background:#b2c6d9; }
+  .space-marks { --box-color:#b2c6d9; }
+  .strong .full::after { --box-color:white; }
+  .strong.space-marks { color:white; }
+  .strong .half::after { background:white; }
+  .space-tools button[aria-pressed=true] { background:#b8dbff; color:#132b40; }
+}
+.space-mark.selected:is(.tab,.break) { color:#15334d; background-color:#b8dbff; }
+.space-mark.full.selected::after { --box-color:#15334d; background:#b8dbff; }
+.space-mark.half.selected::after { background:#15334d; outline:1px solid #b8dbff; }
+@media(forced-colors:active) {
+  .space-mark, .space-mark.selected:is(.tab,.break) { color:CanvasText; background:Canvas; }
+  .space-mark.full { forced-color-adjust:none; --box-color:CanvasText; }
+  .space-mark.half { forced-color-adjust:none; background:Canvas; }
+  .space-mark.half::after { font-size:inherit; background:CanvasText; forced-color-adjust:none; }
+  .space-tools :focus-visible { outline-color:Highlight; }
+}

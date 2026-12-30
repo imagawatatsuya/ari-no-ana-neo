@@ -87,7 +87,7 @@ function dividerPosition(box: HTMLTextAreaElement, prefix: string) {
 
 // Native textarea line wrapping depends on its actual scrollbar, zoom and font.
 // Measure a temporary, non-interactive copy. Only paint rectangles over the editor.
-function measure(area: HTMLTextAreaElement, start: number, end: number) {
+function withMirror<T>(area: HTMLTextAreaElement, read: (text:Text, style:CSSStyleDeclaration, mirror:HTMLDivElement)=>T) {
   const mirror = document.createElement('div');
   const style = getComputedStyle(area);
   Object.assign(mirror.style, {
@@ -96,12 +96,18 @@ function measure(area: HTMLTextAreaElement, start: number, end: number) {
     font: style.font, fontSize: style.fontSize, fontFamily: style.fontFamily,
     fontWeight: style.fontWeight, lineHeight: style.lineHeight, letterSpacing: style.letterSpacing,
     wordSpacing: style.wordSpacing, whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
+    fontVariantNumeric:style.fontVariantNumeric, textAutospace:style.getPropertyValue("text-autospace"),
     wordBreak: style.wordBreak, tabSize: style.tabSize, lineBreak: style.lineBreak,
   });
+  mirror.setAttribute('aria-hidden','true');
   const text = document.createTextNode(area.value + '\u200b');
   mirror.append(text);
   document.body.append(mirror);
-  try {
+  try { return read(text,style,mirror); } finally { mirror.remove(); }
+}
+
+function measure(area: HTMLTextAreaElement, start: number, end: number) {
+  return withMirror(area,(text,style,mirror)=>{
     const range = document.createRange();
     range.setStart(text, start);
     range.setEnd(text, Math.max(start + 1, end));
@@ -112,10 +118,109 @@ function measure(area: HTMLTextAreaElement, start: number, end: number) {
     const first = rects[0];
     const height = parseFloat(style.lineHeight);
     return { rects, height, y: first ? first.top - (height - first.height) / 2 : 0 };
-  } finally {
-    mirror.remove();
-  }
+  });
 }
+
+type Marks = 'all' | 'selection' | 'check';
+type Display = { mode: Marks; enabled: boolean; strong: boolean };
+const defaults: Display = { mode:'all', enabled:false, strong:false };
+const DisplayContext = React.createContext<{display:Display; update:(value:Display)=>void}>({display:defaults,update:()=>{}});
+export function WritingDisplay({children,preferences}:React.PropsWithChildren<{preferences?:(value?:string)=>string|null}>) {
+  const [display, set] = useState<Display>(defaults);
+  React.useEffect(()=>{
+    try {
+      const saved = JSON.parse(preferences?.() || 'null');
+      if (saved && ['all','selection','check'].includes(saved.mode))
+        set({mode:saved.mode,enabled:saved.enabled===true,strong:saved.strong===true});
+    } catch { /* storage unavailable: keep this tab's settings */ }
+  },[preferences]);
+  function update(next:Display) {
+    set(next);
+    try { preferences?.(JSON.stringify(next)); } catch { /* optional preference */ }
+  }
+  return <DisplayContext.Provider value={{display,update}}>{children}</DisplayContext.Provider>;
+}
+
+function SpaceTools({area}:{area:Props['area']}) {
+  const {display,update}=React.useContext(DisplayContext);
+  const [open,show]=useState(false);
+  const [report,say]=useState('');
+  const [request,repeat]=useState(0);
+  const trigger=useRef<HTMLButtonElement>(null);
+  const id=React.useId();
+  function describe(){
+    const box=area.current!;
+    const pos=box.selectionDirection==='backward'?box.selectionStart:box.selectionEnd;
+    const before=box.value.slice(0,pos).split('\n');
+    const line=before[before.length-1]+box.value.slice(pos).split('\n',1)[0];
+    const count=(c:string)=>line.split(c).length-1;
+    repeat(n=>n+1);
+    say(before.length+'行目。'+(!line?'空行。':
+      '全角空白'+count('　')+'個、半角空白'+count(' ')+'個、タブ'+count('\t')+'個。行頭の空白'+(line.match(/^[　 \t]*/)?.[0].length||0)+'個、行末の空白'+(line.match(/[　 \t]*$/)?.[0].length||0)+'個。'));
+  }
+  return <div className="space-tools" role="group" aria-label="空白の表示" onKeyDown={e=>{
+    if(open && e.key==='Escape'){e.stopPropagation();show(false);trigger.current?.focus()}
+  }}>
+    <button type="button" aria-pressed={display.enabled} onClick={()=>update({...display,enabled:!display.enabled})}>空白を表示<span aria-hidden="true">{display.enabled?' ✓':''}</span></button>
+    <button type="button" ref={trigger} aria-expanded={open} aria-label="空白の表示オプション" aria-controls={id} onClick={()=>{say('');show(!open)}}>{open?'▴':'▾'}</button>
+    <div id={id} hidden={!open}>
+      <label>表示範囲 <select value={display.mode} onChange={e=>update({...display,enabled:true,mode:e.target.value as Marks})}>
+        <option value="all">すべて</option><option value="selection">選択範囲</option><option value="check">要確認箇所</option>
+      </select></label>
+      <label><input type="checkbox" checked={display.strong} onChange={()=>update({...display,enabled:true,strong:!display.strong})}/> 大きく濃く</label>
+      <button type="button" onClick={describe}>現在行の空白を確認</button>
+      <div role="status" aria-atomic="true"><span key={request}>{report}</span></div>
+      <div>□ 全角　· 半角　→ タブ　↵ 改行・空行</div>
+      <div>要確認箇所は行末・連続する空白とタブです。記号はコピーや投稿に含まれません。</div>
+    </div>
+  </div>;
+}
+
+function drawSpaces(box:HTMLTextAreaElement, output:HTMLElement, mode:Marks) {
+  const start=box.selectionStart, end=box.selectionEnd;
+  if (!box.clientWidth || !box.value || (mode==='selection' && start===end)) { output.replaceChildren(); return; }
+  withMirror(box,(text,style,mirror)=>{
+    const range=document.createRange(), base=mirror.getBoundingClientRect();
+    const bottom=box.scrollTop+box.clientHeight, font=parseFloat(style.fontSize);
+    const at=(i:number)=>{
+      range.setStart(text,i); range.setEnd(text,i+1);
+      return range.getBoundingClientRect();
+    };
+    // Locate visible rows without creating a span for each character.
+    const lower=(y:number)=>{
+      let a=0,b=text.length-1;
+      while(a<b){const m=(a+b)>>>1;if(at(m).bottom-base.top<y)a=m+1;else b=m}
+      return a;
+    };
+    const from=Math.max(mode==='selection'?start:0,lower(box.scrollTop-font*2));
+    const to=Math.min(mode==='selection'?end:text.length-1,lower(bottom+font*2));
+    const value=text.data;
+    const gutter=parseFloat(style.paddingRight);
+    const marks=document.createDocumentFragment();
+    const re=/[　 \t\n]/g;
+    re.lastIndex=from;
+    for(let match=re.exec(value);match && match.index<to;match=re.exec(value)){
+      const i=match.index, c=match[0];
+      if(mode==='check' && c!=='\t' && (c==='\n' || !/[　 \t]/.test(value[i-1]||'') && !/[　 \t\n\u200b]/.test(value[i+1])))continue;
+      const rect=at(i);
+      if(rect.right<base.left+box.scrollLeft || rect.left>base.left+box.scrollLeft+box.clientWidth)continue;
+      const kind=c==='　'?'full':c===' '?'half':c==='\t'?'tab':'break';
+      const mark=document.createElement('span');
+      mark.className='space-mark '+kind;
+      mark.textContent=c==='　'?'□':c===' '?'·':c==='\t'?'→':'↵';
+      const width=c==='\n'?font:Math.max(1,rect.width);
+      const x=rect.left-base.left;
+      const edge=c==="\n" && x+width>box.clientWidth+box.scrollLeft;
+      Object.assign(mark.style,{left:(edge?box.clientWidth+box.scrollLeft-Math.max(width,gutter):x)+'px',
+        top:(rect.top-base.top+rect.height/2+(edge?font*.75:0))+'px',width:width+'px'});
+      if(i>=start && i<end)mark.classList.add('selected');
+      marks.append(mark);
+    }
+    output.style.fontSize=font+'px';
+    output.replaceChildren(marks);
+  });
+}
+
 
 export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function ManuscriptEditor(
   { area, value, baseline, apply, setHint, children }, handle,
@@ -152,6 +257,29 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
   const [flash, setFlash] = useState<Location | null>(null);
   const layer = useRef<HTMLDivElement>(null);
   const ink = useRef<HTMLDivElement>(null);
+  const {display}=React.useContext(DisplayContext);
+  const marks=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    const box=area.current!, output=marks.current!;
+    if(!display.enabled || composing){output.replaceChildren();return}
+    let frame=0;
+    const refresh=()=>{
+      cancelAnimationFrame(frame);
+      frame=requestAnimationFrame(()=>drawSpaces(box,output,display.mode));
+    };
+    const observer=new ResizeObserver(refresh);
+    observer.observe(box);
+    const events=['scroll','select','selectionchange','keyup','pointerup','focus','blur'];
+    for(const type of events)box.addEventListener(type,refresh);
+    document.fonts.addEventListener('loadingdone',refresh);
+    refresh();
+    return ()=>{
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      for(const type of events)box.removeEventListener(type,refresh);
+      document.fonts.removeEventListener('loadingdone',refresh);
+    };
+  },[area,text,display,composing]);
   const glow = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -244,9 +372,9 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
     box.focus({ preventScroll: true });
     box.setSelectionRange(start, end);
     const { y, height } = measure(box, start, start);
-    if (scroll !== undefined) box.scrollTop = scroll;
+    if (scroll !== undefined) box.scrollTo({top:scroll, behavior:'instant'});
     if (y < box.scrollTop || y + height > box.scrollTop + box.clientHeight) {
-      box.scrollTop = y - box.clientHeight / 2;
+      box.scrollTo({top:y - box.clientHeight / 2, behavior:'instant'});
     }
     setCaret(start);
     setFlash(target ? { ...target } : null);
@@ -307,12 +435,14 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
   const trackSelection = () => setCaret(area.current!.selectionStart);
 
   return <>
+    <SpaceTools area={area}/>
     <div className="manuscript-editor" onSelect={trackSelection} onClick={trackSelection} onFocus={trackSelection}
       onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}>
       {children}
       <div ref={layer} className="manuscript-overlay" aria-hidden="true">
         <div ref={ink}>
           <div className="manuscript-glow" ref={glow} />
+          <div className={display.strong?"space-marks strong":"space-marks"} ref={marks} />
         </div>
       </div>
     </div>
