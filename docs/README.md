@@ -6,6 +6,8 @@
 
 | やりたいこと | 開く文書 |
 |---|---|
+| エディタから投稿欄に原稿を渡す | [JSONとTXTの使い方](../README.md#ファイルで原稿を渡す) |
+| 組版検証用の原稿を作る | [サンプル生成手順](../.agents/skills/ari-sample-generator/SKILL.md) |
 | 見出し、強調、引用と出典を指定する | [原稿の組版](MANUSCRIPT_FORMAT.md) |
 | ルビのある言葉に注釈を付ける、本文に戻る | [傍注と脚注](MARGIN_NOTE_PLAN.md) |
 | 点検の指摘を直す、公開済み記事を校正・復元する | [原稿の点検と校正](NOTE_LINT.md) |
