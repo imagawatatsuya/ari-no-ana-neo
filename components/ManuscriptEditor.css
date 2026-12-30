@@ -102,32 +102,35 @@ body .manuscript-editor textarea[aria-label="本文"] {
   height:1em; transform:translateY(-50%); font: 85%/1 system-ui,sans-serif;
   white-space:nowrap; text-indent:0; letter-spacing:0;
 }
-.space-mark.full { font-size:100%; color:transparent; }
-.space-mark.full::after { box-sizing:border-box; content:""; border:1px solid var(--box-color,#526579); width:.64em; height:.64em; position:absolute; }
-.space-mark.half { font-size:100%; color:transparent; }
-.space-mark.half::after { max-width:80%; content:''; width:.22em; height:.22em; flex:none; border-radius:50%; background:#526579; position:absolute; }
+.space-mark:is(.full,.half) { font-size:100%; }
 .space-mark.tab { overflow:hidden; }
-.strong .space-mark { font-size:100%; font-weight:bold; }
-.strong .full::after { width:.82em; height:.82em; border-width:2px; --box-color:#1f3850; }
-.strong.space-marks { color:#1f3850; }
-.strong .half::after { width:.30em; height:.30em; background:#1f3850; }
+/* Same open tray and short tick in the legend and the non-editable layer. */
+.space-mark:is(.full,.half)::after, .space-key {
+  content:""; box-sizing:border-box; flex:none; display:inline-block;
+}
+.space-mark.full::after, .space-key.full {
+  width:.62em; height:.28em; border:1px solid currentColor; border-top:0;
+  transform:translateY(.13em);
+}
+.space-mark.half::after, .space-key.half {
+  width:1px; height:.34em; background:currentColor;
+}
+.space-key { vertical-align:middle; margin-inline:.2em; }
+.space-mark.quiet.full::after { width:.48em; height:.2em; }
+.space-mark.quiet.break { font-size:74%; }
+.space-marks.strong { color:#1f3850; }
+.space-marks.strong .space-mark { font-size:100%; font-weight:bold; }
+.strong .space-mark.full::after { width:.72em; height:.35em; }
+.strong .space-mark.half::after { width:2px; max-width:60%; height:.44em; }
 @media(prefers-color-scheme:dark) {
   body .manuscript-editor textarea[aria-label="本文"] { background-color:#26261f; color:#ededdf; }
   .space-marks { color:#b2c6d9; }
-  .space-mark.half::after { background:#b2c6d9; }
-  .space-marks { --box-color:#b2c6d9; }
-  .strong .full::after { --box-color:white; }
-  .strong.space-marks { color:white; }
-  .strong .half::after { background:white; }
+  .space-marks.strong { color:white; }
   .space-tools button[aria-pressed=true] { background:#b8dbff; color:#132b40; }
 }
-.space-mark.selected:is(.tab,.break) { color:#15334d; background-color:#b8dbff; }
-.space-mark.full.selected::after { --box-color:#15334d; background:#b8dbff; }
-.space-mark.half.selected::after { background:#15334d; outline:1px solid #b8dbff; }
+.space-mark.selected { color:#15334d; background-color:#b8dbff; }
 @media(forced-colors:active) {
-  .space-mark, .space-mark.selected:is(.tab,.break) { color:CanvasText; background:Canvas; }
-  .space-mark.full { forced-color-adjust:none; --box-color:CanvasText; }
-  .space-mark.half { forced-color-adjust:none; background:Canvas; }
-  .space-mark.half::after { font-size:inherit; background:CanvasText; forced-color-adjust:none; }
+  .space-mark, .space-mark.selected { color:CanvasText; background:Canvas; }
+  .space-mark.half::after, .space-key.half { background:CanvasText; forced-color-adjust:none; }
   .space-tools :focus-visible { outline-color:Highlight; }
 }
