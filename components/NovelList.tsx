@@ -67,7 +67,7 @@ export const NovelList: React.FC<NovelListProps> = ({ state, onRetry, onPrefetch
   const stale = state.status === 'success' && state.stale;
 
   return (
-    <>
+    <div className="novel-index">
       {stale && (
         <div className="list-cache-notice" role="status" aria-live="polite">
           前回取得した一覧を表示しています。最新情報を確認中です。
@@ -99,8 +99,10 @@ export const NovelList: React.FC<NovelListProps> = ({ state, onRetry, onPrefetch
         )}
         {novels.map((novel) => {
           const { stars, score } = formatStarRatingFromAggregate(novel.voteSum, novel.voteCount);
-          const starsOn = stars.replace(/☆/g, '');
-          const starsOff = '★'.repeat(5 - starsOn.length);
+          const fresh = isNewNovel(novel.date);
+          const date = formatDate(novel.date);
+          const [day, weekday, time] = date.split(/(\(.+?\))/);
+          const rating = novel.voteCount ? `合計${novel.voteSum}点、${novel.voteCount}票` : '未評価';
 
           return (
             <tbody
@@ -114,30 +116,31 @@ export const NovelList: React.FC<NovelListProps> = ({ state, onRetry, onPrefetch
               tabIndex={0}
               role="link"
               aria-label={`${novel.title}を読む`}
+              aria-description={`${fresh ? '新着、' : ''}${novel.author}、${date}、感想${novel.commentCount}件、${rating}`}
             >
               <tr className="entry-title-row">
                 <td>
-                  <span className="entry-title-link">{novel.title}</span>
+                  <div className="entry-heading">
+                    <span className="entry-title-link" title={novel.title}>{novel.title}</span>
+                    {fresh && <span className="entry-new-badge">NEW!</span>}
+                  </div>
+                  <div className="entry-author" title={novel.author}>{novel.author}</div>
                 </td>
-                <td className="entry-date">{formatDate(novel.date)}</td>
-                <td className="entry-comments">{novel.commentCount}</td>
+                <td className="entry-date">{day}<span className="entry-weekday">{weekday}</span>{time}</td>
+                <td className="entry-comments"><span>感想</span>{novel.commentCount}<span>件</span></td>
                 <td className="entry-point">
-                  <span className="stars-on" aria-hidden="true">{starsOn}</span>
-                  <span className="stars-off" aria-hidden="true">{starsOff}</span>
-                  <br />
-                  <span className="point-score">{score}</span>
-                </td>
-              </tr>
-              <tr className="entry-meta-row">
-                <td colSpan={4}>
-                  <span className="entry-mobile-comments">［ {novel.commentCount} 件 ］</span> {novel.author}
-                  {isNewNovel(novel.date) && <span className="entry-new-badge">NEW!</span>}
+                  {novel.voteCount ? (
+                    <div className="entry-rating" title={rating}>
+                      <span className="entry-stars" aria-hidden="true">{stars}</span>
+                      <span>{score}</span>
+                    </div>
+                  ) : '未評価'}
                 </td>
               </tr>
             </tbody>
           );
         })}
       </table>
-    </>
+    </div>
   );
 };
