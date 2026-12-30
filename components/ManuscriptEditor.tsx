@@ -200,24 +200,29 @@ function SpaceTools({area,value}:Pick<Props,'area'|'value'>) {
     <button type="button" aria-pressed={display.enabled} onClick={()=>update({...display,enabled:!display.enabled})}>空白を表示<span aria-hidden="true">{display.enabled?' ✓':''}</span></button>
     <button type="button" ref={trigger} aria-expanded={open} aria-label="空白の表示オプション" aria-controls={id} onClick={()=>{say('');show(!open)}}>{open?'▴':'▾'}</button>
     <div id={id} hidden={!open}>
-      <label>表示範囲 <select value={display.mode} onChange={e=>update({...display,enabled:true,mode:e.target.value as Marks})}>
-        <option value="standard">標準</option><option value="all">すべて</option><option value="selection">選択範囲</option><option value="check">要確認箇所</option>
-      </select></label>
-      <label><input type="checkbox" checked={display.strong} onChange={()=>update({...display,enabled:true,strong:!display.strong})}/> 大きく濃く（高視認性）</label>
       <div className="mark-opacity">
-        <label htmlFor={id+'-level'}>記号の透明度 <span aria-hidden="true">{current}%</span></label>
+        <div className="mark-heading">
+          <label htmlFor={id+'-level'}>記号の透明度 <span aria-hidden="true">{current}%</span></label>
+          <span aria-hidden="true">{display.strong?"高視認性":"通常"}</span>
+        </div>
         <div className="mark-range">
           <button type="button" aria-label="透明度を1%下げる" aria-disabled={current===0} onClick={()=>adjust(current-1)}>−</button>
+          <button type="button" aria-label="透明度を1%上げる" aria-disabled={current===99} onClick={()=>adjust(current+1)}>＋</button>
           <input id={id+'-level'} type="range" min="0" max="99" step="1" value={current}
             aria-valuetext={current+'%'} onChange={e=>adjust(Number(e.target.value))}/>
-          <button type="button" aria-label="透明度を1%上げる" aria-disabled={current===99} onClick={()=>adjust(current+1)}>＋</button>
         </div>
         <div className="mark-scale"><span>濃い</span><span>薄い</span></div>
         <div className="mark-forced">強制カラーでは記号は不透明です。</div>
+        <div className="mark-actions">
+          <label><input type="checkbox" checked={display.strong} onChange={()=>update({...display,enabled:true,strong:!display.strong})}/> 大きく濃く（高視認性）</label>
+          <button type="button" onClick={()=>adjust(initial)}>透明度を戻す</button>
+        </div>
         {open && <MarkSample display={display}/>}
       </div>
       <div className="mark-actions">
-        <button type="button" onClick={()=>adjust(initial)}>透明度を戻す</button>
+        <label>表示範囲 <select value={display.mode} onChange={e=>update({...display,enabled:true,mode:e.target.value as Marks})}>
+        <option value="standard">標準</option><option value="all">すべて</option><option value="selection">選択範囲</option><option value="check">要確認箇所</option>
+      </select></label>
         <button type="button" onClick={describe}>現在行の空白を確認</button>
       </div>
       <div role="status" aria-atomic="true"><span key={request}>{report}</span></div>

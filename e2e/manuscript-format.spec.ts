@@ -172,3 +172,49 @@ test('標準は字下げと空行を抑え、英単語間も表示する',async(
   await expect(layer).toHaveCSS('opacity','0.35');
   await expect(box).toHaveValue(value);
 });
+
+test('表示の独立性、入力保護、空白の集計を検証する',async({page})=>{
+  await page.setViewportSize({width:375,height:667});
+  await page.goto('/post');
+  const box=page.getByLabel('本文',{exact:true});
+  for(const input of await page.locator('.form-table input[type=text],.form-table textarea').all()){
+    await expect(input).toHaveAttribute('spellcheck','false');
+    await expect(input).toHaveAttribute('autocorrect','off');
+    await expect(input).toHaveAttribute('autocapitalize','none');
+  }
+  await box.fill('一 行目\n二行目');
+  await page.getByLabel('空白の表示オプション').click();
+  const slider=page.getByRole('slider',{name:'記号の透明度'});
+  const strong=page.getByLabel('大きく濃く');
+  const inc=page.getByRole('button',{name:'透明度を1%上げる'});
+  await inc.press('Enter');
+  await expect(inc).toBeFocused();
+  await expect(slider).toHaveValue('66');
+  await strong.check();
+  await expect(slider).toHaveValue('20');
+  await page.getByRole('button',{name:'透明度を1%下げる'}).click();
+  await expect(slider).toHaveValue('19');
+  await strong.uncheck();
+  await expect(slider).toHaveValue('66');
+  await strong.check();
+  await expect(slider).toHaveValue('19');
+  await expect(page.locator('.mark-sample')).not.toContainText('一 行目');
+  const report=page.locator('.space-tools [role=status]');
+  const describe=page.getByText('現在行の空白を確認');
+  await box.press('Control+Home');
+  await describe.click();
+  await expect(report).toContainText('1行目');
+  await box.press('ArrowRight');
+  await expect(report).toContainText('1行目');
+  await box.press('ArrowDown');
+  await expect(report).toBeEmpty();
+  await describe.click();
+  await expect(report).toContainText('2行目');
+  await box.fill('変更');
+  await expect(report).toBeEmpty();
+  await page.reload();
+  await page.getByLabel('空白の表示オプション').click();
+  await expect(slider).toHaveValue('19');
+  await strong.uncheck();
+  await expect(slider).toHaveValue('66');
+});
