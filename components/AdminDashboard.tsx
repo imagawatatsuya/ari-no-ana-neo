@@ -11,7 +11,7 @@ import { compatibleEdit, bodyLimit } from '../lib/compatibleEdit';
 import { CorrectionCopies, CorrectionJournal } from './CorrectionJournal';
 import { SafeCorrection, CorrectionRecovery } from './SafeCorrection';
 import { EditorHelp, AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
-import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
+import { manuscriptInput, ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { formatReaderBody } from '../services/jisageAdapter';
 import { usePreviewReturn } from './usePreviewReturn';
 import { NearbyPreview } from './NearbyPreview';
@@ -472,11 +472,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </div>
     <fieldset className="admin-edit-fields" disabled={busy || awaitingRefresh} aria-label="投稿の編集">
       {(!preview || !onCorrected) && <>
-      <label>タイトル<input ref={titleInput} type="text" value={fields.title} onChange={e => setFields({ ...fields, title: e.target.value })} /></label>
-      <label>{onCorrected ? '作者名' : '名前'}<input type="text" value={fields.author} onChange={e => setFields({ ...fields, author: e.target.value })} /></label>
+      <label>タイトル<input {...manuscriptInput} ref={titleInput} type="text" value={fields.title} onChange={e => setFields({ ...fields, title: e.target.value })} /></label>
+      <label>{onCorrected ? '作者名' : '名前'}<input {...manuscriptInput} type="text" value={fields.author} onChange={e => setFields({ ...fields, author: e.target.value })} /></label>
       <details open={!onCorrected} className="draft-meta"><summary>副題・作者メッセージ{(fields.description||fields.authorMessage)?'（設定あり）':''}</summary>
-      <label>副題<input type="text" maxLength={MAX_DESCRIPTION} value={fields.description || ''} onChange={e => setFields({ ...fields, description: e.target.value })} /></label>
-      <label>作者からのメッセージ<textarea maxLength={MAX_AUTHOR_MESSAGE} value={fields.authorMessage || ''} onChange={e => setFields({ ...fields, authorMessage: e.target.value })} /></label>
+      <label>副題<input {...manuscriptInput} type="text" maxLength={MAX_DESCRIPTION} value={fields.description || ''} onChange={e => setFields({ ...fields, description: e.target.value })} /></label>
+      <label>作者からのメッセージ<textarea {...manuscriptInput} maxLength={MAX_AUTHOR_MESSAGE} value={fields.authorMessage || ''} onChange={e => setFields({ ...fields, authorMessage: e.target.value })} /></label>
       </details></>}
       {preview && onCorrected ? <ArticleProof layout={layout} title={fields.title} description={fields.description}
         content={fields.body} indentMode="author" authorIndentMode={editNovel?.authorIndentMode}
@@ -489,7 +489,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         footnoteMode={footnoteMode} onEditNote={target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />
         : <AnnotationTools area={area} apply={apply} hint={hint} setHint={setHint}>
           <ManuscriptEditor key={editingId} baseline={original.body} ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
-            <textarea id="admin-edit-body" aria-label="本文" aria-describedby="annotation-hint" ref={area} value={fields.body}
+            <textarea {...manuscriptInput} id="admin-edit-body" aria-label="本文" aria-describedby="annotation-hint" ref={area} value={fields.body}
               onChange={e => { setFields({ ...fields, body: e.target.value }); setHint(''); }} />
           </ManuscriptEditor>
         </AnnotationTools>}

@@ -10,7 +10,7 @@ import { supabase } from '../services/supabaseClient';
 import { emptyDraft, sealManaged, sealDraft, unsealDraft, type DraftFields } from '../lib/adminDraftCrypto';
 import { ArticleProof, ProofToggle, ProofSelector, countedManuscript } from './ArticleLayout';
 import { EditorHelp, AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
-import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
+import { manuscriptInput, ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { AuthorIndentModeControl } from './AuthorIndentModeControl';
 import { usePreviewReturn } from './usePreviewReturn';
 import { NearbyPreview } from './NearbyPreview';
@@ -824,16 +824,16 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     {current?.publishedId && <p>公開元の下書きです。下書き保存では掲載記事は変わりません。「掲載記事を編集」で掲載中の最新版を開きます。</p>}
     <fieldset disabled={(busy && !autosaving) || uncertain} onCompositionStart={()=>setComposing(true)} onCompositionEnd={()=>setComposing(false)} onBlur={()=>setComposing(false)}><legend>非公開の編集欄</legend>
       {!preview && <>
-      <label className="draft-title"><span>タイトル</span><input placeholder="タイトル" value={fields.title} maxLength={200} onChange={e=>change({title:e.target.value})}/></label>
-      <label className="draft-author">作者名<input value={fields.author} maxLength={100} onChange={e=>change({author:e.target.value})}/></label>
+      <label className="draft-title"><span>タイトル</span><input {...manuscriptInput} placeholder="タイトル" value={fields.title} maxLength={200} onChange={e=>change({title:e.target.value})}/></label>
+      <label className="draft-author">作者名<input {...manuscriptInput} value={fields.author} maxLength={100} onChange={e=>change({author:e.target.value})}/></label>
       <details className="draft-meta"><summary>副題・作者メッセージ・字下げ{(fields.description||fields.authorMessage)?'（設定あり）':''}</summary>
-      <label>副題<input value={fields.description} maxLength={500} onChange={e=>change({description:e.target.value})}/></label>
-      <label>作者メッセージ<input value={fields.authorMessage} maxLength={500} onChange={e=>change({authorMessage:e.target.value})}/></label>
+      <label>副題<input {...manuscriptInput} value={fields.description} maxLength={500} onChange={e=>change({description:e.target.value})}/></label>
+      <label>作者メッセージ<input {...manuscriptInput} value={fields.authorMessage} maxLength={500} onChange={e=>change({authorMessage:e.target.value})}/></label>
       <AuthorIndentModeControl mode={fields.authorIndentMode} onChange={v => change({ authorIndentMode: v })} name="draft-indent" note="本文は原文のまま保存します。" />
       </details></>}
       {!preview && <AnnotationTools area={area} apply={apply} hint={hint} setHint={setHint}>
         <ManuscriptEditor baseline={baseline} ref={editor} area={area} value={fields.body} apply={apply} setHint={setHint}>
-          <textarea ref={area} aria-label="本文" aria-describedby="annotation-hint" maxLength={100000} value={fields.body} onChange={e => change({ body: e.target.value })} />
+          <textarea {...manuscriptInput} ref={area} aria-label="本文" aria-describedby="annotation-hint" maxLength={100000} value={fields.body} onChange={e => change({ body: e.target.value })} />
         </ManuscriptEditor></AnnotationTools>}
       {preview && <ArticleProof layout={layout} title={fields.title} description={fields.description} content={fields.body} preview indentMode="author" authorIndentMode={fields.authorIndentMode}
             previewPosition={previewReturn.previewPosition} onPreviewEdit={uncertain || busy ? undefined : returnToEdit}

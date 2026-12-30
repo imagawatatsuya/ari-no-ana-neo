@@ -158,6 +158,8 @@ test('標準は字下げと空行を抑え、英単語間も表示する',async(
   expect(parseFloat((await shape('half'))[3])).toBeGreaterThan(parseFloat(tray[3]));
   const slider=page.getByRole('slider',{name:'記号の透明度'});
   const layer=page.locator('.space-marks');
+  await expect(layer).toHaveCSS('opacity','0.8');
+  await page.getByLabel('大きく濃く').uncheck();
   await expect(layer).toHaveCSS('opacity','0.35');
   await slider.press('ArrowRight');
   await expect(layer).toHaveCSS('opacity','0.34');

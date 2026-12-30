@@ -121,19 +121,27 @@ function measure(area: HTMLTextAreaElement, start: number, end: number) {
   });
 }
 
+export const manuscriptInput = { spellCheck:false, autoCorrect:'off', autoCapitalize:'none' } as const;
+
 type Marks = 'standard' | 'all' | 'selection' | 'check';
-type Display = { mode: Marks; enabled: boolean; strong: boolean; transparency:number };
-const defaults: Display = { mode:'standard', enabled:false, strong:false, transparency:65 };
+type Display = { mode: Marks; enabled: boolean; strong: boolean; transparency:number; strongTransparency:number };
+const defaults: Display = { mode:'standard', enabled:false, strong:false, transparency:65, strongTransparency:20 };
+const validLevel=(n:unknown):n is number=>typeof n==='number' && Number.isInteger(n) && n>=0 && n<=99;
+const level=(d:Display)=>d.strong?d.strongTransparency:d.transparency;
 const DisplayContext = React.createContext<{display:Display; update:(value:Display)=>void}>({display:defaults,update:()=>{}});
 export function WritingDisplay({children,preferences}:React.PropsWithChildren<{preferences?:(value?:string)=>string|null}>) {
   const [display, set] = useState<Display>(defaults);
   React.useEffect(()=>{
     try {
       const saved = JSON.parse(preferences?.() || 'null');
-      if (saved && ['standard','all','selection','check'].includes(saved.mode))
+      if (saved && ['standard','all','selection','check'].includes(saved.mode)) {
+        // Older settings stored a single level, including when strong was active.
+        const normal=validLevel(saved.transparency)?saved.transparency:defaults.transparency;
+        const legacyStrong=saved.strong===true && !('strongTransparency' in saved) && validLevel(saved.transparency);
         set({mode:saved.mode,enabled:saved.enabled===true,strong:saved.strong===true,
-          transparency:Number.isInteger(saved.transparency) && saved.transparency>=0 && saved.transparency<=99
-            ? saved.transparency : defaults.transparency});
+          transparency:normal, strongTransparency:validLevel(saved.strongTransparency)
+            ? saved.strongTransparency : legacyStrong?normal:defaults.strongTransparency});
+      }
     } catch { /* storage unavailable: keep this tab's settings */ }
   },[preferences]);
   function update(next:Display) {
@@ -143,18 +151,44 @@ export function WritingDisplay({children,preferences}:React.PropsWithChildren<{p
   return <DisplayContext.Provider value={{display,update}}>{children}</DisplayContext.Provider>;
 }
 
-function SpaceTools({area}:{area:Props['area']}) {
+function SpaceTools({area,value}:Pick<Props,'area'|'value'>) {
   const {display,update}=React.useContext(DisplayContext);
   const [open,show]=useState(false);
   const [report,say]=useState('');
   const [request,repeat]=useState(0);
   const trigger=useRef<HTMLButtonElement>(null);
   const id=React.useId();
+  const current=level(display);
+  const initial=display.strong?defaults.strongTransparency:defaults.transparency;
+  function adjust(n:number){
+    if(validLevel(n))update({...display,enabled:true,[display.strong?'strongTransparency':'transparency']:n});
+  }
+  const lineBounds=useRef([0,0]);
+  useLayoutEffect(()=>{say('')},[value]);
+  React.useEffect(()=>{
+    const box=area.current;
+    if(!report || !box)return;
+    function invalidate(){
+      if(!box)return;
+      const pos=box.selectionDirection==='backward'?box.selectionStart:box.selectionEnd;
+      const [first,last]=lineBounds.current;
+      if(pos<first || pos>last)say('');
+    }
+    const events=['select','keyup','pointerup','selectionchange','focus'];
+    events.forEach(type=>box.addEventListener(type,invalidate));
+    document.addEventListener('selectionchange',invalidate);
+    return ()=>{
+      events.forEach(type=>box.removeEventListener(type,invalidate));
+      document.removeEventListener('selectionchange',invalidate);
+    };
+  },[area,report]);
   function describe(){
     const box=area.current!;
     const pos=box.selectionDirection==='backward'?box.selectionStart:box.selectionEnd;
     const before=box.value.slice(0,pos).split('\n');
     const line=before[before.length-1]+box.value.slice(pos).split('\n',1)[0];
+    const first=pos-before[before.length-1].length;
+    lineBounds.current=[first,first+line.length];
     const count=(c:string)=>line.split(c).length-1;
     repeat(n=>n+1);
     say(before.length+'行目。'+(!line?'空行。':
@@ -169,20 +203,41 @@ function SpaceTools({area}:{area:Props['area']}) {
       <label>表示範囲 <select value={display.mode} onChange={e=>update({...display,enabled:true,mode:e.target.value as Marks})}>
         <option value="standard">標準</option><option value="all">すべて</option><option value="selection">選択範囲</option><option value="check">要確認箇所</option>
       </select></label>
-      <label><input type="checkbox" checked={display.strong} onChange={()=>update({...display,enabled:true,strong:!display.strong})}/> 大きく濃く</label>
+      <label><input type="checkbox" checked={display.strong} onChange={()=>update({...display,enabled:true,strong:!display.strong})}/> 大きく濃く（高視認性）</label>
       <div className="mark-opacity">
-        <label>記号の透明度 <span aria-hidden="true">{display.transparency}%</span>
-          <input type="range" min="0" max="99" step="1" value={display.transparency}
-            aria-valuetext={display.transparency+'%'} onChange={e=>update({...display,enabled:true,transparency:Number(e.target.value)})}/>
-        </label>
-        <button type="button" onClick={()=>update({...display,enabled:true,transparency:defaults.transparency})}>透明度を戻す</button>
-        <div>数値が大きいほど薄くなります。強制カラーモードでは不透明です。</div>
+        <label htmlFor={id+'-level'}>記号の透明度 <span aria-hidden="true">{current}%</span></label>
+        <div className="mark-range">
+          <button type="button" aria-label="透明度を1%下げる" aria-disabled={current===0} onClick={()=>adjust(current-1)}>−</button>
+          <input id={id+'-level'} type="range" min="0" max="99" step="1" value={current}
+            aria-valuetext={current+'%'} onChange={e=>adjust(Number(e.target.value))}/>
+          <button type="button" aria-label="透明度を1%上げる" aria-disabled={current===99} onClick={()=>adjust(current+1)}>＋</button>
+        </div>
+        <div className="mark-scale"><span>濃い</span><span>薄い</span></div>
+        <div className="mark-forced">強制カラーでは記号は不透明です。</div>
+        {open && <MarkSample display={display}/>}
       </div>
-      <button type="button" onClick={describe}>現在行の空白を確認</button>
+      <div className="mark-actions">
+        <button type="button" onClick={()=>adjust(initial)}>透明度を戻す</button>
+        <button type="button" onClick={describe}>現在行の空白を確認</button>
+      </div>
       <div role="status" aria-atomic="true"><span key={request}>{report}</span></div>
-      <div><span aria-hidden="true" className="space-key full"/> 全角　<span aria-hidden="true" className="space-key half"/> 半角　→ タブ　↵ 改行・空行</div>
-      <div>標準では英単語間も表示し、字下げと空行を控えめに示します。要確認箇所は行末・連続する空白とタブです。記号はコピーや投稿に含まれません。</div>
+      <details><summary>表示記号について</summary>
+        <div><span aria-hidden="true" className="space-key full"/> 全角　<span aria-hidden="true" className="space-key half"/> 半角　→ タブ　↵ 改行・空行</div>
+        標準では英単語間も表示し、字下げと空行を控えめに示します。要確認箇所は行末・連続する空白とタブです。記号はコピーや投稿に含まれません。透明度は通常と高視認性で別々に記憶します。
+      </details>
     </div>
+  </div>;
+}
+
+// Fixed text only. Reuse the editor's mark styles without copying any manuscript.
+function MarkSample({display}:{display:Display}) {
+  const mark=(kind:string,symbol='')=><span className={display.strong?'sample-ink strong':'sample-ink'}
+    style={{opacity:(100-level(display))/100}}><span className={'sample-mark '+kind}>{symbol}</span></span>;
+  const quiet=display.mode==='standard'?' quiet':'';
+  return <div className="mark-sample" aria-hidden="true">
+    {mark('full'+quiet)}雨の{mark('half')}日、New{mark('half')}York。{mark('break','↵')}<br/>
+    {mark('break'+quiet,'↵')}<br/>
+    {mark('full')}{mark('full')}第二章{mark('tab','→')}帰還
   </div>;
 }
 
@@ -449,14 +504,14 @@ export const ManuscriptEditor = forwardRef<EditorHandle, Props>(function Manuscr
   const trackSelection = () => setCaret(area.current!.selectionStart);
 
   return <>
-    <SpaceTools area={area}/>
+    <SpaceTools area={area} value={value}/>
     <div className="manuscript-editor" onSelect={trackSelection} onClick={trackSelection} onFocus={trackSelection}
       onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}>
       {children}
       <div ref={layer} className="manuscript-overlay" aria-hidden="true">
         <div ref={ink}>
           <div className="manuscript-glow" ref={glow} />
-          <div className={display.strong?"space-marks strong":"space-marks"} ref={marks} style={{opacity:(100-display.transparency)/100}} />
+          <div className={display.strong?"space-marks strong":"space-marks"} ref={marks} style={{opacity:(100-level(display))/100}} />
         </div>
       </div>
     </div>
