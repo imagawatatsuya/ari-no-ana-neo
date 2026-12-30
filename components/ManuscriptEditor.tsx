@@ -160,7 +160,9 @@ function SpaceTools({area,value}:Pick<Props,'area'|'value'>) {
   const id=React.useId();
   const current=level(display);
   const initial=display.strong?defaults.strongTransparency:defaults.transparency;
-  function adjust(n:number){
+  const [announce,setAnnounce]=useState(false);
+  function adjust(n:number,fromSlider=false){
+    setAnnounce(!fromSlider);
     if(validLevel(n))update({...display,enabled:true,[display.strong?'strongTransparency':'transparency']:n});
   }
   const lineBounds=useRef([0,0]);
@@ -203,13 +205,13 @@ function SpaceTools({area,value}:Pick<Props,'area'|'value'>) {
       <div className="mark-opacity">
         <div className="mark-heading">
           <label htmlFor={id+'-level'}>記号の透明度 <span aria-hidden="true">{current}%</span></label>
-          <span aria-hidden="true">{display.strong?"高視認性":"通常"}</span>
+          <span aria-live={announce?"polite":"off"} aria-atomic="true">{display.strong?"高視認性":"通常"}<span className="mark-sr">、透明度{current}%</span></span>
         </div>
         <div className="mark-range">
           <button type="button" aria-label="透明度を1%下げる" aria-disabled={current===0} onClick={()=>adjust(current-1)}>−</button>
           <button type="button" aria-label="透明度を1%上げる" aria-disabled={current===99} onClick={()=>adjust(current+1)}>＋</button>
           <input id={id+'-level'} type="range" min="0" max="99" step="1" value={current}
-            aria-valuetext={current+'%'} onChange={e=>adjust(Number(e.target.value))}/>
+            aria-valuetext={current+'%'} onChange={e=>adjust(Number(e.target.value),true)}/>
         </div>
         <div className="mark-scale"><span>濃い</span><span>薄い</span></div>
         <div className="mark-forced">強制カラーでは記号は不透明です。</div>

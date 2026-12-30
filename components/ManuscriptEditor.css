@@ -101,11 +101,12 @@ body .manuscript-editor textarea[aria-label="本文"] {
 .space-tools > div { flex:1 0 100%; min-width:0; max-width:100%; padding:6px; background:var(--mark-surface); border-radius:8px; }
 .space-tools label { cursor:pointer; display:inline-flex; gap:6px; align-items:center; min-height:44px; margin:0 8px 0 0; flex-wrap:wrap; font:inherit; }
 .space-tools input[type=checkbox] { width:20px; height:20px; flex:none; margin:0; padding:0; }
-.space-tools .mark-opacity { width:100%; max-width:min(480px, 100vw - 60px); }
+.space-tools .mark-opacity { container-type:inline-size; width:100%; max-width:min(480px, 100vw - 60px); }
 .space-tools select { width:auto; }
 .mark-heading { display:flex; align-items:center; flex-wrap:wrap; gap:4px; justify-content:space-between; }
 .space-tools .mark-heading label { margin:0; font-variant-numeric:tabular-nums; }
-.mark-heading span { min-width:4ch; text-align:right; }
+.mark-sr { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap; }
+.mark-heading > span, .mark-heading label span { min-width:4ch; text-align:right; }
 .mark-range { display:grid; grid-template-columns:44px 44px minmax(0,1fr); gap:8px; }
 .space-tools .mark-range button { font-size:20px; padding:0; }
 .space-tools .mark-range input { width:100%; min-width:0; height:44px; padding:0; margin:0; }
@@ -114,6 +115,12 @@ body .manuscript-editor textarea[aria-label="本文"] {
 .space-tools .mark-actions label { margin:0; }
 .space-tools summary { padding-block:12px; }
 .mark-forced { display:none; }
+@container (max-width: 239px) {
+  .mark-range { grid-template-columns:1fr 1fr; gap:4px; }
+  .mark-range input { grid-column:1 / -1; }
+  .mark-scale { margin-inline:0; }
+  .space-tools .mark-actions label { flex-wrap:nowrap; }
+}
 .mark-sample { font: max(16px,1rem)/1.4 "Yu Mincho","Hiragino Mincho ProN",serif; color:#282825; background:white; border:1px solid var(--mark-border); border-radius:6px; padding:4px 8px; margin-block:6px; user-select:none; }
 .sample-mark { display:inline-flex; width:1em; align-items:center; justify-content:center; vertical-align:middle; }
 .sample-mark.half { width:.32em; }
