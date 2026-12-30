@@ -41,7 +41,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: imagawatatsuya/ari-preview-editor
-          ref: 4ab00e8fcd7f316fb9a31857b08861005abcfb4a
+          ref: ca4f70f89158deb1157f99c1b88b8d5d89c0839c
           path: .e2e/editor-check
           persist-credentials: false
       - name: Verify shared editor imports and assets
