@@ -166,11 +166,15 @@
 }
 .note-return-tail {
   display: none;
-  margin-top: .35em;
+  /* Keep the first text baseline in the note's line. Extra touch height extends below it. */
+  margin: 0;
   font-size: .86em;
+  line-height: 1.25;
+  white-space: nowrap;
+  align-items: flex-start;
 }
 .note-current .note-return-tail, .margin-rail aside:focus-within .note-return-tail {
-  display: inline-block;
+  display: inline-flex;
 }
 .margin-layer .margin-close {
   float: none;
@@ -193,6 +197,9 @@
     min-width: 44px;
     align-content: center;
     text-align: center;
+  }
+  .note-return-tail {
+    align-content: flex-start;
   }
 }
 
