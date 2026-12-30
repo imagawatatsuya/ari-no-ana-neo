@@ -1,3 +1,4 @@
+import {checkFootnoteHit,longFootnote} from './footnote-hit';
 import { expect, test, webkit, type Page } from 'playwright/test';
 import {emptyDraft,sealManaged} from '../lib/adminDraftCrypto';
 import { resolve, sep } from 'node:path';
@@ -500,4 +501,12 @@ if(process.env.ARI_EDITOR_OUT)test('単体エディタから投稿欄へ原稿�
  }
  expect(await stored()).toBe(original);
  expect(unexpected).toEqual([]);
+});
+
+if(process.env.ARI_EDITOR_OUT)test('単体エディタ 長い脚注を読んでから番号を押せる',async({page})=>{
+  await page.setViewportSize({width:960,height:600});
+  const requests=await openStandalone(page,'脚注の確認',longFootnote);
+  await page.getByRole('button',{name:'プレビュー',exact:true}).click();
+  await checkFootnoteHit(page);
+  expect(requests).toEqual([]);
 });
