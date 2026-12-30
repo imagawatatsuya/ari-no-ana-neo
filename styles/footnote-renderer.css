@@ -217,6 +217,7 @@
   max-width: min(20rem, calc(100vw - 2rem));
   box-sizing: border-box;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--table-bg, #fcfcfc);
   border: 1px solid var(--footnote-border, #999);
   border-radius: 4px;

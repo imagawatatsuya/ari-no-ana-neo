@@ -894,25 +894,33 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
       const anchor = activeTooltip.anchor.getBoundingClientRect();
       const left = (viewport?.offsetLeft ?? 0) + 8;
       const top = (viewport?.offsetTop ?? 0) + 8;
-      const width = (viewport?.width ?? innerWidth) - 16;
-      const height = (viewport?.height ?? innerHeight) - 16;
+      const width = Math.max(0, (viewport?.width ?? innerWidth) - 16);
+      const bottom = top + Math.max(0, (viewport?.height ?? innerHeight) - 16);
+      const aboveEnd = Math.min(bottom, anchor.top - 6);
+      const belowStart = Math.max(top, anchor.bottom + 6);
+      const above = Math.max(0, Math.floor(aboveEnd - top));
+      const below = Math.max(0, Math.floor(bottom - belowStart));
       tip.style.width = Math.min(320, width) + 'px';
-      tip.style.maxHeight = height + 'px';
+      // Never clamp a tall popup across its trigger. Prefer below when it fits.
+      const naturalHeight = tip.scrollHeight + tip.offsetHeight - tip.clientHeight;
+      const useBelow = naturalHeight <= below || below >= above;
+      tip.style.maxHeight = (useBelow ? below : above) + 'px';
       tip.style.left = Math.max(left, Math.min(anchor.left, left + width - tip.offsetWidth)) + 'px';
-      tip.style.top = (anchor.bottom + 6 + tip.offsetHeight <= top + height
-        ? anchor.bottom + 6 : Math.max(top, anchor.top - tip.offsetHeight - 6)) + 'px';
+      tip.style.top = (useBelow ? belowStart : aboveEnd - tip.offsetHeight) + 'px';
     };
     place();
     highlight(tip.querySelector('.footnote-tooltip-body'));
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     viewport?.addEventListener('resize', place);
+    viewport?.addEventListener('scroll', place);
     return () => {
       source?.classList.remove('note-source-active');
       activeTooltip.anchor.classList.remove('note-source-active');
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
       viewport?.removeEventListener('resize', place);
+      viewport?.removeEventListener('scroll', place);
     };
   }, [activeTooltip]);
 

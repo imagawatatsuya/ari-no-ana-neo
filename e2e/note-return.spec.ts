@@ -1,3 +1,4 @@
+import {checkFootnoteHit,longFootnote} from './footnote-hit';
 import { test, expect } from 'playwright/test';
 import { readFileSync } from 'node:fs';
 
@@ -103,4 +104,17 @@ for (const touch of [true,false]) test.describe(touch?'タッチ':'ポインタ�
     if(touch)await tail.tap();else await tail.click();
     await expect(ref).toBeFocused();
   });
+});
+
+test('読書画面でも長い脚注を読んでから番号を押せる',async({page})=>{
+  await page.setViewportSize({width:960,height:600});
+  await page.goto('/');
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('bunsho_novels_v2') || '[]')?.length > 0);
+  await page.evaluate(body=>{
+    const key='bunsho_novels_v2', novels=JSON.parse(localStorage.getItem(key)!);
+    novels.push({...novels[0],id:'note-hover',title:'脚注の確認',body});
+    localStorage.setItem(key,JSON.stringify(novels));
+  },longFootnote);
+  await page.goto('/read/note-hover');
+  await checkFootnoteHit(page);
 });

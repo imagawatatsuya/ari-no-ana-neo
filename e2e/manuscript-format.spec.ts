@@ -1,3 +1,4 @@
+import {checkFootnoteHit,longFootnote} from './footnote-hit';
 import { test, expect } from 'playwright/test';
 
 test('PC 脚注をホバーし、説明へ移動しても読み続けられる', async ({ page }) => {
@@ -217,4 +218,13 @@ test('表示の独立性、入力保護、空白の集計を検証する',async(
   await expect(slider).toHaveValue('19');
   await strong.uncheck();
   await expect(slider).toHaveValue('66');
+});
+
+for(const [width,height] of [[960,600],[667,375],[1366,768]])test('長い脚注を読んでから番号を押せる '+width,async({page})=>{
+  await page.setViewportSize({width,height});
+  await page.goto('/post');
+  await page.getByLabel('タイトル',{exact:true}).fill('脚注の確認');
+  await page.getByLabel('本文',{exact:true}).fill(longFootnote);
+  await page.getByRole('tab',{name:'プレビュー'}).click();
+  await checkFootnoteHit(page);
 });
