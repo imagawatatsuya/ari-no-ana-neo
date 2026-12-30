@@ -437,6 +437,15 @@ for (const autosave of [false,true]) test(autosave ? '自動保存の応答待�
   const body = page.locator('.admin-drafts textarea[aria-label="本文"]');
   await page.getByLabel('タイトル', { exact: true }).fill('合成原稿');
   await page.getByLabel('作者名', { exact: true }).fill('合成作者');
+  if(!autosave){
+    await page.locator('.draft-meta summary').click();
+    const message=page.getByLabel('作者メッセージ',{exact:true});
+    await message.fill('前書き\n後書き');
+    await message.press('End');
+    await message.press('x');
+    await expect(message).toHaveValue('前書き\n後書きx');
+    await page.locator('.draft-meta summary').click();
+  }
   await body.fill('非公開テスト');
   await button('下書き保存').click();
   await expect(button('ごみ箱へ')).toBeEnabled();
