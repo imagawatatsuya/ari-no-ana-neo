@@ -200,7 +200,7 @@ function SpaceTools({area,value}:Pick<Props,'area'|'value'>) {
     if(open && e.key==='Escape'){e.stopPropagation();show(false);trigger.current?.focus()}
   }}>
     <button type="button" aria-pressed={display.enabled} onClick={()=>update({...display,enabled:!display.enabled})}>空白を表示<span aria-hidden="true">{display.enabled?' ✓':''}</span></button>
-    <button type="button" ref={trigger} aria-expanded={open} aria-label="表示設定（空白の表示オプション）" aria-controls={id} onClick={()=>{say('');show(!open)}}>表示設定 {open?'▴':'▾'}</button>
+    <button type="button" ref={trigger} aria-expanded={open} aria-label="空白の調整（空白の表示オプション）" aria-controls={id} onClick={()=>{say('');show(!open)}}>空白の調整 {open?'▴':'▾'}</button>
     <div id={id} hidden={!open}>
       <div className="mark-opacity">
         <div className="mark-heading">
