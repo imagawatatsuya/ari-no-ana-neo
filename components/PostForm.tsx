@@ -8,7 +8,9 @@ import { FootnoteRenderer, FootnoteMode, annotationSummary, formatHeaderLength }
 import { AuthorIndentModeControl } from './AuthorIndentModeControl';
 import { formatReaderBody } from '../services/jisageAdapter';
 import { BASE_PATH, navigate } from '../router';
-import { downloadDraft } from '../lib/draftStorage';
+import { FileInput, FileExports } from './ManuscriptFile';
+import { downloadFile } from '../lib/manuscriptFile';
+import { portableDraft } from '../lib/draftStorage';
 import { usePostDraft } from './usePostDraft';
 import { usePreviewReturn } from './usePreviewReturn';
 import { NearbyPreview } from './NearbyPreview';
@@ -245,8 +247,8 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
 
       <div className="draft-storage">
         <span role="status">{{
-          empty: '', saving: '端末に保存中…', saved: 'この端末に保存済み ' + (local.current ? new Date(local.current.updated).toLocaleTimeString() : ''),
-          private: '端末への保存はオフです', failed: 'この端末に保存できません。画面を閉じる前に原稿をダウンロードしてください。',
+          empty: '', saving: '端末に保存中…', saved: 'この端末に保存済み（このブラウザ） ' + (local.current ? new Date(local.current.updated).toLocaleTimeString() : ''),
+          private: '端末への保存はオフです', failed: 'この端末に保存できません。閉じる前に「原稿一式（JSON）」で保存してください。',
           conflict: '別のタブで変更されました。手元の原稿を上書きせずに残せます。',
         }[local.status]}</span>
         {local.temporary && <p>一時編集中です。入力は画面を閉じると失われます。</p>}
@@ -271,13 +273,21 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
               <button type="button" className="classic-button" onClick={()=>void local.choose(local.other!)}>最新版を開く</button>
             </details>}
           </>)}
-          <button type="button" className="classic-button" onClick={() => downloadDraft(fields)}>原稿をダウンロード</button>
-          <label><input type="checkbox" checked={local.disabled} onChange={e => void local.toggle(e.target.checked)} />この端末に保存しない</label>
+          <FileExports compact draft={portableDraft(fields)}/>
+          {mode==='input' && !local.current && !local.blocked && !uncertain && !local.temporary &&
+            (local.status==='empty'||local.status==='private') && !title&&!body&&!description&&!authorMessage&&!name &&
+            <FileInput limited draft={portableDraft(fields)} notice={local.disabled?'この画面だけに読み込みます。':'このブラウザの下書きに保存します。'} apply={next=>{
+              setTitle(next.title);setName(next.author);setDescription(next.subtitle);setAuthorMessage(next.authorMessage);
+              setAuthorIndentMode(next.authorIndentMode);setBody(next.content);setFieldErrors({});setHint('');
+              requestAnimationFrame(()=>area.current?.focus());
+            }}/>}
+
+          <label title="既に保存した下書きは消えません"><input type="checkbox" checked={local.disabled} onChange={e => void local.toggle(e.target.checked)} />この端末に保存しない</label>
           {!local.disabled && local.damaged.length > 0 && <details>
             <summary>読み込めない下書きが{local.damaged.length}件あります。元のデータは残しています。</summary>
             {local.damaged.map((copy,i) => <div key={i}>{i+1}　{copy ? <>
               {copy.title || '無題'}（本文 {copy.body.length}文字）
-              <button type="button" className="classic-button" onClick={() => downloadDraft(copy)}>読める項目をダウンロード</button>
+              <button type="button" className="classic-button" onClick={() => downloadFile(portableDraft(copy),true)}>読める項目をダウンロード</button>
               <button type="button" className="classic-button" onClick={() => void local.rescue(copy)}>別の下書きとして救出</button>
             </> : '読み取れる項目がありません'}</div>)}
           </details>}

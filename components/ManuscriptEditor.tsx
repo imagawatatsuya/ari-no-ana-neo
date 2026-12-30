@@ -200,7 +200,7 @@ function SpaceTools({area,value}:Pick<Props,'area'|'value'>) {
     if(open && e.key==='Escape'){e.stopPropagation();show(false);trigger.current?.focus()}
   }}>
     <button type="button" aria-pressed={display.enabled} onClick={()=>update({...display,enabled:!display.enabled})}>空白を表示<span aria-hidden="true">{display.enabled?' ✓':''}</span></button>
-    <button type="button" ref={trigger} aria-expanded={open} aria-label="空白の表示オプション" aria-controls={id} onClick={()=>{say('');show(!open)}}>{open?'▴':'▾'}</button>
+    <button type="button" ref={trigger} aria-expanded={open} aria-label="空白の表示オプション" aria-controls={id} onClick={()=>{say('');show(!open)}}>表示設定 {open?'▴':'▾'}</button>
     <div id={id} hidden={!open}>
       <div className="mark-opacity">
         <div className="mark-heading">
@@ -219,6 +219,7 @@ function SpaceTools({area,value}:Pick<Props,'area'|'value'>) {
           <label><input type="checkbox" checked={display.strong} onChange={()=>update({...display,enabled:true,strong:!display.strong})}/> 大きく濃く（高視認性）</label>
           <button type="button" onClick={()=>adjust(initial)}>透明度を戻す</button>
         </div>
+        {display.strong&&current>47&&<div className="mark-tip">記号が薄いときは「透明度を戻す」で高視認性の初期値20%に戻せます。</div>}
         {open && <MarkSample display={display}/>}
       </div>
       <div className="mark-actions">
