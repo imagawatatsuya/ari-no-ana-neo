@@ -180,3 +180,9 @@ body .manuscript-editor textarea[aria-label="本文"] {
 .draft-files summary, .temporary-link { padding-block:10px; }
 .temporary-link { display:inline-block; text-decoration:underline; color:inherit; }
 @media(forced-colors:active){.mark-tip{display:none}}
+
+.draft-studio .draft-editor textarea.manuscript-message, .draft-editor .metadata textarea.manuscript-message {
+  display:block; box-sizing:border-box; width:100%; min-height:5em; padding:8px;
+  border:1px solid var(--a-line,#808088); border-radius:6px; font:inherit; font-size:16px;
+  background:var(--a-surface,Canvas); color:var(--a-text,CanvasText); resize:vertical;
+}

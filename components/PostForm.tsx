@@ -233,7 +233,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
         <div className="section-title">■ 新規投稿</div>
       </div>
 
-      {mode==='input' && <p className="post-intro">完成した原稿を貼り付け、プレビューで確認してから投稿してください。
+      {mode==='input' && <p className="post-intro">空の投稿欄では「原稿を読み込む」からJSONでタイトルや作者情報も取り込めます。本文の貼り付けもできます。投稿前にプレビューで確認してください。
         <a href="https://imagawatatsuya.github.io/ari-preview-editor/" target="_blank" rel="noopener noreferrer">執筆用エディタを開く</a></p>}
       {formMessage && (
         <div
