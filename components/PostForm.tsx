@@ -273,7 +273,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
               <button type="button" className="classic-button" onClick={()=>void local.choose(local.other!)}>最新版を開く</button>
             </details>}
           </>)}
-          <FileExports compact draft={portableDraft(fields)}/>
+          {(local.status==="failed"||local.status==="conflict"||mode==="preview")&&<FileExports compact draft={portableDraft(fields)}/>}
           {mode==='input' && !local.current && !local.blocked && !uncertain && !local.temporary &&
             (local.status==='empty'||local.status==='private') && !title&&!body&&!description&&!authorMessage&&!name &&
             <FileInput limited draft={portableDraft(fields)} notice={local.disabled?'この画面だけに読み込みます。':'このブラウザの下書きに保存します。'} apply={next=>{
@@ -452,6 +452,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
                     aria-required="true"
                   />
                   </ManuscriptEditor>
+                  {mode==="input"&&local.status!=="failed"&&local.status!=="conflict"&&<FileExports compact draft={portableDraft(fields)}/>}
                   {fieldErrors.body && (
                     <div id="post-error-body" className="form-field-error">{fieldErrors.body}</div>
                   )}

@@ -15,14 +15,14 @@ export function FileExports({draft,compact=false}:{draft:Manuscript;compact?:boo
 }
 
 export function FileInput({draft,apply,notice,disabled=false,limited=false}:{
-  draft:Manuscript;apply:(draft:Manuscript)=>void|Promise<void>;notice:string;disabled?:boolean;limited?:boolean;
+  draft:Manuscript;apply:(draft:Manuscript,valid:()=>boolean)=>void|Promise<void>;notice:string;disabled?:boolean;limited?:boolean;
 }){
   const input=useRef<HTMLInputElement>(null);
   const [error,report]=useState('');
   const [reading,setReading]=useState(false);
   const [choice,setChoice]=useState<Source>();
   const version=useRef(0);
-  const valid=(id:number)=>version.current===id && input.current?.isConnected && !input.current.matches(':disabled');
+  const valid=(id:number)=>version.current===id && input.current?.isConnected && !input.current.matches(':disabled') && !input.current.closest('details:not([open])');
   React.useLayoutEffect(()=>{
     version.current++;setChoice(undefined);setReading(false);report('');
     return ()=>{version.current++};
@@ -40,7 +40,7 @@ export function FileInput({draft,apply,notice,disabled=false,limited=false}:{
     }
     if(!valid(id))return;
     setChoice(undefined);
-    try {await apply(next)}catch{if(valid(id))report('保存状態または原稿が変わったため読み込みを中止しました。')}
+    try {await apply(next,()=>!!valid(id))}catch{if(valid(id))report('保存状態または原稿が変わったため読み込みを中止しました。')}
   }
   async function choose(file:File){
     const id=++version.current;
