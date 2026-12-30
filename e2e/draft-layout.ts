@@ -424,6 +424,17 @@ if(process.env.ARI_EDITOR_OUT) test('単体エディタ WebKit 375px の空白�
       return [s.fontSize,s.lineHeight,s.tabSize,s.fontFamily,s.padding];
     });
     expect(await metrics(editor)).toEqual(await metrics(reader));
+    const controls=async (p:Page)=>{
+      const body=p.getByLabel('本文',{exact:true});
+      await expect(body).toHaveAttribute('spellcheck','false');
+      await p.getByLabel('空白の表示オプション').tap();
+      const sizes=await p.locator('.mark-range button, .mark-range input, .space-tools input[type=checkbox]').evaluateAll(nodes=>
+        nodes.map(node=>[node.clientWidth,node.clientHeight]));
+      expect(sizes).toHaveLength(4);
+      await p.getByLabel('空白の表示オプション').tap();
+      return sizes;
+    };
+    expect(await controls(editor)).toEqual(await controls(reader));
     for(const p of [editor,reader]){
       await p.getByRole('button',{name:/空白を表示/}).tap();
       await expect(p.locator('.space-mark').first()).toBeAttached();

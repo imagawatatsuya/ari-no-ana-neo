@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { EditorHelp, AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
-import { ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
+import { manuscriptInput, ManuscriptEditor, type EditorHandle } from './ManuscriptEditor';
 import { AuthorIndentMode, Novel, SubmitResult } from '../types';
 import { formatManuscriptPages, formatDate, countBodyCharacters, resolveAuthorName, getCooldownRemainSec, markCooldown, cooldownErrorText, LAST_POST_KEY } from '../utils';
 import { FootnoteRenderer, FootnoteMode, annotationSummary, formatHeaderLength } from './FootnoteRenderer';
@@ -338,7 +338,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
               <tr>
                 <td className="form-label">タイトル（必須）</td>
                 <td>
-                  <input
+                  <input {...manuscriptInput}
                     type="text"
                     aria-label="タイトル"
                     value={title}
@@ -362,7 +362,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
               <tr>
                 <td className="form-label">名前</td>
                 <td>
-                  <input
+                  <input {...manuscriptInput}
                     type="text"
                     aria-label="名前"
                     value={name}
@@ -381,7 +381,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
               <tr>
                 <td className="form-label">副題</td>
                 <td>
-                  <input
+                  <input {...manuscriptInput}
                     type="text"
                     aria-label="副題"
                     value={description}
@@ -396,7 +396,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
               <tr>
                 <td className="form-label">作者からのメッセージ</td>
                 <td>
-                  <textarea
+                  <textarea {...manuscriptInput}
                     aria-label="作者からのメッセージ"
                     value={authorMessage}
                     onChange={(e) => setAuthorMessage(e.target.value)}
@@ -426,7 +426,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
                 <td>
                   <AnnotationTools area={area} apply={applyRevision} hint={hint} setHint={setHint}>
                   <ManuscriptEditor baseline={baseline} ref={editor} area={area} value={body} apply={applyRevision} setHint={setHint}>
-                  <textarea
+                  <textarea {...manuscriptInput}
                     ref={area}
                     aria-label="本文"
                     value={body}

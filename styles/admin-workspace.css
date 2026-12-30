@@ -15,7 +15,7 @@
 .admin-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: calc(100vh - 64px); }
 .admin-sidebar { background: var(--a-surface); border-right: 1px solid var(--a-line); padding: 20px 12px; display: flex; flex-direction: column; gap: 10px; }
 .admin-content { padding: clamp(16px, 3vw, 40px); min-width: 0; }
-.admin-workspace button:not(:where(.draft-proof *)), .admin-workspace .classic-button {
+.admin-workspace button:not(:where(.draft-proof *, .space-tools *)), .admin-workspace .classic-button {
   font: inherit; color: var(--a-text); background: var(--a-surface); border: 1px solid var(--a-line);
   border-radius: 10px; min-height: 44px; padding: 8px 14px; cursor: pointer;
 }
@@ -82,8 +82,8 @@
 .admin-workspace .admin-edit-box, .admin-workspace .admin-drafts { background: var(--a-surface); color: var(--a-text); border-radius: 14px; padding: 16px; margin-top: 16px; }
 .admin-workspace .admin-edit-box { padding-bottom: 76px; }
 .admin-drafts fieldset { min-width: 0; border: 1px solid var(--a-line); border-radius: 12px; }
-.admin-drafts label { display: block; margin: 8px 0; }
-.admin-drafts label input, .admin-drafts textarea { width: 100%; }
+.admin-drafts label:not(:where(.space-tools *)) { display: block; margin: 8px 0; }
+.admin-drafts label input:not(:where(.space-tools *)), .admin-drafts textarea { width: 100%; }
 .admin-drafts li:not(:where(.draft-proof *)) { padding: 8px; border-bottom: 1px solid var(--a-line); overflow-wrap: anywhere; }
 .admin-drafts button:not(:where(.draft-proof *)) { margin: 3px; }
 .draft-workspace { display: grid; grid-template-columns: minmax(180px, 250px) minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -223,7 +223,7 @@
 .draft-confirm { overflow-wrap:anywhere; }
 .draft-studio .draft-editor>fieldset { border:none; padding:0; margin:0; }
 .draft-studio .draft-editor>fieldset>legend,.draft-title span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-.draft-studio label input:not([type=radio]) { padding:8px; background:var(--a-surface); color:var(--a-text); border:1px solid var(--a-line); border-radius:6px; font:inherit; min-height:44px; }
+.draft-studio label input:not([type=radio]):not(:where(.space-tools *)) { padding:8px; background:var(--a-surface); color:var(--a-text); border:1px solid var(--a-line); border-radius:6px; font:inherit; min-height:44px; }
 .draft-studio label.draft-title input { font:bold clamp(22px,2.3vw,32px)/1.4 serif; border:0; }
 .draft-studio label.draft-author { display:flex; align-items:center; gap:8px; padding-inline:8px; }
 .draft-studio label.draft-author input { width:auto; flex:1; min-width:0; border:0; }

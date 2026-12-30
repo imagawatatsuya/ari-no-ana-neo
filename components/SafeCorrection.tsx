@@ -1,3 +1,4 @@
+import { manuscriptInput } from './ManuscriptEditor';
 import {legacyRecovery} from '../lib/legacyRecovery';
 import { latestArticle } from '../services/adminArticles';
 import { ViewMasked } from './FootnoteRenderer';
@@ -139,7 +140,7 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
     <h2 id="update-title">{saved ? '記事を更新しました' : pending.current ? '更新結果の確認' :
       novel.isHidden ? '非表示のまま更新しますか？' : novel.isRyuseigai ? '流星垓の記事を更新しますか？' : '公開中の記事を更新しますか？'}</h2>
     <strong>{patch.title}</strong>
-    {!novel.isHidden && <label>改訂の説明（任意・公開）<input maxLength={200} value={changeNote} disabled={busy||!!saved||!!frozen.current} onChange={e=>setChangeNote(e.target.value)}/></label>}
+    {!novel.isHidden && <label>改訂の説明（任意・公開）<input {...manuscriptInput} maxLength={200} value={changeNote} disabled={busy||!!saved||!!frozen.current} onChange={e=>setChangeNote(e.target.value)}/></label>}
     {!saved && <>
       <p>変更項目　{changed.map(key=>labels[key]).join('、')}</p>
       <p>更新前の内容は復元できます。</p>

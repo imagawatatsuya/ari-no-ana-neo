@@ -1,3 +1,4 @@
+import { manuscriptInput } from './ManuscriptEditor';
 import React,{useEffect,useRef,useState} from 'react';
 import {supabase} from '../services/supabaseClient';
 import type {Novel} from '../types';
@@ -107,7 +108,7 @@ export function EditionAdmin({novel,close,refresh}:{novel:Novel;close:()=>void;r
     action==='read'||action==='compare'?<><h3>{choice.e.doc?.title}</h3><p>{choice.e.doc?.author}</p><pre>{choice.e.doc?.body}</pre></>:
     <form onSubmit={apply}>
      <h3>{actions[action]}</h3><p>{warnings[action]}</p>
-     {action==='redact'?[...Object.keys(fields).filter(k=>k!=='authorIndentMode'),'note'].map(k=><label key={k}>{k==='note'?'改訂の説明':fields[k as Field]}<textarea name={k} rows={k==='body'?10:2} maxLength={k==='note'?200:undefined} defaultValue={k==='note'?choice.e.note??'':choice.e.doc?.[k as Field]??''}/></label>):
+     {action==='redact'?[...Object.keys(fields).filter(k=>k!=='authorIndentMode'),'note'].map(k=><label key={k}>{k==='note'?'改訂の説明':fields[k as Field]}<textarea {...manuscriptInput} name={k} rows={k==='body'?10:2} maxLength={k==='note'?200:undefined} defaultValue={k==='note'?choice.e.note??'':choice.e.doc?.[k as Field]??''}/></label>):
       action==='restore'?<><h4>{choice.e.doc?.title}</h4><p>{choice.e.doc?.author}</p><pre>{choice.e.doc?.body}</pre></>:null}
      <button type="button" disabled={busy} onClick={leave}>やめる</button>
      <button type="submit" className={action==='delete'||action==='purge'?'edition-danger':''} disabled={busy}
