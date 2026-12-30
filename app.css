@@ -99,14 +99,31 @@ a:hover {
 
 /* === Top nav (right-aligned, matching original CGI) === */
 .top-nav {
-  text-align: right;
-  font-size: 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
   margin-bottom: 4px;
 }
 
-.top-nav a {
+.top-nav > :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  padding-inline: .65em;
+  font: inherit;
   color: var(--link);
-  text-decoration: none;
+}
+
+.top-nav > :last-child { padding-right: 0; }
+.top-nav > *::before { content: '>>' / ''; }
+.top-nav > * + *::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  height: 1em;
+  border-left: 1px solid currentColor;
 }
 
 /* === Title area (centered) === */
@@ -182,17 +199,21 @@ a:hover {
 /* === Search bar === */
 .search-bar {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
-  align-items: center;
+  align-items: stretch;
   margin-bottom: 6px;
 }
-.search-input {
-  flex: 1;
+.search-bar .search-input {
+  flex: 1 1 7em;
+  min-width: 0;
   max-width: min(100%, 22rem);
-  padding: 4px 8px;
-  font-size: 1rem;
-  border: 1px solid var(--table-border);
-  background: var(--table-bg);
+  min-height: 44px;
+  border-color: var(--point-gray);
+}
+.search-input::placeholder {
+  color: var(--point-gray);
+  opacity: 1;
 }
 
 /* === Main table (list) === */
@@ -1324,21 +1345,25 @@ select:focus-visible {
   }
 
   .site-title { font-size: 180%; }
+  .site-subtitle .subtitle-period { display: none; }
+  .site-subtitle .subtitle-caution { display: block; }
   .indent-mode-control { width: 100%; }
   .point-box { width: 100%; }
 
   /* --- ナビゲーション: タップターゲット拡大 --- */
   .top-nav {
-    font-size: 14px;
-    line-height: 2.2;
+    justify-content: center;
+    font-size: .9375rem;
+    margin-bottom: 0;
   }
-  .top-nav a,
-  .top-nav .help-link-btn {
-    display: inline-block;
-    padding: 6px 6px;
-    min-height: 40px;
-    line-height: 28px;
+  .top-nav > :is(a, button) {
+    flex: 1 0 auto;
+    min-height: 44px;
+    padding-inline: .35em;
   }
+  .top-nav > *::before,
+  .top-nav > :nth-child(4)::after { content: none; }
+  .search-bar .classic-button { padding-inline: 10px; }
 
   /* --- フォーム: 縦積み --- */
   .form-table, .form-table tbody, .form-table tr, .form-table td {

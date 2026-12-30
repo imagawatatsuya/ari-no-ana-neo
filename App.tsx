@@ -842,6 +842,9 @@ const App: React.FC = () => {
   }, [offlineRyuseigaiNovels]);
 
   const listStateForView = isSupabaseMode ? supabaseListState : offlineListState;
+  const countUnavailable = isSupabaseMode
+    ? listStateForView.status === 'loading' || listStateForView.status === 'error'
+    : !isLocalDataLoaded;
   const ryuseigaiListStateForView = isSupabaseMode ? supabaseRyuseigaiListState : offlineRyuseigaiListState;
 
   // 作品閲覧: Supabaseモードは readNovel（ID一致時のみ） / オフラインは visibleNovels から検索
@@ -1055,18 +1058,26 @@ const App: React.FC = () => {
         {view === 'admin' && <header className="admin-topbar"><strong><a href={BASE_PATH + '/'} onClick={e => { e.preventDefault(); void leaveDrafts(() => navigate('/')); }}>アリの穴NEO</a> <span>管理</span></strong><a href={BASE_PATH + '/'} onClick={e => { e.preventDefault(); void leaveDrafts(() => navigate('/')); }}>サイトを見る</a>{isAdminAuthenticated && <button onClick={() => void leaveDrafts(() => void handleAdminLogout())}>ログアウト</button>}</header>}
         {view !== 'admin' && view !== 'read' && view !== 'post' && view !== 'ryuseigai' && view !== 'ryuseigai-read' && (<>
         {/* 上部ナビ (右寄せ: オリジナルCGI準拠) */}
-        <div className="top-nav">
+        <nav className="top-nav" aria-label="メインメニュー">
           {isSupabaseMode && isAdminAuthenticated
-            ? <a href={BASE_PATH + '/admin?draft=new'} onClick={e=>{e.preventDefault();navigate('/admin?draft=new');}}>&gt;&gt;新しい原稿</a>
-            : <a href={BASE_PATH + '/post'} onClick={(e) => { e.preventDefault(); navigate('/post'); }}>&gt;&gt;新規投稿</a>} ｜ <a href={BASE_PATH + '/admin'} onClick={(e) => { e.preventDefault(); navigate('/admin'); }}>&gt;&gt;管理者用</a> ｜ <button type="button" className="help-link-btn" onClick={() => setShowHelp(true)}>&gt;&gt;設定 / ヘルプ</button>{isAdminAuthenticated && <> ｜ <button type="button" className="help-link-btn" aria-label="ログアウト" onClick={handleAdminLogout}>&gt;&gt;ログアウト</button></>}
-        </div>
+            ? <a href={BASE_PATH + '/admin?draft=new'} onClick={e => { e.preventDefault(); navigate('/admin?draft=new'); }}>新しい原稿</a>
+            : <a href={BASE_PATH + '/post'} onClick={e => { e.preventDefault(); navigate('/post'); }}>新規投稿</a>}
+          <a href={BASE_PATH + '/admin'} onClick={e => { e.preventDefault(); navigate('/admin'); }}>管理者用</a>
+          <button type="button" className="help-link-btn" onClick={() => setShowHelp(true)}>設定 / ヘルプ</button>
+          {isAdminAuthenticated && (
+            <button type="button" className="help-link-btn" onClick={handleAdminLogout}>ログアウト</button>
+          )}
+        </nav>
 
         {/* タイトル領域 (中央) */}
         <div className="site-pretitle">２ｃｈ文章</div>
         <h1 className="site-title">
           <a href={BASE_PATH + '/'} onClick={(e) => { e.preventDefault(); navigate('/'); }}>アリの穴NEO</a>
         </h1>
-        <div className="site-subtitle">匿名投稿・添削できる修行場所。煽り・罵倒は覚悟の上で</div>
+        <div className="site-subtitle">
+          匿名投稿・添削できる修行場所<span className="subtitle-period">。</span>
+          <span className="subtitle-caution">煽り・罵倒は覚悟の上で</span>
+        </div>
 
         </>)}
 
@@ -1082,13 +1093,13 @@ const App: React.FC = () => {
         {view === 'list' && (
           <div className="list-toolbar">
             <div className="stats-row">
-              <span>
-                {isSupabaseMode
-                  ? `全 ${totalNovelCount} 作品`
-                  : visibleNovels.length === novels.length
-                    ? `全 ${novels.length} 作品`
+              <span role="status">
+                {countUnavailable
+                  ? '全 ― 作品'
+                  : isSupabaseMode || visibleNovels.length === novels.length
+                    ? `全 ${totalNovelCount} 作品`
                     : `全 ${novels.length} 作品中 ${visibleNovels.length} 表示`}
-                {totalPages > 1 && ` [ ${clampedPage}/${totalPages} ページ ]`}
+                {!countUnavailable && totalPages > 1 && ` [ ${clampedPage}/${totalPages} ページ ]`}
               </span>
               <span>
                 モード: {isSupabaseMode ? 'オンライン' : 'オフライン'} / 管理人: アリOB
@@ -1098,6 +1109,7 @@ const App: React.FC = () => {
               <input
                 type="text"
                 className="search-input"
+                aria-label="タイトル / 作者で検索"
                 placeholder="タイトル / 作者で検索"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
