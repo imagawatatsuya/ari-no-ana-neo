@@ -14,6 +14,7 @@ export function profileFields(handle?: string | null): Profile {
 export function profileError({ xHandle = '', xUrl = '' }: Profile) {
   if (xHandle === '' && xUrl === '') return '';
   const expected = profileFields(xHandle).xUrl;
+  if (!xHandle) return '保存されたURLに対応するXアカウント名を入力するか、URLを解除してください。';
   if (!expected) return 'Xアカウント名は @ に続けて半角英数字と _ で入力してください（1〜15文字、サイト内の予約パスを除く）。';
-  return expected === xUrl ? '' : 'プロフィールURLは ' + expected + ' と入力してください。';
+  return expected === xUrl ? '' : '保存されたプロフィールURLがXアカウント名と一致しません。名前を確認してURLを再生成してください。';
 }

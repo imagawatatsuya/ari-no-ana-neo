@@ -209,16 +209,23 @@ test('only the original administrator can resume an interrupted correction', asy
   await page.getByRole('button', {name:'対象作品 を編集'}).click();
   await page.getByText('Xプロフィール（任意）',{exact:true}).click();
   const handle=page.getByLabel('Xアカウント名',{exact:true});
-  const profile=page.getByLabel('プロフィールURL',{exact:true});
+  const profile=page.getByLabel('プロフィールURL（自動生成）',{exact:true});
   await expect(handle).toHaveValue('');
   await expect(profile).toHaveValue('');
-  await handle.fill('@abc');
-  await profile.fill('https://x.com/other');
+  await expect(profile).toHaveJSProperty('readOnly',true);
+  await handle.fill('@home');
+  await expect(profile).toHaveValue('');
   await expect(page.getByRole('button',{name:'更新する',exact:true})).toBeDisabled();
-  await profile.fill('https://x.com/abc');
+  await handle.fill('@abc');
+  await expect(profile).toHaveValue('https://x.com/abc');
   await expect(page.getByRole('button',{name:'更新する',exact:true})).toBeEnabled();
+  await page.getByRole('button',{name:'プレビュー',exact:true}).click();
+  await expect(page.locator('.proof-page .author-info')).toContainText('作者（@abc）');
+  await expect(page.locator('.proof-page .author-info a')).toHaveAttribute('href','https://x.com/abc');
+  await page.getByRole('button',{name:'← 編集に戻る',exact:true}).first().click();
+  await page.locator('.author-profile summary').click();
   await handle.clear();
-  await profile.clear();
+  await expect(profile).toHaveValue('');
   await page.locator('#admin-edit-body').fill('未保存の入力');
   await page.locator('#admin-edit-body').evaluate((el:HTMLTextAreaElement)=>el.setSelectionRange(1,4));
   await expect(page.getByText('この端末に一時保存済み')).toBeVisible();
@@ -379,7 +386,14 @@ for (const width of [390,1366]) test('delayed correction and failed refresh ' + 
 });
 
 
-for (const autosave of [false,true]) test(autosave ? '自動保存の応答待ちでも入力と再プレビュー位置を保持する' : '管理者原稿の退避・競合・移動と公開結果の照合', async ({ page }) => {
+for (const scenario of ['publish','autosave',375,1366] as const) test(
+  typeof scenario === 'number' ? '管理者プレビューとX入力中の自動保存 '+scenario :
+  scenario === 'autosave' ? '自動保存の応答待ちでも入力と再プレビュー位置を保持する' : '管理者原稿の退避・競合・移動と公開結果の照合', async ({ page }) => {
+  const autosave = scenario === 'autosave';
+  if (typeof scenario === 'number') {
+    await page.setViewportSize({width:scenario,height:scenario===375?667:850});
+    await page.emulateMedia({colorScheme:scenario===375?'dark':'light'});
+  }
   test.setTimeout(100000);
   let check = '', fail = false, conflict = false, published = '', publications = 0;
   let saved: { id: string; body: string; label: string; revision: number; trashedAt?: string } | undefined;
@@ -401,6 +415,8 @@ for (const autosave of [false,true]) test(autosave ? '自動保存の応答待�
       await route.fulfill({ json: { access_token: token, refresh_token: 'test-refresh', expires_in: 3600, token_type: 'bearer', user: { id, email: 'admin@example.test', aud: 'authenticated', role: 'authenticated' } } });
     } else if (url.pathname.endsWith('/admin_users')) {
       await route.fulfill({ json: { user_id: id } });
+    } else if (url.pathname.endsWith('/rpc/admin_article_page')) {
+      return route.fulfill({json:{total:0,items:[]}});
     } else if (url.pathname.endsWith('/rpc/admin_draft_action') && method === 'POST') {
       const a = route.request().postDataJSON();
       const reply = (json: unknown) => route.fulfill({ json });
@@ -445,14 +461,72 @@ for (const autosave of [false,true]) test(autosave ? '自動保存の応答待�
   };
   await button('＋ 新しい原稿').click();
   await unlock();
-  await expect(button('履歴から救出')).toBeVisible();
+  await expect(button(scenario===375?'‹ 原稿一覧':'履歴から救出')).toBeVisible();
   const body = page.locator('.admin-drafts textarea[aria-label="本文"]');
   await page.getByLabel('タイトル', { exact: true }).fill('合成原稿');
   await page.getByLabel('作者名', { exact: true }).fill('合成作者');
+  if (typeof scenario === 'number') {
+    const info = page.locator('.proof-page .author-info');
+    const back = button('← 編集に戻る').first();
+    await body.fill('架空の本文');
+    await page.locator('.draft-meta summary').click();
+    await page.getByLabel('作者メッセージ',{exact:true}).fill('前書き\n後書き');
+    await button('プレビュー').click();
+    await expect(info).toContainText('合成作者');
+    await expect(info).toContainText('前書き\n後書き');
+    await expect(info.locator('a')).toHaveCount(0);
+    await back.click();
+    await page.locator('.author-profile summary').click();
+    const handle = page.getByLabel('Xアカウント名',{exact:true});
+    await handle.fill('@home');
+    await button('プレビュー').click();
+    await button('公開する').click();
+    await expect(info.getByRole('alert')).toContainText('Xアカウント名');
+    await expect(info.locator('a')).toHaveCount(0);
+    await expect(button('一般公開する')).toHaveCount(0);
+    await expect(page.locator('.draft-state')).not.toContainText('自動保存を一時停止');
+    await expect.poll(()=>saved?.revision,{timeout:15000}).toBe(1);
+    expect(saved?.body).not.toContain('@home');
+    await back.click();
+    await page.locator('.author-profile summary').click();
+    await handle.fill('@Ab_c');
+    await expect(page.getByLabel('プロフィールURL（自動生成）')).toHaveValue('https://x.com/Ab_c');
+    await button('プレビュー').click();
+    await expect(info).toContainText('合成作者（@Ab_c）');
+    await expect(info.getByRole('alert')).toHaveCount(0);
+    const link = info.getByRole('link',{name:'@Ab_c のXプロフィール（新しいタブで開く）'});
+    await expect(link).toHaveAttribute('rel','noopener noreferrer');
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.context().route('https://x.com/**',route=>route.fulfill({body:'fixture'}));
+    const popup = page.waitForEvent('popup');
+    await link.click();
+    const tab = await popup;
+    await expect(tab).toHaveURL('https://x.com/Ab_c');
+    await tab.close();
+    await expect.poll(()=>saved?.revision,{timeout:15000}).toBe(2);
+    expect(attempts).toBe(0);
+    await back.click();
+    const {sealManaged,unsealDraft} = await import('../lib/adminDraftCrypto');
+    const context = JSON.stringify(['ari-draft-v1','00000000-0000-0000-0000-000000000001',saved!.id,'body']);
+    const key = 'a'.repeat(64);
+    const fields = await unsealDraft<Record<string,string>>(saved!.body,key,context);
+    expect(fields).toMatchObject({xHandle:'@Ab_c',xUrl:'https://x.com/Ab_c'});
+    oldest = await sealManaged({...fields,xUrl:scenario===375?'':'https://x.com/other'},key,context);
+    await button('履歴').click();
+    await button('編集欄に復元').last().click();
+    await expect(button('復元を取り消す')).toBeEnabled();
+    await page.locator('.author-profile summary').click();
+    await expect(handle).toHaveAttribute('aria-invalid','true');
+    await button('入力した名前からURLを再生成').click();
+    await expect(page.getByLabel('プロフィールURL（自動生成）')).toHaveValue('https://x.com/Ab_c');
+    await button('復元を取り消す').click();
+    expect(saved?.revision).toBe(2);
+    return;
+  }
   if(!autosave){
     await page.locator('.author-profile summary').click();
     await page.getByLabel('Xアカウント名',{exact:true}).fill('@abc');
-    await page.getByLabel('プロフィールURL',{exact:true}).fill('https://x.com/abc');
+    await expect(page.getByLabel('プロフィールURL（自動生成）')).toHaveValue('https://x.com/abc');
     await page.locator('.author-profile summary').click();
     await page.locator('.draft-meta summary').click();
     const message=page.getByLabel('作者メッセージ',{exact:true});
