@@ -1,3 +1,4 @@
+import { AuthorName } from './AuthorProfile';
 import {useReaderEditions} from './Editions';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Novel, Comment, ReaderIndentMode } from '../types';
@@ -313,7 +314,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
       {/* 作者情報とメッセージ */}
       <div style={{ padding: '4px 8px', fontSize: 16 }}>
         <b>■作者</b>
-        <div style={{ marginLeft: '3%' }}>{novel.author || '名無し'}</div>
+        <div style={{ marginLeft: '3%' }}><AuthorName value={novel}/></div>
         {authorMessage && (
           <div style={{ marginTop: 8 }}>
             <b>■メッセージ</b>

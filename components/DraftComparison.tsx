@@ -21,7 +21,7 @@ export function Comparison({local,server,base}:{base?:DraftFields;local:DraftFie
     return <div key={String(old)+pos+all+original}>
       <strong>{old?(original?'編集元の保存版':'サーバーの原稿'):'手元の原稿'}</strong>
       <div className="compare-scroll" tabIndex={0}>{(all?Object.keys(labels) as Field[]:[change.field]).map(field=>{
-        const text=display(field,all?fields[field]:old?change.before:change.after);
+        const text=display(field,all?fields[field]??'':old?change.before:change.after);
         return <div key={field}><small>{labels[field]}</small>
           <pre className={all?'':old?'diff-old':'diff-new'}>{!all && <b>{old?'− ':'＋ '}</b>}{spaces?text.replace(/　/g,'□').replace(/ /g,'·').replace(/\t/g,'⇥').replace(/\r/g,'␍').replace(/\n/g,'↵\n'):text}</pre>
         </div>;

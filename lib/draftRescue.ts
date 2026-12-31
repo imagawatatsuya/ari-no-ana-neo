@@ -14,7 +14,8 @@ export async function importRescue(encrypted:string, owner:string, secret:string
   if (encrypted.length>rescueLimit || !encrypted.startsWith('-----BEGIN PGP MESSAGE-----')) throw Error();
   const fields=await unsealDraft<DraftFields>(encrypted,secret,context(owner),rescueLimit);
   if (!fields || !isAuthorIndentMode(fields.authorIndentMode) ||
-      Object.keys(fields).length!==Object.keys(emptyDraft()).length ||
+      Object.keys(fields).some(k=>!Object.keys(emptyDraft()).includes(k) && !['xHandle','xUrl'].includes(k)) ||
+      Object.values(fields).some(v=>typeof v!=='string') ||
       !Object.keys(emptyDraft()).every(k=>typeof fields[k as keyof DraftFields]==='string')) throw Error();
   return fields;
 }

@@ -1,3 +1,5 @@
+import { profileError } from '../lib/authorProfile';
+import { AuthorName, ProfileInputs } from './AuthorProfile';
 import {legacyRecovery} from '../lib/legacyRecovery';
 import { exportRescue, importRescue, rescueLimit } from '../lib/draftRescue';
 import { DraftLibrary } from './DraftLibrary';
@@ -512,6 +514,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
   }, [unlocked, dirty, busy, composing, confirm, fields, current, saveFailed, recovering]);
   const prepare = () => void run(async valid => {
     if (current?.publishedId) return;
+    if (profileError(fields)) throw new Error(profileError(fields));
     if (!fields.title.trim() || !fields.body.trim() || !fields.author.trim()) throw new Error('タイトル、本文、作者名を入力してください。');
     const next = dirty || !current ? await save(valid) : current;
     if (next && valid()) { if (!preview) previewReturn.capture(); setConfirm(true); setPreview(true); }
@@ -820,7 +823,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
         {!uncertain && <button type="button" disabled={busy} onClick={() => setConfirm(false)}>戻る</button>}
       </>}
       </div>
-      {confirm && <strong className="draft-confirm">{fields.title}　／　{fields.author}</strong>}
+      {confirm && <strong className="draft-confirm">{fields.title}　／　<AuthorName value={fields}/></strong>}
     </div>
     {current?.publishedId && <p>公開元の下書きです。下書き保存では掲載記事は変わりません。「掲載記事を編集」で掲載中の最新版を開きます。</p>}
     <fieldset disabled={(busy && !autosaving) || uncertain} onCompositionStart={()=>setComposing(true)} onCompositionEnd={()=>setComposing(false)} onBlur={()=>setComposing(false)}><legend>非公開の編集欄</legend>
@@ -829,13 +832,14 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
         <FileExports compact draft={{title:fields.title,subtitle:fields.description,author:fields.author,
           authorMessage:fields.authorMessage,authorIndentMode:fields.authorIndentMode,content:fields.body,previewMode:'production'}}/>
         {!current&&!busy&&!uncertain&&!dirty&&!recovering&&!proposal&&!confirm&&
-          !fields.title&&!fields.description&&!fields.author&&!fields.body&&!fields.authorMessage&&
+          !fields.title&&!fields.description&&!fields.author&&!fields.xHandle&&!fields.xUrl&&!fields.body&&!fields.authorMessage&&
           <FileInput limited draft={{title:'',subtitle:'',author:'',authorMessage:'',content:'',authorIndentMode:fields.authorIndentMode,previewMode:'production'}}
             notice="新しい非公開の下書きとして扱います。" apply={next=>change({title:next.title,description:next.subtitle,author:next.author,
               authorMessage:next.authorMessage,body:next.content,authorIndentMode:next.authorIndentMode})}/>}
       </details>}
       <label className="draft-title"><span>タイトル</span><input {...manuscriptInput} placeholder="タイトル" value={fields.title} maxLength={200} onChange={e=>change({title:e.target.value})}/></label>
       <label className="draft-author">作者名<input {...manuscriptInput} value={fields.author} maxLength={100} onChange={e=>change({author:e.target.value})}/></label>
+      <ProfileInputs value={fields} change={change}/>
       <details className="draft-meta"><summary>副題・作者メッセージ・字下げ{(fields.description||fields.authorMessage)?'（設定あり）':''}</summary>
       <label>副題<input {...manuscriptInput} value={fields.description} maxLength={500} onChange={e=>change({description:e.target.value})}/></label>
       <label>作者メッセージ<textarea aria-label="作者メッセージ" rows={3} className="manuscript-message" {...manuscriptInput} value={fields.authorMessage} maxLength={500} onChange={e=>change({authorMessage:e.target.value})}/></label>

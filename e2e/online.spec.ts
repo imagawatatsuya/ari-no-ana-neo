@@ -207,6 +207,18 @@ test('only the original administrator can resume an interrupted correction', asy
     await expect(page.locator('#admin-edit-body')).toHaveCount(0);
   };
   await page.getByRole('button', {name:'対象作品 を編集'}).click();
+  await page.getByText('Xプロフィール（任意）',{exact:true}).click();
+  const handle=page.getByLabel('Xアカウント名',{exact:true});
+  const profile=page.getByLabel('プロフィールURL',{exact:true});
+  await expect(handle).toHaveValue('');
+  await expect(profile).toHaveValue('');
+  await handle.fill('@abc');
+  await profile.fill('https://x.com/other');
+  await expect(page.getByRole('button',{name:'更新する',exact:true})).toBeDisabled();
+  await profile.fill('https://x.com/abc');
+  await expect(page.getByRole('button',{name:'更新する',exact:true})).toBeEnabled();
+  await handle.clear();
+  await profile.clear();
   await page.locator('#admin-edit-body').fill('未保存の入力');
   await page.locator('#admin-edit-body').evaluate((el:HTMLTextAreaElement)=>el.setSelectionRange(1,4));
   await expect(page.getByText('この端末に一時保存済み')).toBeVisible();
@@ -438,6 +450,10 @@ for (const autosave of [false,true]) test(autosave ? '自動保存の応答待�
   await page.getByLabel('タイトル', { exact: true }).fill('合成原稿');
   await page.getByLabel('作者名', { exact: true }).fill('合成作者');
   if(!autosave){
+    await page.locator('.author-profile summary').click();
+    await page.getByLabel('Xアカウント名',{exact:true}).fill('@abc');
+    await page.getByLabel('プロフィールURL',{exact:true}).fill('https://x.com/abc');
+    await page.locator('.author-profile summary').click();
     await page.locator('.draft-meta summary').click();
     const message=page.getByLabel('作者メッセージ',{exact:true});
     await message.fill('前書き\n後書き');
@@ -544,8 +560,10 @@ for (const autosave of [false,true]) test(autosave ? '自動保存の応答待�
   await button('元に戻す').click();
   await button('編集').click();
   await expect(body).toHaveValue('未保存テスト');
+  await expect(page.locator('.author-profile summary')).toContainText('@abc');
   conflict = true;
   await button('公開する').click();
+  await expect(page.locator('.draft-confirm a')).toHaveAttribute('href','https://x.com/abc');
   await button('一般公開する').click();
   await expect(body).toBeEnabled();
   await expect(page.locator('.draft-compare')).toBeVisible();
@@ -942,4 +960,40 @@ test('版の履歴の再確認がタイムアウトしたら旧本文を隠す',
    await expect(page.getByRole('alert')).toBeVisible();
    await expect(page.locator('.article-title')).toHaveCount(0);
  }finally{release()}
+});
+
+for (const width of [375,1366]) test('作者のXプロフィールと予約名 '+width,async({page,context})=>{
+  await page.setViewportSize({width,height:width===375?667:800});
+  await page.emulateMedia({colorScheme:width===375?'dark':'light'});
+  await context.route('https://x.com/**',route=>route.fulfill({contentType:'text/html',body:'local fixture'}));
+  await context.route('http://127.0.0.1:54329/**',route=>{
+    const url=new URL(route.request().url());
+    const novel={id:'profile',title:'見本',author:'筆名',body:'架空の本文',date:'2026-01-01',view_count:0,is_hidden:false,is_ryuseigai:false,x_handle:'@abc'};
+    return route.fulfill({json:url.pathname.endsWith('/novels') && url.searchParams.has('id') ? novel : []});
+  });
+  await page.goto('/read/profile');
+  const link=page.getByRole('link',{name:'@abc のXプロフィール（新しいタブで開く）'});
+  await expect(link).toBeVisible();
+  await expect(link.locator('..')).toHaveText('筆名（@abc）');
+  await expect(link).toHaveAttribute('rel','noopener noreferrer');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  const popup=context.waitForEvent('page');
+  await link.focus();
+  await link.press('Enter');
+  const tab=await popup;
+  await expect(tab).toHaveURL('https://x.com/abc');
+  expect(await tab.evaluate(()=>window.opener===null)).toBe(true);
+  await tab.close();
+  await link.locator('..').evaluate(el=>(el as HTMLElement).style.writingMode='vertical-rl');
+  await expect(link).toBeVisible();
+  await page.goto('/post');
+  await page.getByLabel('名前',{exact:true}).fill('管　理人');
+  await expect(page.getByText('「管理人」は管理者専用の名前です。')).toBeVisible();
+  await expect(page.getByLabel('Xアカウント名')).toHaveCount(0);
+  await page.getByLabel('タイトル',{exact:true}).fill('見本');
+  await page.getByLabel('本文',{exact:true}).fill('架空の本文');
+  await page.getByRole('tab',{name:'プレビュー'}).click();
+  await page.getByRole('button',{name:'投稿する',exact:true}).click();
+  await expect(page.getByLabel('名前',{exact:true})).toHaveAttribute('aria-invalid','true');
+  await expect(page.getByLabel('本文',{exact:true})).toHaveValue('架空の本文');
 });

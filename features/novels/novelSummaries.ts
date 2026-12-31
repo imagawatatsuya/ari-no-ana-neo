@@ -4,7 +4,7 @@ import { calculateScore } from '../../utils';
 export const LIST_NOVEL_COLUMNS = 'id, title, author, trip, date, view_count, is_ryuseigai';
 export const LIST_COMMENT_COLUMNS = 'novel_id, vote';
 export const READ_NOVEL_COLUMNS =
-  'id, title, author, trip, body, date, view_count, is_hidden, is_ryuseigai, description, author_message, author_indent_mode, edition_no';
+  'id, title, author, trip, body, date, view_count, is_hidden, is_ryuseigai, description, author_message, author_indent_mode, edition_no, x_handle';
 export const READ_COMMENT_COLUMNS = 'id, novel_id, name, text, date, vote, edition_no';
 
 export function novelsToSummaries(novels: Novel[], comments: Comment[]): NovelSummary[] {

@@ -84,7 +84,7 @@ async function verify() {
     if (flag === '--previous' && args[++i] && !args[i].startsWith('--')) continue;
     if (mode !== 'archive') throw Error();
     if (flag === '--latest') mode = 'latest';
-    else if (flag === '--migration' && ['v14-v15','v15-v16','v16-v17','v17-v18','v18-v19'].includes(args[i+1])) mode = args[++i];
+    else if (flag === '--migration' && ['v14-v15','v15-v16','v16-v17','v17-v18','v18-v19','v19-v20'].includes(args[i+1])) mode = args[++i];
     else throw Error();
   }
   const strict = mode.startsWith('v');
@@ -99,7 +99,12 @@ async function verify() {
     Object.keys(differences).forEach(k=>delete differences[k]);
     Object.assign(differences,snapshotDiff(previous.data,{...backup,editions:[],novels:backup.novels.map(strip),comments:backup.comments.map(strip)}));
   }
-  if(version==='v18'||version==='v19'){
+  if(mode==='v19-v20'){
+    assert.ok(backup.novels.every(n=>n.x_handle===null));
+    Object.keys(differences).forEach(k=>delete differences[k]);
+    Object.assign(differences,snapshotDiff(previous.data,{...backup,novels:backup.novels.map(({x_handle,...row})=>row)}));
+  }
+  if(['v18','v19','v20'].includes(version)){
     await verifyManaged(backup,key,mode==='latest');
     if(mode==='v17-v18' && differences.keyring?.added===backup.admin_users.length &&
        !differences.keyring.changed && !differences.keyring.missing)delete differences.keyring;

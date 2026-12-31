@@ -9,7 +9,7 @@ import { supabase } from '../services/supabaseClient';
 import { correctionSnapshot } from './SafeCorrection';
 import type { Novel } from '../types';
 
-type Fields = Pick<Novel, 'title'|'author'|'description'|'authorMessage'|'body'>;
+type Fields = Pick<Novel, 'title'|'author'|'description'|'authorMessage'|'body'|'xHandle'|'xUrl'>;
 type Copy = { id: string; base: ReturnType<typeof correctionSnapshot>; fields: Fields;
   start: number; end: number; scroll: number; operation?: string; preview?: boolean; marginIndex?: number };
 type Row = RecordVersion & { ciphertext: string };
@@ -175,7 +175,7 @@ export function CorrectionCopies({owner, novels, resume}: {
       <p><strong>{opened.copy.fields.title || '無題'}</strong>　{new Date(opened.row.updated).toLocaleString()}　本文 {Array.from(opened.copy.fields.body).length}文字</p>
       <p>{opened.done ? '更新済みです。' : same ? '元の記事と一致しています。' : '元の記事が変更されたか取得できません。手元の内容をコピーして救出してください。'}</p>
       <div className="correction-columns">
-        {Object.entries({title:'タイトル',description:'副題',authorMessage:'作者からのメッセージ',author:'名前',body:'本文'}).map(([name,label]) => {
+        {Object.entries({title:'タイトル',description:'副題',authorMessage:'作者からのメッセージ',author:'名前',xHandle:'Xアカウント名',xUrl:'プロフィールURL',body:'本文'}).map(([name,label]) => {
           const key = name as keyof Fields;
           const value = opened.copy.fields[key] || '';
           return <details key={key} open={!current || (current[key] || '') !== value}>

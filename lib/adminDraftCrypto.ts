@@ -1,7 +1,7 @@
 import * as openpgp from 'openpgp';
 import type { AuthorIndentMode } from '../types';
 
-export type DraftFields = {
+export type DraftFields = import('./authorProfile').Profile & {
   title: string; description: string; authorMessage: string; author: string;
   body: string; authorIndentMode: AuthorIndentMode;
 };

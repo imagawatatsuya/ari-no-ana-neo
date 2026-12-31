@@ -1,3 +1,4 @@
+import { AuthorName } from './AuthorProfile';
 import {useEffect,useState} from 'react';
 import {Changes,type Doc} from './EditionChanges';
 import {observeVisibility} from '../lib/cache/visibility';
@@ -91,7 +92,7 @@ export function EditionPage(){
    {data===undefined?<p role="status">読み込み中…</p>:!data||!versions.length||(v&&!doc)||(a&&(!left?.doc||!right?.doc))?
      <p role="alert">この版は現在閲覧できません。<button type="button" onClick={()=>location.reload()}>再確認</button></p>:
     current&&doc?<><h1>{label(current)}を表示中 · 現在は第{data.current}版</h1>
-      <p>{new Date(current.published).toLocaleString('ja-JP')}　{doc.author} {doc.trip}</p>
+      <p>{new Date(current.published).toLocaleString('ja-JP')}　<AuthorName value={doc}/> {doc.trip}</p>
       <ArticleLayout title={doc.title} description={doc.description} content={doc.body} indentMode="author" authorIndentMode={doc.authorIndentMode} footnoteMode="scroll"/>
       <p style={{whiteSpace:'pre-wrap'}}>{doc.authorMessage}</p></>:
     left?.doc&&right?.doc?<><h1>{label(left)} → {label(right)}</h1>

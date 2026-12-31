@@ -1,3 +1,4 @@
+import { profileFields } from '../lib/authorProfile';
 import { supabase } from './supabaseClient';
 import { normalizeAuthorIndentMode, type Novel } from '../types';
 import { auditArticle } from '../lib/articleAudit';
@@ -17,7 +18,7 @@ async function page(owner:string, offset:number, ids?:string[]) {
         typeof n.is_hidden !== 'boolean' || typeof n.is_ryuseigai !== 'boolean' ||
         (ids && typeof n.body !== 'string')) throw incomplete();
     return {
-      id:n.id, title:n.title, author:n.author, date:n.date, viewCount:Number(n.view_count),
+      id:n.id, title:n.title, ...profileFields(n.x_handle), author:n.author, date:n.date, viewCount:Number(n.view_count),
       revision:n.revision, trashedAt:n.trashed_at, commentCount:n.comment_count, voteCount:0, voteSum:0,
       isHidden:n.is_hidden, isRyuseigai:n.is_ryuseigai, body:ids ? n.body : '',
       description:ids ? n.description ?? undefined : undefined,

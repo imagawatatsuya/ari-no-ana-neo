@@ -1,3 +1,4 @@
+import { profileFields } from '../../lib/authorProfile';
 import { LIST_COMMENT_COLUMNS, LIST_NOVEL_COLUMNS, READ_COMMENT_COLUMNS, READ_NOVEL_COLUMNS } from '../../features/novels/novelSummaries';
 import { evictNovelReadCache, novelReadCacheRevision } from '../../lib/cache/novelReadCache';
 import { supabase } from '../supabaseClient';
@@ -200,6 +201,7 @@ type NovelReadRow = {
   is_hidden: boolean | null;
   is_ryuseigai: boolean | null;
   description: string | null;
+  x_handle?: string | null;
   author_message: string | null;
   author_indent_mode: string | null;
 };
@@ -239,7 +241,7 @@ const mapReadNovel = (row: NovelReadRow): Novel => ({
   isHidden: !!row.is_hidden,
   isRyuseigai: !!row.is_ryuseigai,
   description: row.description ?? undefined,
-  authorMessage: row.author_message ?? undefined,
+  ...profileFields(row.x_handle), authorMessage: row.author_message ?? undefined,
   authorIndentMode: normalizeAuthorIndentMode(row.author_indent_mode, 'raw'),
 });
 

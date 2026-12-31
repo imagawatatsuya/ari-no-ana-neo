@@ -1,3 +1,4 @@
+import { AuthorName } from './AuthorProfile';
 import {useReaderEditions} from './Editions';
 import React, { useMemo } from 'react';
 import { Novel, ReaderIndentMode } from '../types';
@@ -85,7 +86,7 @@ export const RyuseigaiReader: React.FC<RyuseigaiReaderProps> = React.memo(({
 
       <div className="ryuseigai-author-block">
         <div className="ryuseigai-author-label"><b>■ 捨てた者</b></div>
-        <div className="ryuseigai-author-name">{novel.author || '名無し'}</div>
+        <div className="ryuseigai-author-name"><AuthorName value={novel}/></div>
         {authorMessage && (
           <div className="ryuseigai-author-message">
             <div className="ryuseigai-author-message-label">■メッセージ</div>

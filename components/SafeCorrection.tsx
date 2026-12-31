@@ -1,3 +1,4 @@
+import { profileError, profileFields, type Profile } from '../lib/authorProfile';
 import { manuscriptInput } from './ManuscriptEditor';
 import {legacyRecovery} from '../lib/legacyRecovery';
 import { latestArticle } from '../services/adminArticles';
@@ -9,19 +10,19 @@ import { sealManaged, unsealDraft } from '../lib/adminDraftCrypto';
 import type { Novel } from '../types';
 import { compatibleEdit } from '../lib/compatibleEdit';
 
-type Snapshot = { revision?: number; title: string; body: string; author: string; description: string;
+type Snapshot = Profile & { revision?: number; title: string; body: string; author: string; description: string;
   authorMessage: string; authorIndentMode: string; isHidden: boolean; isRyuseigai: boolean };
 type Recovery = { id: string; op: string };
 function contextFor(id: string, op: string) { return JSON.stringify(['ari-correction-v1', id, op]); }
 export function correctionSnapshot(n: Novel): Snapshot {
-  return { revision:n.revision, title: n.title, body: n.body, author: n.author, description: n.description || '',
+  return { ...profileFields(n.xHandle), revision:n.revision, title: n.title, body: n.body, author: n.author, description: n.description || '',
     authorMessage: n.authorMessage || '', authorIndentMode: n.authorIndentMode || 'raw',
     isHidden: !!n.isHidden, isRyuseigai: !!n.isRyuseigai };
 }
 
 export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, unlock, owner }: {
   checkpoint: (operation:string,password:string) => Promise<boolean>;
-  novel: Novel; patch: Pick<Snapshot, 'title'|'body'|'author'|'description'|'authorMessage'>;
+  novel: Novel; patch: Pick<Snapshot, 'title'|'body'|'author'|'description'|'authorMessage'|'xHandle'|'xUrl'>;
   onDone: () => Promise<boolean>; busy: boolean; lock: () => boolean; unlock: () => void; owner: string;
 }) {
   const live = useRef(false);
@@ -40,7 +41,7 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
   const [conflict,setConflict] = useState(false);
   const [latest,setLatest] = useState<Snapshot>();
   const expected = correctionSnapshot(novel);
-  const changed = (Object.keys(patch) as (keyof typeof patch)[]).filter(k => patch[k] !== expected[k]);
+  const changed = (Object.keys(patch) as (keyof typeof patch)[]).filter(k => (patch[k] ?? '') !== (expected[k] ?? ''));
   const submit = async (intent: 'initial'|'check'|'retry' = 'initial') => {
     if ((intent === 'initial') !== !pending.current || (intent === 'retry' && !retryAllowed)) return;
     const checking = intent === 'check';
@@ -96,7 +97,7 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
         const { data: active } = await supabase.auth.getSession();
         if (!live.current || active.session?.user.id !== owner) return;
         const result = await supabase.rpc('admin_correct_novel', {
-          target_id: novel.id, expected, patch: { ...expected, ...patch, changeNote:changeNote.trim() }, backup, operation_id: op,
+          target_id: novel.id, expected, patch: { ...expected, ...patch, xHandle:patch.xHandle ?? '', xUrl:patch.xUrl ?? '', changeNote:changeNote.trim() }, backup, operation_id: op,
         }).setHeader('Authorization', 'Bearer ' + active.session.access_token);
         if (result.error?.code === '23514' || result.error?.code === '22023') {
           pending.current = null; pendingPatch.current = null;
@@ -131,9 +132,9 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
     setConfirm(false);
     requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));
   };
-  const labels = {title:'タイトル',body:'本文',author:'作者名',description:'副題',authorMessage:'作者メッセージ'};
+  const labels = {title:'タイトル',body:'本文',author:'作者名',xHandle:'Xアカウント名',xUrl:'プロフィールURL',description:'副題',authorMessage:'作者メッセージ'};
   return <>
-    <button ref={trigger} type="button" className="admin-primary" disabled={busy || (!pending.current && !saved && !changed.length)}
+    <button ref={trigger} type="button" className="admin-primary" disabled={busy || (!pending.current && !saved && (!changed.length || !!profileError(patch)))}
       onClick={()=>setConfirm(true)}>{saved ? '一覧を再取得' : pending.current ? '更新結果を確認' : '更新する'}</button>
     {confirm && <dialog className="article-confirm" ref={dialog} aria-labelledby="update-title"
       onCancel={event=>{event.preventDefault();close();}}>
@@ -161,7 +162,7 @@ export function SafeCorrection({ checkpoint, novel, patch, onDone, busy, lock, u
       }}>最新版と比較</button>
       {latest && <div className="draft-diff">{[correctionSnapshot(novel),latest,patch].map((entry,i)=><div key={i}>
         <strong>{i===0?'編集開始時':i===2?'編集中の入力':'取得時の最新版（第'+latest.revision+'版）'}</strong>
-        <pre>{[entry.title,entry.author,entry.description,entry.authorMessage,entry.body].join('\n')}</pre>
+        <pre>{[entry.title,entry.author,entry.xHandle,entry.description,entry.authorMessage,entry.body].join('\n')}</pre>
       </div>)}</div>}
     </>}
     <p role="status">{busy ? '処理中…' : message}</p>
