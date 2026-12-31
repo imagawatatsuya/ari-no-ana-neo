@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rehearse } from './scripts/verify-recovery.mjs';
+import { migrations, rehearse } from './scripts/verify-recovery.mjs';
 import { sealDraft, unsealDraft } from './lib/adminDraftCrypto.ts';
 
 test('isolated restore preserves hidden articles, comments and private rows across all migrations', async () => {
@@ -27,4 +27,20 @@ test('isolated restore preserves hidden articles, comments and private rows acro
   await rehearse(app,encrypted);
   encrypted.operations[0].owner_id=crypto.randomUUID();
   await assert.rejects(rehearse(app,encrypted));
+});
+
+test('v20 restore retains matching profile and version',async()=>{
+  const date='2026-01-01T00:00:00Z';
+  const doc={title:'作品',author:'筆名',body:'本文',description:null,trip:null,authorMessage:null,
+    authorIndentMode:'raw',xHandle:'@abc',xUrl:'https://x.com/abc'};
+  const backup={
+    history:migrations,admin_users:[],comments:[],key_checks:[],drafts:[],operations:[],revisions:[],
+    article_events:[],legacy_copies:[],keyring:[],correction_backups:[],
+    novels:[{id:'1',title:doc.title,author:doc.author,body:doc.body,date,description:null,trip:null,author_message:null,
+      author_indent_mode:'raw',x_handle:'@abc',view_count:0,is_hidden:false,is_ryuseigai:false,trashed_at:null,revision:2,edition_no:1}],
+    editions:[{novel_id:'1',num:1,published:date,kind:'first',manuscript:doc,note:null,restricted:false,stamp:crypto.randomUUID()}]
+  };
+  await rehearse(backup,backup);
+  delete backup.novels[0].x_handle;
+  await assert.rejects(rehearse(backup,backup));
 });

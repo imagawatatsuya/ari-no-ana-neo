@@ -29,6 +29,8 @@ test('一括入力と下書きで境界線が一つだけ付き、原稿には�
   await expect(rule).toHaveCount(0);
   await area.fill(original);
   await expect(rule).toHaveCount(1);
+  // The divider renders before the asynchronous draft write is acknowledged.
+  await expect(page.getByText(/この端末に保存済み/)).toBeVisible();
   await page.reload();
   await expect(area).toHaveValue(original);
   await expect(rule).toHaveCount(1);

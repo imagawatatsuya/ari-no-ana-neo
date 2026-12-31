@@ -1,3 +1,4 @@
+import { reservedAuthor } from '../lib/authorProfile';
 import React, { useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { EditorHelp, AnnotationTools, editPreviewNote, type Revision } from './AnnotationTools';
@@ -77,6 +78,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
   }, leaveGuard, isSubmitting || clearing);
 
   const authorName = resolveAuthorName(name);
+  const isReserved = reservedAuthor(authorName);
   const countedBody = formatHeaderLength(body) ? annotationSummary(body) : body;
   const livePageCount = formatManuscriptPages(countedBody);
   const previewDate = formatDate(new Date().toISOString());
@@ -87,7 +89,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
     if (!title.trim()) next.title = 'タイトルは必須です。';
     if (!body.trim()) next.body = '本文は必須です。';
     setFieldErrors(next);
-    if (Object.keys(next).length > 0) {
+    if (isReserved || Object.keys(next).length > 0) {
       setFormMessage(null);
       setMode('input');
       return false;
@@ -375,12 +377,15 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
                   <input {...manuscriptInput}
                     type="text"
                     aria-label="名前"
+                    aria-invalid={isReserved}
+                    aria-describedby={isReserved ? "post-error-name" : undefined}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     maxLength={MAX_NAME}
                     placeholder="名無し"
                     style={{ width: '100%' }}
                   />
+                  {isReserved && <div id="post-error-name" role="alert">「管理人」は管理者専用の名前です。</div>}
                   <CharCount value={name} max={MAX_NAME} />
                 </td>
               </tr>

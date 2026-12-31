@@ -1,13 +1,13 @@
 import {diffLines} from 'diff';
 import type {DraftFields} from './adminDraftCrypto';
 
-export const labels={title:'タイトル',description:'副題',author:'作者',authorMessage:'作者メッセージ',authorIndentMode:'字下げ',body:'本文'};
+export const labels={title:'タイトル',description:'副題',author:'作者',xHandle:'Xアカウント名',xUrl:'プロフィールURL',authorMessage:'作者メッセージ',authorIndentMode:'字下げ',body:'本文'};
 export type Field=keyof DraftFields;
 type Change={field:Field;line:number;before:string;after:string;whole?:boolean};
 export function draftChanges(server:DraftFields,local:DraftFields) {
   const changes:Change[]=[];
   for(const field of Object.keys(labels) as Field[]){
-    const before=server[field],after=local[field];
+    const before=server[field]??'',after=local[field]??'';
     if(before===after) continue;
     if(field!=='body'){changes.push({field,line:1,before,after});continue;}
     const parts=diffLines(before,after,{maxEditLength:512,timeout:75});

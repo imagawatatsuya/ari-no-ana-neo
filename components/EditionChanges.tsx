@@ -1,7 +1,7 @@
 import { diffArrays } from 'diff';
 import type { AuthorIndentMode } from '../types';
 
-export const fields={title:'タイトル',description:'副題',author:'作者名',trip:'トリップ',authorMessage:'作者メッセージ',authorIndentMode:'字下げ',body:'本文・注釈'};
+export const fields={title:'タイトル',description:'副題',author:'作者名',xHandle:'Xアカウント名',xUrl:'プロフィールURL',trip:'トリップ',authorMessage:'作者メッセージ',authorIndentMode:'字下げ',body:'本文・注釈'};
 export type Field=keyof typeof fields;
 export type Doc=Record<Field,string> & {authorIndentMode:AuthorIndentMode};
 

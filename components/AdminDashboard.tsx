@@ -1,3 +1,4 @@
+import { ProfileInputs } from './AuthorProfile';
 import {EditionAdmin} from './EditionAdmin';
 import { ArticleProof, ProofToggle, ProofSelector, type ProofWidth } from './ArticleLayout';
 import {privateIndex,type NamedEntry} from '../lib/managedKeys';
@@ -18,7 +19,7 @@ import { NearbyPreview } from './NearbyPreview';
 import { PreviewReturnButton } from './PreviewReturnButton';
 
 type FilterTab = 'drafts' | 'all' | 'published' | 'hidden' | 'archive' | 'trash';
-type EditFields = Pick<Novel, 'title' | 'description' | 'authorMessage' | 'author' | 'body'>;
+type EditFields = Pick<Novel, 'title' | 'description' | 'authorMessage' | 'author' | 'body' | 'xHandle' | 'xUrl'>;
 // Only in this tab's memory, never in web storage. Release on explicit discard.
 type Interrupted = { original: Novel; fields: EditFields };
 const interrupted = new Map<string, Interrupted>();
@@ -321,7 +322,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setPage(Math.floor(novels.findIndex(item => item.id === n.id) / PAGE_SIZE) + 1);
     }
     setPreview(false); setHint('');
-    const value = { title: n.title, description: n.description || '', authorMessage: n.authorMessage || '', author: n.author, body: n.body };
+    const value = { title: n.title, description: n.description || '', authorMessage: n.authorMessage || '', author: n.author, xHandle: n.xHandle, xUrl: n.xUrl, body: n.body };
     setAwaitingRefresh(false); setEditNovel({ ...n });
     setMenuId(null); setFields(value); setOriginal(value); setError(''); setNotice(''); setRowNotice(null);
     setEditingId(n.id);
@@ -455,7 +456,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 running.current = true; setBusy(true); return true;
               }}
               unlock={() => { running.current = false; setBusy(false); }} novel={editNovel} patch={{
-              title: fields.title, body: fields.body, author: fields.author,
+              title: fields.title, body: fields.body, author: fields.author, xHandle: fields.xHandle, xUrl: fields.xUrl,
               description: fields.description || '', authorMessage: fields.authorMessage || '',
             }} onDone={async () => {
               if (latest.current.fields === fields && latest.current.editNovel === editNovel) completeCopy.current?.();
@@ -474,6 +475,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {(!preview || !onCorrected) && <>
       <label>タイトル<input {...manuscriptInput} ref={titleInput} type="text" value={fields.title} onChange={e => setFields({ ...fields, title: e.target.value })} /></label>
       <label>{onCorrected ? '作者名' : '名前'}<input {...manuscriptInput} type="text" value={fields.author} onChange={e => setFields({ ...fields, author: e.target.value })} /></label>
+      {onCorrected && <ProfileInputs value={fields} change={p=>setFields({...fields,...p})}/>}
       <details open={!onCorrected} className="draft-meta"><summary>副題・作者メッセージ{(fields.description||fields.authorMessage)?'（設定あり）':''}</summary>
       <label>副題<input {...manuscriptInput} type="text" maxLength={MAX_DESCRIPTION} value={fields.description || ''} onChange={e => setFields({ ...fields, description: e.target.value })} /></label>
       <label>作者からのメッセージ<textarea {...manuscriptInput} maxLength={MAX_AUTHOR_MESSAGE} value={fields.authorMessage || ''} onChange={e => setFields({ ...fields, authorMessage: e.target.value })} /></label>
@@ -537,7 +539,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         startEdit(n, true, true); setPreview(false); setAwaitingRefresh(false);
         const b = resume.original;
         setEditNovel(b);
-        setOriginal({ title:b.title, description:b.description || '', authorMessage:b.authorMessage || '', author:b.author, body:b.body });
+        setOriginal({ title:b.title, description:b.description || '', authorMessage:b.authorMessage || '', author:b.author, xHandle: b.xHandle, xUrl: b.xUrl, body:b.body });
         setFields(resume.fields); setRecoveryGeneration(v => v + 1);
         interrupted.delete(owner); setResume(undefined);
       }}>未保存の編集を再開</button>
@@ -554,10 +556,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       if (!canLeaveEdit()) return '現在の編集内容を保持しました。';
       setPreview(false); setHint('');
       if (editingId !== id) startEdit(n, true, true);
-      else { setEditNovel({ ...n }); setOriginal({ title: n.title, body: n.body, author: n.author,
+      else { setEditNovel({ ...n }); setOriginal({ title: n.title, body: n.body, author: n.author, xHandle: n.xHandle, xUrl: n.xUrl,
         description: n.description || '', authorMessage: n.authorMessage || '' }); }
       setRecoveryGeneration(v => v+1);
-      setFields({ title: snapshot.title, body: snapshot.body, author: snapshot.author,
+      setFields({ title: snapshot.title, body: snapshot.body, author: snapshot.author, xHandle: snapshot.xHandle, xUrl: snapshot.xUrl,
         description: snapshot.description, authorMessage: snapshot.authorMessage });
       requestAnimationFrame(() => titleInput.current?.focus());
       return null;

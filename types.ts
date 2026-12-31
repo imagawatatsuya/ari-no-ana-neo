@@ -38,6 +38,8 @@ export interface Novel extends NovelSummary {
   revision?: number;
   trashedAt?: string | null;
   description?: string; // 自由記述メッセージバー（作品ページ上部のグレー帯）
+  xHandle?: string;
+  xUrl?: string;
   authorMessage?: string; // 作者からのメッセージ本文
   body: string; // Raw text
   /** 投稿者の意図。旧投稿で未保存の場合は raw として扱う。 */

@@ -1,3 +1,4 @@
+import { AuthorName } from './AuthorProfile';
 import { manuscriptInput } from './ManuscriptEditor';
 import React,{useEffect,useRef,useState} from 'react';
 import {supabase} from '../services/supabaseClient';
@@ -105,11 +106,14 @@ export function EditionAdmin({novel,close,refresh}:{novel:Novel;close:()=>void;r
   {data&&!data.versions.length&&<p>公開版の記録はありません。</p>}
   {choice&&action?<><h3>{choice.prior&&label(choice.prior)+' → '}{label(choice.e)} · {date(choice.e)}</h3>
    {action==='compare'&&choice.prior?.doc?<Changes a={choice.prior.doc} b={choice.e.doc!}/>:
-    action==='read'||action==='compare'?<><h3>{choice.e.doc?.title}</h3><p>{choice.e.doc?.author}</p><pre>{choice.e.doc?.body}</pre></>:
+    action==='read'||action==='compare'?<><h3>{choice.e.doc?.title}</h3><p>{choice.e.doc && <AuthorName value={choice.e.doc}/>}</p><pre>{choice.e.doc?.body}</pre></>:
     <form onSubmit={apply}>
      <h3>{actions[action]}</h3><p>{warnings[action]}</p>
-     {action==='redact'?[...Object.keys(fields).filter(k=>k!=='authorIndentMode'),'note'].map(k=><label key={k}>{k==='note'?'改訂の説明':fields[k as Field]}<textarea {...manuscriptInput} name={k} rows={k==='body'?10:2} maxLength={k==='note'?200:undefined} defaultValue={k==='note'?choice.e.note??'':choice.e.doc?.[k as Field]??''}/></label>):
-      action==='restore'?<><h4>{choice.e.doc?.title}</h4><p>{choice.e.doc?.author}</p><pre>{choice.e.doc?.body}</pre></>:null}
+     {action==='redact' && choice.e.doc?.xHandle && <label>
+       <input type="checkbox" name="removeProfile" value="yes"/>この版からXプロフィール（{choice.e.doc.xHandle}）を削除
+     </label>}
+     {action==='redact'?[...Object.keys(fields).filter(k=>k!=='authorIndentMode' && k!=='xHandle' && k!=='xUrl'),'note'].map(k=><label key={k}>{k==='note'?'改訂の説明':fields[k as Field]}<textarea {...manuscriptInput} name={k} rows={k==='body'?10:2} maxLength={k==='note'?200:undefined} defaultValue={k==='note'?choice.e.note??'':choice.e.doc?.[k as Field]??''}/></label>):
+      action==='restore'?<><h4>{choice.e.doc?.title}</h4><p>{choice.e.doc && <AuthorName value={choice.e.doc}/>}</p><pre>{choice.e.doc?.body}</pre></>:null}
      <button type="button" disabled={busy} onClick={leave}>やめる</button>
      <button type="submit" className={action==='delete'||action==='purge'?'edition-danger':''} disabled={busy}
        onKeyDown={ev=>{if(ev.key==='Enter'&&(action==='delete'||action==='purge'))ev.preventDefault()}}>

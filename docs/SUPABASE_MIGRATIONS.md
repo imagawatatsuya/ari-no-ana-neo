@@ -32,6 +32,9 @@ SQLは [supabase/migrations](../supabase/migrations) にあります。対象の
 
 18. `20270102000000_managed_manuscripts.sql`
 19. 20270103000000_public_editions.sql
+20. 20270104000000_author_profiles.sql
+
+20の前後で暗号化控えを取得し、`--previous` と `--migration v19-v20` で照合します。新列 x_handle は全件 NULL で、既存版の本文・名義を変更しません。予約名の既存作品数・版数の警告を記録し、該当時は公開前に管理者が確認してください。暗号化下書きはDB上で検索できないため公開時に名義を確認します。旧画面からの書き込みを止め、同じ保守時間内に画面を更新します。`--latest` と下記の検査を通してください。
 
 19の直前に18の取得SQLで暗号化控えを保全。適用後は最新の取得SQLと --previous および --migration v18-v19 で照合してください。公開中の作品だけを記録開始版として登録します。
 
@@ -45,7 +48,7 @@ SQLは [supabase/migrations](../supabase/migrations) にあります。対象の
 select version from private.app_migrations order by version;
 select public.security_health() as security_ok,
        public.correction_schema_ready() as correction_ok,
-       public.editorial_schema_ready_v19() as editorial_ok;
+       public.editorial_schema_ready_v20() as editorial_ok;
 ```
 
 **15までの適用履歴と三つのtrueを確認します。** 11にも同名の準備確認関数があるため、真偽値だけで13の適用を判断できません。履歴が不足する場合や基準が一致しない場合は配信を止め、差分を調べます。基準の上書きや移行の再実行で解消しないでください。
