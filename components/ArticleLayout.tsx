@@ -38,9 +38,9 @@ export function ProofSelector({ layout, setLayout }: { layout: ProofWidth; setLa
         </select>;
 }
 
-export function ArticleProof({ layout, ...props }: Props & { layout: ProofWidth }) {
+export function ArticleProof({ layout, children, ...props }: Props & { layout: ProofWidth; children?: React.ReactNode }) {
   return <div className="draft-proof" data-layout={layout}>
-    <div className="site-shell proof-page"><ArticleLayout {...props} preview /></div>
+    <div className="site-shell proof-page"><ArticleLayout {...props} preview />{children}</div>
   </div>;
 }
 

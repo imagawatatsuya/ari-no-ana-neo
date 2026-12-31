@@ -1,4 +1,4 @@
-import { AuthorName } from './AuthorProfile';
+import { AuthorInfo } from './AuthorProfile';
 import {useReaderEditions} from './Editions';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Novel, Comment, ReaderIndentMode } from '../types';
@@ -88,7 +88,6 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
   },[bookmarkFeedback]);
   const [bookmarkResumeMessage, setBookmarkResumeMessage] = useState('');
   const { highlightedId, successMessage, onPostSuccess } = useCommentPostFeedback(comments);
-  const authorMessage = novel.authorMessage?.trim() ?? '';
 
   useEffect(() => {
     setBookmarkState({
@@ -311,17 +310,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
       <div className="article-date" style={{ textAlign: 'right' }}>{formatDate(novel.date)} 公開</div>
       {editions.link}
 
-      {/* 作者情報とメッセージ */}
-      <div style={{ padding: '4px 8px', fontSize: 16 }}>
-        <b>■作者</b>
-        <div style={{ marginLeft: '3%' }}><AuthorName value={novel}/></div>
-        {authorMessage && (
-          <div style={{ marginTop: 8 }}>
-            <b>■メッセージ</b>
-            <div style={{ marginLeft: '3%', whiteSpace: 'pre-wrap' }}>{authorMessage}</div>
-          </div>
-        )}
-      </div>
+      <AuthorInfo value={novel} />
 
       {/* POINT ボックス */}
       <div className="point-box">

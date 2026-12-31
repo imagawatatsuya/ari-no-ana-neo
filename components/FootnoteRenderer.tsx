@@ -1530,6 +1530,30 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     return () => { cancelAnimationFrame(frame); cancelAnimationFrame(second); window.clearTimeout(retry); };
   }, [previewPosition, content, open, wide, footnotes, margins]);
 
+  const touch = useRef(false);
+  const lastTap = useRef<{ target: EventTarget; time: number; x: number; y: number } | null>(null);
+  const editText = onPreviewEdit ? (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target as Element;
+    if (target.closest('a,button,rt,rp,.margin-source,input,textarea')) return;
+    const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null; caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null };
+    const range = doc.caretRangeFromPoint?.(event.clientX, event.clientY);
+    const point = range ? { node: range.startContainer, offset: range.startOffset } : (() => {
+      const p = doc.caretPositionFromPoint?.(event.clientX, event.clientY);
+      return p ? { node: p.offsetNode, offset: p.offset } : null;
+    })();
+    if (!point || point.node.nodeType !== Node.TEXT_NODE) return;
+    const walker = document.createTreeWalker(event.currentTarget, NodeFilter.SHOW_TEXT);
+    let displayed = '', position = -1;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement?.closest('rt,rp,button,sup')) continue;
+      if (node === point.node) position = displayed.length + point.offset;
+      displayed += node.textContent ?? '';
+    }
+    if (position < 0) return;
+    const offsets = previewOffsets(content, displayed);
+    if (offsets && offsets[position] !== undefined) onPreviewEdit(offsets[position]);
+  } : undefined;
+
   return (
     <div ref={root} className={margins.length ? 'footnote-container has-margins' : 'footnote-container'}>
       {preview && wideRuby && <div className="annotation-warnings" role="status">長いルビを上下に分けて表示しています。必要に応じて読みのまとまりごとにルビを付けてください。</div>}
@@ -1546,27 +1570,22 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
           </div>}
         </li>)}</ul>
       </div>}
-      <div className="article-paragraphs" onDoubleClick={onPreviewEdit ? event => {
-        const target = event.target as Element;
-        if (target.closest('a,button,rt,rp,.margin-source,input,textarea')) return;
-        const doc = document as Document & { caretRangeFromPoint?: (x: number, y: number) => Range | null; caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null };
-        const range = doc.caretRangeFromPoint?.(event.clientX, event.clientY);
-        const point = range ? { node: range.startContainer, offset: range.startOffset } : (() => {
-          const p = doc.caretPositionFromPoint?.(event.clientX, event.clientY);
-          return p ? { node: p.offsetNode, offset: p.offset } : null;
-        })();
-        if (!point || point.node.nodeType !== Node.TEXT_NODE) return;
-        const walker = document.createTreeWalker(event.currentTarget, NodeFilter.SHOW_TEXT);
-        let displayed = '', position = -1;
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          if (node.parentElement?.closest('rt,rp,button,sup')) continue;
-          if (node === point.node) position = displayed.length + point.offset;
-          displayed += node.textContent ?? '';
-        }
-        if (position < 0) return;
-        const offsets = previewOffsets(content, displayed);
-        if (offsets && offsets[position] !== undefined) onPreviewEdit(offsets[position]);
-      } : undefined}>
+      <div className="article-paragraphs" onDoubleClick={editText}
+        onPointerDown={onPreviewEdit ? event => {
+          touch.current = event.pointerType === 'touch' && event.isPrimary;
+          if (!touch.current) lastTap.current = null;
+        } : undefined}
+        onClick={editText ? event => {
+          // Mobile WebKit can send two single clicks without a dblclick.
+          if (!touch.current || event.detail !== 1) return;
+          const previous = lastTap.current;
+          const { target, clientX: x, clientY: y, timeStamp: time } = event;
+          if (previous && previous.target === target && time - previous.time < 350 &&
+              Math.hypot(x - previous.x, y - previous.y) < 20) {
+            lastTap.current = null;
+            editText(event);
+          } else lastTap.current = { target, x, y, time };
+        } : undefined}>
         {bodyNodes}
       </div>
 

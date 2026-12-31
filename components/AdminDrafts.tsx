@@ -1,5 +1,5 @@
 import { profileError } from '../lib/authorProfile';
-import { AuthorName, ProfileInputs } from './AuthorProfile';
+import { AuthorName, AuthorInfo, ProfileInputs } from './AuthorProfile';
 import {legacyRecovery} from '../lib/legacyRecovery';
 import { exportRescue, importRescue, rescueLimit } from '../lib/draftRescue';
 import { DraftLibrary } from './DraftLibrary';
@@ -514,8 +514,9 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
   }, [unlocked, dirty, busy, composing, confirm, fields, current, saveFailed, recovering]);
   const prepare = () => void run(async valid => {
     if (current?.publishedId) return;
-    if (profileError(fields)) throw new Error(profileError(fields));
-    if (!fields.title.trim() || !fields.body.trim() || !fields.author.trim()) throw new Error('タイトル、本文、作者名を入力してください。');
+    const error = profileError(fields) || ((!fields.title.trim() || !fields.body.trim() || !fields.author.trim())
+      ? 'タイトル、本文、作者名を入力してください。' : '');
+    if (error) { setMessage(error); return; }
     const next = dirty || !current ? await save(valid) : current;
     if (next && valid()) { if (!preview) previewReturn.capture(); setConfirm(true); setPreview(true); }
   });
@@ -799,7 +800,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       </div>
       <div className="draft-state" hidden={compact&&!editing} data-error={saveFailed||backupFailed}>
     <p role={saveFailed||backupFailed?"alert":"status"}>{message} {dirty && (busy ? '処理中…' : '未保存の変更があります。')}
-      {saveFailed && dirty && !busy && ' 自動保存を一時停止しました。「保存」で再試行してください。'}</p>
+      {saveFailed && dirty && !busy && ' 自動保存を一時停止しました。「下書き保存」で再試行してください。'}</p>
     {backup && <p role="status">{backup}</p>}
     {dirty && (backupFailed || saveFailed) && <div role="group" aria-label="原稿の救出">
       <button disabled={busy || uncertain} onClick={()=>void preserve()}>退避を再試行</button>
@@ -851,7 +852,9 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
         </ManuscriptEditor></AnnotationTools>}
       {preview && <ArticleProof layout={layout} title={fields.title} description={fields.description} content={fields.body} preview indentMode="author" authorIndentMode={fields.authorIndentMode}
             previewPosition={previewReturn.previewPosition} onPreviewEdit={uncertain || busy ? undefined : returnToEdit}
-            onEditNote={busy || uncertain ? undefined : target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />}
+            onEditNote={busy || uncertain ? undefined : target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }}>
+          <AuthorInfo value={fields} preview />
+        </ArticleProof>}
       {!preview && <NearbyPreview area={area} pointer={previewReturn.pointer} disabled={(busy && !autosaving) || uncertain} onPreview={() => { previewReturn.capture(); setPreview(true); setConfirm(false); }} />}
       {preview && !uncertain && <PreviewReturnButton footer disabled={busy} onReturn={() => returnToEdit()} />}
       {current && <button disabled={busy} onClick={() => void run(async valid => {

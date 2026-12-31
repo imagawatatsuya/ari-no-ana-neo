@@ -1,4 +1,4 @@
-import { ProfileInputs } from './AuthorProfile';
+import { AuthorInfo, ProfileInputs } from './AuthorProfile';
 import {EditionAdmin} from './EditionAdmin';
 import { ArticleProof, ProofToggle, ProofSelector, type ProofWidth } from './ArticleLayout';
 import {privateIndex,type NamedEntry} from '../lib/managedKeys';
@@ -484,7 +484,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         content={fields.body} indentMode="author" authorIndentMode={editNovel?.authorIndentMode}
         previewPosition={previewReturn.previewPosition} footnoteMode={footnoteMode}
         onPreviewEdit={directEdit && !busy && !awaitingRefresh ? returnToEdit : undefined}
-        onEditNote={busy || awaitingRefresh ? undefined : target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }} />
+        onEditNote={busy || awaitingRefresh ? undefined : target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }}>
+          <AuthorInfo value={fields} preview />
+        </ArticleProof>
         : preview ? <FootnoteRenderer content={fields.body} preview indentMode="author" authorIndentMode={novels.find(n => n.id === editingId)?.authorIndentMode} formatBody={formatReaderBody}
         previewPosition={previewReturn.previewPosition}
         onPreviewEdit={directEdit ? returnToEdit : undefined}

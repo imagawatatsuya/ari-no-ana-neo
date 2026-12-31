@@ -36,6 +36,7 @@ for(const [sample,story] of Object.entries(samples)) for(const width of [390,136
     const title=sample==='article'?'一枚の観測':'十二人目のあとで';
     await reader.goto('http://127.0.0.1:5179/');
     await expect(reader.locator('.entry-title-link').first()).toBeVisible();
+    await reader.waitForFunction(()=>JSON.parse(localStorage.getItem('bunsho_novels_v2') || '[]')?.length > 0);
     await reader.evaluate(({title,story})=>{
       const key='bunsho_novels_v2';
       const novels=JSON.parse(localStorage.getItem(key)!);
