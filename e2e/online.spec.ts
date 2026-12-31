@@ -386,10 +386,16 @@ for (const width of [390,1366]) test('delayed correction and failed refresh ' + 
 });
 
 
-for (const scenario of ['publish','autosave',375,1366] as const) test(
+for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','new','stale','same','active','lostCreate','trash','published'] as const) test(
+  typeof scenario === 'string' && scenario !== 'publish' && scenario !== 'autosave' ? '原稿の自動復旧と施錠 '+scenario :
   typeof scenario === 'number' ? '管理者プレビューとX入力中の自動保存 '+scenario :
   scenario === 'autosave' ? '自動保存の応答待ちでも入力と再プレビュー位置を保持する' : '管理者原稿の退避・競合・移動と公開結果の照合', async ({ page }) => {
   const autosave = scenario === 'autosave';
+  let denied = false, dialogs = 0;
+  if (scenario === 'resume375') {
+    await page.setViewportSize({width:375,height:667});
+    await page.emulateMedia({colorScheme:'dark'});
+  } else if (scenario === 'resume1366') await page.setViewportSize({width:1366,height:850});
   if (typeof scenario === 'number') {
     await page.setViewportSize({width:scenario,height:scenario===375?667:850});
     await page.emulateMedia({colorScheme:scenario===375?'dark':'light'});
@@ -403,7 +409,7 @@ for (const scenario of ['publish','autosave',375,1366] as const) test(
   let lost = '';
   let retryId = '';
   let attempts = 0;
-  page.on('dialog', d => d.accept());
+  page.on('dialog', d => {dialogs++;void d.accept();});
   await page.context().route('http://127.0.0.1:54329/**', async route => {
     const url = new URL(route.request().url());
     if(url.pathname.endsWith('/rpc/admin_manuscript_key'))return route.fulfill({json:'a'.repeat(64)});
@@ -422,7 +428,7 @@ for (const scenario of ['publish','autosave',375,1366] as const) test(
       const reply = (json: unknown) => route.fulfill({ json });
       switch (a.action) {
         case 'key_register': check = a.encrypted_body; return reply({ ciphertext: check });
-        case 'key_check': return reply(check ? { ciphertext: check } : null);
+        case 'key_check': if(denied)return route.fulfill({status:403,json:{code:'42501'}}); return reply(check ? { ciphertext: check } : null);
         case 'list': return reply([...(saved ? [saved] : []), { id: 'broken', label: 'invalid', revision: 1 }]);
         case 'history': return reply(Array.from({length:10},(_,i)=>({revision:10-i,savedAt:'2026-01-01'})));
         case 'revision': return oldest && a.restore_revision === 1 ? reply({body:oldest}) : route.abort();
@@ -432,6 +438,7 @@ for (const scenario of ['publish','autosave',375,1366] as const) test(
           if (a.action==='autosave') await delaySave?.();
           if (fail) return route.fulfill({ status: 403, json: { message: 'denied' } });
           saved = { id: a.draft_id, label: a.encrypted_label, body: a.encrypted_body, revision: (saved?.revision ?? 0)+1 };
+          if (scenario==='lostCreate' && saved.revision===1) return route.abort();
           if (saved.revision === 1) oldest = saved.body;
           else oldest = '';
           return reply(saved);
@@ -461,10 +468,100 @@ for (const scenario of ['publish','autosave',375,1366] as const) test(
   };
   await button('＋ 新しい原稿').click();
   await unlock();
-  await expect(button(scenario===375?'‹ 原稿一覧':'履歴から救出')).toBeVisible();
+  await expect(button(scenario===375||scenario==='resume375'?'‹ 原稿一覧':'履歴から救出')).toBeVisible();
   const body = page.locator('.admin-drafts textarea[aria-label="本文"]');
   await page.getByLabel('タイトル', { exact: true }).fill('合成原稿');
   await page.getByLabel('作者名', { exact: true }).fill('合成作者');
+  if (typeof scenario === 'string' && scenario !== 'publish' && !autosave) {
+    const visibility = (hidden:boolean) => page.evaluate(hidden=>{
+      Object.defineProperty(document,'hidden',{configurable:true,value:hidden});
+      document.dispatchEvent(new Event('visibilitychange'));
+    },hidden);
+    const state = page.locator('.draft-state');
+    const lock = button('施錠する');
+    const reopen = button('原稿を開く');
+    if (scenario!=='new' && scenario!=='lostCreate') {
+      await body.fill('架空の初稿');
+      await button('下書き保存').click();
+      await expect(state).toContainText('保存済み');
+    }
+    const text = scenario==='same'?'架空の初稿':'未保存の追記';
+    await body.fill('編集途中');
+    await body.fill(text);
+    await expect(state).toContainText('端末に暗号化して退避済み');
+    if (scenario==='lostCreate') {
+      await button('下書き保存').click();
+      await expect(state).toContainText('自動保存を一時停止');
+    }
+    if (scenario==='active') {
+      const other = await page.context().newPage();
+      await other.goto('/admin?draft=new');
+      await expect(other.getByRole('button',{name:'内容を比較'})).toBeVisible();
+      await expect(other.locator('.admin-drafts textarea[aria-label="本文"]')).toHaveValue('');
+      await other.close();
+      return;
+    }
+    if (scenario==='resume375'||scenario==='resume1366') {
+      await body.focus();
+      await body.evaluate((el:HTMLTextAreaElement)=>el.setSelectionRange(1,3));
+      await visibility(true);
+      await expect(body).toBeHidden();
+      await visibility(false);
+      await expect(body).toHaveValue(text);
+      await expect(body).toBeFocused();
+      expect(await body.evaluate((el:HTMLTextAreaElement)=>[el.selectionStart,el.selectionEnd])).toEqual([1,3]);
+      await button('プレビュー').click();
+      await visibility(true);
+      await expect(page.locator('.draft-proof')).toBeHidden();
+      await visibility(false);
+      await expect(page.locator('.draft-proof')).toBeVisible();
+      await button('← 編集に戻る').first().click();
+      await visibility(true);
+      await page.clock.setFixedTime(new Date(Date.now()+31*60000));
+      await visibility(false);
+      await expect(reopen).toBeVisible();
+    } else {
+      await lock.click();
+      if (scenario==='stale') saved!.revision++;
+      if (scenario==='trash') saved!.trashedAt = '2026-01-01';
+      if (scenario==='published') Object.assign(saved!,{publishedId:'published'});
+    }
+    await reopen.click();
+    if (scenario==='stale'||scenario==='trash'||scenario==='published') {
+      if (scenario!=='stale') await button('内容を比較').click();
+      await expect(page.locator('.draft-compare')).toContainText(text);
+      await expect(page.getByText(/元の原稿を変更せず/)).toBeVisible();
+      await expect(button('新しい下書きとして復旧')).toHaveCount(0);
+      expect(saved?.revision).toBe(scenario==='stale'?2:1);
+      return;
+    }
+    await expect(body).toHaveValue(text);
+    await expect(button('内容を比較')).toHaveCount(0);
+    if (scenario==='same'||scenario==='lostCreate') {
+      await expect(state).toContainText('保存済みの原稿');
+      await page.waitForTimeout(5500);
+      expect(saved?.revision).toBe(1);
+      return;
+    }
+    await expect(state).toContainText('復旧しました');
+    await expect.poll(()=>saved?.revision,{timeout:15000}).toBe(scenario==='new'?1:2);
+    await expect(state).toContainText('保存済み');
+    expect(dialogs).toBe(0);
+    expect(saved?.body).not.toContain(text);
+    if (scenario==='new') return;
+    await page.getByText('復旧前と比較',{exact:true}).click();
+    await expect(page.locator('.draft-compare')).toContainText('架空の初稿');
+    await button('復旧前に戻す').click();
+    await expect(body).toHaveValue('架空の初稿');
+    await button('復元を取り消す').click();
+    await expect(body).toHaveValue(text);
+    await visibility(true);
+    denied=true;
+    await visibility(false);
+    await expect(reopen).toBeVisible();
+    await expect(body).toHaveCount(0);
+    return;
+  }
   if (typeof scenario === 'number') {
     const info = page.locator('.proof-page .author-info');
     const back = button('← 編集に戻る').first();
@@ -502,7 +599,11 @@ for (const scenario of ['publish','autosave',375,1366] as const) test(
     await link.click();
     const tab = await popup;
     await expect(tab).toHaveURL('https://x.com/Ab_c');
+    await expect(tab.locator('body')).toContainText('fixture');
     await tab.close();
+    await page.bringToFront();
+    await expect(info).toBeVisible();
+    await expect(info).toContainText('合成作者（@Ab_c）');
     await expect.poll(()=>saved?.revision,{timeout:15000}).toBe(2);
     expect(attempts).toBe(0);
     await back.click();

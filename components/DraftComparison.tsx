@@ -6,7 +6,7 @@ function display(field:Field,value:string){
   if(field==='authorIndentMode') return value==='jisage'?'自動字下げあり':value==='raw'?'原文のまま':'自動字下げなし';
   return value || '（なし）';
 }
-export function Comparison({local,server,base}:{base?:DraftFields;local:DraftFields;server?:DraftFields}){
+export function Comparison({local,server,base,referenceLabel='サーバーの原稿'}:{referenceLabel?:string;base?:DraftFields;local:DraftFields;server?:DraftFields}){
   const [original,setOriginal]=useState(false);
   const [full,setFull]=useState(false);
   const [index,setIndex]=useState(0);
@@ -19,7 +19,7 @@ export function Comparison({local,server,base}:{base?:DraftFields;local:DraftFie
   function pane(fields:DraftFields,old:boolean){
     const all=full||!change;
     return <div key={String(old)+pos+all+original}>
-      <strong>{old?(original?'編集元の保存版':'サーバーの原稿'):'手元の原稿'}</strong>
+      <strong>{old?(original?'編集元の保存版':referenceLabel):'手元の原稿'}</strong>
       <div className="compare-scroll" tabIndex={0}>{(all?Object.keys(labels) as Field[]:[change.field]).map(field=>{
         const text=display(field,all?fields[field]??'':old?change.before:change.after);
         return <div key={field}><small>{labels[field]}</small>

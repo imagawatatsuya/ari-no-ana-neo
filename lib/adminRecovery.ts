@@ -3,7 +3,7 @@ import { journal, type RecordVersion } from './draftJournal';
 
 export type Current = { id: string; revision: number; publishedId: string | null };
 export type RecoveryKind = 'editing' | 'history' | 'original' | 'conflict' | 'proposal';
-export type Snapshot = { kind?: RecoveryKind; sourceId?: string; sourceRevision?: number; fields: DraftFields; current: Current | null; generation: number };
+export type Snapshot = { createId?: string; kind?: RecoveryKind; sourceId?: string; sourceRevision?: number; fields: DraftFields; current: Current | null; generation: number };
 type Sealed = RecordVersion & { ciphertext: string };
 const records = journal<Sealed>('ari-admin-recovery-v1');
 const memory = new Map<string, Sealed>();
@@ -82,8 +82,8 @@ export async function removeRecovery(row: Sealed) {
 
 // One independent slot per editing session, never shared with a duplicated tab.
 // Serialize writes and cleanup. A superseded queued snapshot need not be sealed.
-export function recoveryWriter<T = Snapshot>(owner: string, store = records) {
-  const id = owner + ':' + crypto.randomUUID();
+export function recoveryWriter<T = Snapshot>(owner: string, store = records, beforeRecovery = false) {
+  const id = owner + (beforeRecovery ? ':before:' : ':') + crypto.randomUUID();
   let tail = Promise.resolve();
   let sequence = 0;
   let stored: string | null = null;
@@ -105,6 +105,7 @@ export function recoveryWriter<T = Snapshot>(owner: string, store = records) {
     return job;
   }
   return {
+    id,
     flush: () => tail,
     leaving() {
       leaving = true;
