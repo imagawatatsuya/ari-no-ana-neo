@@ -1,4 +1,5 @@
 import {checkFootnoteHit,longFootnote} from './footnote-hit';
+import {checkMarginReturn,marginReturnSample} from './margin-return';
 import {checkEarlyReturn} from './early-note-return';
 import { expect, test, webkit, type Page } from 'playwright/test';
 import {emptyDraft,sealManaged} from '../lib/adminDraftCrypto';
@@ -565,5 +566,13 @@ if(process.env.ARI_EDITOR_OUT)test('単体エディタ 長い脚注を読んで�
   const requests=await openStandalone(page,'脚注の確認',longFootnote);
   await page.getByRole('button',{name:'プレビュー',exact:true}).click();
   await checkFootnoteHit(page);
+  expect(requests).toEqual([]);
+});
+
+if(process.env.ARI_EDITOR_OUT) test('単体エディタ 傍注の復帰は参照元が見えないときだけ末尾に表示する',async({page})=>{
+  await page.setViewportSize({width:1600,height:720});
+  const requests=await openStandalone(page,'傍注の復帰試験',marginReturnSample);
+  await page.getByRole('button',{name:'プレビュー',exact:true}).click();
+  await checkMarginReturn(page);
   expect(requests).toEqual([]);
 });

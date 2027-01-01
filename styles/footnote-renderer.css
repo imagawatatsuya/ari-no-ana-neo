@@ -173,7 +173,9 @@
   white-space: nowrap;
   align-items: flex-start;
 }
-.note-current .note-return-tail, .margin-rail aside:focus-within .note-return-tail {
+.footnote-list .note-current .note-return-tail,
+.margin-rail aside[data-return-needed] .note-return-tail,
+.margin-rail .note-return-tail:focus {
   display: inline-flex;
 }
 .margin-layer .margin-close {

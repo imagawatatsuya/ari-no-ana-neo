@@ -614,6 +614,55 @@ function MarginRail({ notes, onVisibility, onEdit, onReturn, activeIndex, format
   onEdit?: (key: string, element?: HTMLElement, x?: number, y?: number, index?: number) => void;
 }) {
   const rail = useRef<HTMLDivElement>(null);
+  const [returnIndex, setReturnIndex] = useState<number | null>(null);
+  React.useLayoutEffect(() => {
+    if (activeIndex === null) {
+      setReturnIndex(null);
+      return;
+    }
+    const column = rail.current!;
+    const container = column.parentElement!;
+    const anchor = container.querySelector<HTMLElement>(`.margin-source[data-margin-index="${activeIndex}"] .margin-anchor`);
+    if (!anchor) {
+      setReturnIndex(null);
+      return;
+    }
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const rect = anchor.getBoundingClientRect();
+      // Hit-test the marker, not just its bounding box: the reading toolbar,
+      // split preview's scrollport or another overlay can cover the origin.
+      const visible = rect.width > 0 && rect.height > 0 &&
+        anchor.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+      setReturnIndex(column.offsetWidth > 0 && !visible ? activeIndex : null);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    const viewport = window.visualViewport;
+    const observer = new ResizeObserver(schedule);
+    observer.observe(anchor);
+    observer.observe(container);
+    observer.observe(column);
+    const toolbar = document.querySelector('.reader-top-nav');
+    if (toolbar) observer.observe(toolbar);
+    window.addEventListener('scroll', schedule, true);
+    window.addEventListener('resize', schedule);
+    viewport?.addEventListener('scroll', schedule);
+    viewport?.addEventListener('resize', schedule);
+    document.fonts.addEventListener('loadingdone', schedule);
+    update();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener('scroll', schedule, true);
+      window.removeEventListener('resize', schedule);
+      viewport?.removeEventListener('scroll', schedule);
+      viewport?.removeEventListener('resize', schedule);
+      document.fonts.removeEventListener('loadingdone', schedule);
+    };
+  }, [activeIndex, notes]);
   React.useLayoutEffect(() => {
     const column = rail.current!;
     const container = column.parentElement!;
@@ -646,7 +695,7 @@ function MarginRail({ notes, onVisibility, onEdit, onReturn, activeIndex, format
     };
   }, [notes, onVisibility, formatted]);
   return <div className="margin-rail" ref={rail}>
-    {notes.map(note => <aside key={note.index} data-margin-index={note.index} className={activeIndex === note.index ? 'note-current' : undefined} role="note" tabIndex={-1} aria-label={`傍注 ${note.index} ${note.label}`}>
+    {notes.map(note => <aside key={note.index} data-margin-index={note.index} className={activeIndex === note.index ? 'note-current' : undefined} data-return-needed={activeIndex === note.index && returnIndex === note.index ? '' : undefined} role="note" tabIndex={-1} aria-label={`傍注 ${note.index} ${note.label}`}>
       <button className="note-return note-return-heading" type="button" aria-label={`傍注 ${note.index}、${note.label} の本文に戻る`}
         title="本文に戻る" onClick={() => onReturn(note.index)}><span className="note-marker">※{note.index}</span><span className="note-caption">{note.label}</span></button>
       {onEdit && <button className="note-edit-control" type="button" title="傍注を編集"
@@ -714,7 +763,10 @@ function MarginLayer({ current, dismiss, close, switching, onEdit, formatted }: 
       const viewBottom = viewTop + (viewport?.height ?? window.innerHeight);
       const style = getComputedStyle(element);
       const top = Math.max(viewTop + (parseFloat(style.scrollPaddingTop) || 0), page ? 0 : bounds.top);
-      let bottom = Math.min(viewBottom, page ? viewBottom : bounds.bottom);
+      // Reader-only fixed bottom controls are outside the readable viewport.
+      // The standalone editor has no such inset, so its geometry is unchanged.
+      const dockInset = page ? parseFloat(style.getPropertyValue('--reader-resume-height')) || 0 : 0;
+      let bottom = Math.min(viewBottom - dockInset, page ? viewBottom : bounds.bottom);
       const actions = anchor.closest('.post-form')?.querySelector<HTMLElement>('.post-form-actions');
       if (actions && getComputedStyle(actions).position === 'fixed') {
         bottom = Math.min(bottom, actions.getBoundingClientRect().top);
@@ -723,7 +775,11 @@ function MarginLayer({ current, dismiss, close, switching, onEdit, formatted }: 
       const gap = Math.ceil(line * .35);
       const height = bottom - top;
       // Leave room for the source and surrounding lines even for a long note.
-      element.style.maxHeight = Math.max(3 * line, Math.min(height * .5, height - 5 * line - 2 * gap)) + 'px';
+      const preferredHeight = Math.max(3 * line, Math.min(height * .5, height - 5 * line - 2 * gap));
+      // At large text sizes the dock may leave less than three full lines.
+      // Keep the note scrollable within the available space after its source.
+      const available = Math.max(0, height - anchor.getBoundingClientRect().height - 2 * gap);
+      element.style.maxHeight = (dockInset > 0 ? Math.min(preferredHeight, available) : preferredHeight) + 'px';
       // The baseline of an inline button stays put. Its bottom margin expands
       // this exact line box, including when the rest of the paragraph wraps.
       const size = element.offsetHeight;
@@ -767,6 +823,8 @@ function MarginLayer({ current, dismiss, close, switching, onEdit, formatted }: 
     observer.observe(element);
     observer.observe(anchor);
     if (!page) observer.observe(area);
+    const dock = document.querySelector('.reader-bookmark-dock');
+    if (dock && page) observer.observe(dock);
     window.addEventListener('resize', resize);
     viewport?.addEventListener('resize', resize);
     document.fonts.addEventListener('loadingdone', resize);
@@ -896,7 +954,8 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
       const viewTop = viewport?.offsetTop ?? 0;
       const top = viewTop + 8 + (parseFloat(getComputedStyle(tip).scrollPaddingTop) || 0);
       const width = Math.max(0, (viewport?.width ?? innerWidth) - 16);
-      const bottom = viewTop + (viewport?.height ?? innerHeight) - 8;
+      const dockInset = parseFloat(getComputedStyle(tip).getPropertyValue('--reader-resume-height')) || 0;
+      const bottom = viewTop + (viewport?.height ?? innerHeight) - 8 - dockInset;
       const aboveEnd = Math.min(bottom, anchor.top - 6);
       const belowStart = Math.max(top, anchor.bottom + 6);
       const above = Math.max(0, Math.floor(aboveEnd - top));
@@ -911,11 +970,15 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     };
     place();
     highlight(tip.querySelector('.footnote-tooltip-body'));
+    const dock = document.querySelector('.reader-bookmark-dock');
+    const observer = dock ? new ResizeObserver(place) : null;
+    if (dock) observer?.observe(dock);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     viewport?.addEventListener('resize', place);
     viewport?.addEventListener('scroll', place);
     return () => {
+      observer?.disconnect();
       source?.classList.remove('note-source-active');
       activeTooltip.anchor.classList.remove('note-source-active');
       window.removeEventListener('resize', place);
