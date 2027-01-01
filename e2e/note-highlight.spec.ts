@@ -15,6 +15,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.goto('/');
         await page.locator('.entry-title-link').first().waitFor();
+        // The seed is persisted in an effect after the list has rendered.
+        await page.waitForFunction(() => JSON.parse(localStorage.getItem('bunsho_novels_v2') || '[]').length > 0);
         await page.evaluate(body => {
           const key = 'bunsho_novels_v2';
           const rows = JSON.parse(localStorage.getItem(key)!);

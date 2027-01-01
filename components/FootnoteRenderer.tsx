@@ -893,9 +893,10 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
     const place = () => {
       const anchor = activeTooltip.anchor.getBoundingClientRect();
       const left = (viewport?.offsetLeft ?? 0) + 8;
-      const top = (viewport?.offsetTop ?? 0) + 8;
+      const viewTop = viewport?.offsetTop ?? 0;
+      const top = viewTop + 8 + (parseFloat(getComputedStyle(tip).scrollPaddingTop) || 0);
       const width = Math.max(0, (viewport?.width ?? innerWidth) - 16);
-      const bottom = top + Math.max(0, (viewport?.height ?? innerHeight) - 16);
+      const bottom = viewTop + (viewport?.height ?? innerHeight) - 8;
       const aboveEnd = Math.min(bottom, anchor.top - 6);
       const belowStart = Math.max(top, anchor.bottom + 6);
       const above = Math.max(0, Math.floor(aboveEnd - top));
@@ -966,7 +967,10 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
       setActiveTooltip(null);
       const target = document.getElementById(`footnote-${footnoteIndex}`);
       jumpToNote(target);
-      if (e.detail === 0) target?.querySelector<HTMLElement>('.note-return-heading')?.focus({ preventScroll: true });
+      const heading = target?.querySelector<HTMLElement>('.note-return-heading');
+      // A long note can extend above the reading area even when centered.
+      heading?.scrollIntoView({block:'nearest', behavior:'instant'});
+      if (e.detail === 0) heading?.focus({ preventScroll: true });
     }
   }, [footnoteMode, clearHover]);
   const handleFootnoteReturn = useCallback((event: React.MouseEvent, footnoteIndex: number) => {

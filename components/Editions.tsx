@@ -48,7 +48,9 @@ export function useReaderEditions(novel:Novel){
  const versions=!isHidden&&history?.id===id&&history.archive===!!isRyuseigai&&history.data.current===edition?history.data.versions:[];
  const current=versions.find(e=>e.num===edition);
  const url=editionPath(id,!!isRyuseigai);
- const link=edition&&!isHidden?<a className="edition-link" href={url+'/history'}>第{edition}版 · 版の履歴</a>:null;
+ const link=edition&&!isHidden?<a className="edition-link" href={url+'/history'} aria-label={`第${edition}版 · 版の履歴`}>
+   <span className="edition-number">第{edition}版</span><span className="edition-separator"> · 版の</span><span className="edition-history">履歴</span>
+ </a>:null;
  return {link,updated:current?.kind==='edit'?date(current)+' 改訂':null,
    comment:(num?:number)=>!num?<span>対象版不明</span>:versions.some(e=>e.num===num)?
      <a href={url+'/v/'+num} target="_blank" rel="noreferrer">第{num}版への感想（別タブ）</a>:<span>第{num}版への感想</span>};

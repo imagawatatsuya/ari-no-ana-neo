@@ -1349,7 +1349,6 @@ const App: React.FC = () => {
                 onComment={handleComment}
                 footnoteMode={footnoteMode}
                 indentMode={readerIndentMode}
-                onIndentModeChange={setReaderIndentMode}
                 onOpenReaderSettings={openReaderSettings}
               />
             </Suspense>

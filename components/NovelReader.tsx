@@ -6,7 +6,6 @@ import { calculateScore, formatDate, isCountedVote, resolveAuthorName, getCooldo
 import { ArticleLayout } from './ArticleLayout';
 import { FootnoteMode, formatHeaderLength, FORMAT_HEADER, readerBodyContent } from './FootnoteRenderer';
 import { findBookmarkFragment, normalizeFragmentText } from '../lib/fragmentBookmark';
-import { IndentModeControl } from './IndentModeControl';
 import { formatReaderBody } from '../services/jisageAdapter';
 import { BASE_PATH, navigate } from '../router';
 import { useCommentPostFeedback } from '../features/comments/useCommentPostFeedback';
@@ -21,7 +20,6 @@ interface NovelReaderProps {
   onComment: (comment: Comment) => Promise<boolean>;
   footnoteMode?: FootnoteMode;
   indentMode: ReaderIndentMode;
-  onIndentModeChange: (mode: ReaderIndentMode) => void;
   onOpenReaderSettings: React.MouseEventHandler<HTMLButtonElement>;
 }
 
@@ -61,10 +59,30 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
   onComment,
   footnoteMode,
   indentMode,
-  onIndentModeChange,
   onOpenReaderSettings,
 }) => {
   const editions=useReaderEditions(novel);
+  const toolbar = React.useRef<HTMLElement>(null);
+  React.useLayoutEffect(() => {
+    const bar = toolbar.current!;
+    const root = document.documentElement;
+    // The bar can wrap under text enlargement. Keep native focus, anchor
+    // scrolling and bookmark jumps on the same visible reading surface.
+    const measure = () => {
+      if (bar.offsetHeight) root.style.setProperty('--reader-bar-height', bar.offsetHeight + 'px');
+    };
+    const edge = () => bar.toggleAttribute('data-scrolled', window.scrollY > 0);
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    measure();
+    edge();
+    window.addEventListener('scroll', edge, {passive:true});
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', edge);
+      root.style.removeProperty('--reader-bar-height');
+    };
+  }, []);
   const [commentEdition,setCommentEdition] = useState(pendingComment?.current?.edition);
   const [commentText, setCommentText] = useState(pendingComment?.current?.text ?? '');
   const [commentName, setCommentName] = useState(pendingComment?.current?.name ?? '');
@@ -144,6 +162,8 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
     setBookmarkState({ novelId: novel.id, fragmentIndex: index });
     if (digest && saved.version!==3) saveReaderBookmark(novel.id,index,digest);
     if (migrate) return;
+    // Lay out the status before measuring the scroll destination.
+    setBookmarkResumeMessage(`断片 ${index} から再開しました。`);
     setPendingBookmarkResume({
       novelId: novel.id,
       fragmentIndex: index,
@@ -172,9 +192,8 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
       return;
     }
 
-    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    target.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
     target.focus({ preventScroll: true });
-    setBookmarkResumeMessage(`断片 ${fragmentIndex} から再開しました。`);
   }, [bodyPresentation, novel.id, pendingBookmarkResume]);
 
   const { total, count } = useMemo(() => calculateScore(comments), [comments]);
@@ -246,61 +265,54 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
   return (
     <div>
       <h1 className="sr-only" tabIndex={-1}>作品「{novel.title}」</h1>
-      <div className="reader-top-nav">
+      <nav ref={toolbar} className="reader-top-nav" aria-label="作品の閲覧">
         <a href={BASE_PATH + '/'} onClick={(e) => { e.preventDefault(); navigate('/'); }} className="back-link">戻る</a>
-        <div className="reader-top-actions">
-          {bookmarkIndex !== null && (
-            <button
-              type="button"
-              className="reader-resume-bookmark"
-              onClick={()=>void handleBookmarkResume()}
-              aria-label={`断片 ${bookmarkIndex} のしおりから再開`}
-            >
-              しおりから再開（断片 {bookmarkIndex}）
-            </button>
-          )}
-          <div className="reader-presentation-switch" role="group" aria-label="本文の読み方">
-            <button
-              type="button"
-              className={bodyPresentation === 'continuous' ? 'is-active' : ''}
-              aria-pressed={bodyPresentation === 'continuous'}
-              onClick={() => setBodyPresentation('continuous')}
-            >
-              全文
-            </button>
-            <button
-              type="button"
-              className={bodyPresentation === 'fragments' ? 'is-active' : ''}
-              aria-pressed={bodyPresentation === 'fragments'}
-              onClick={() => setBodyPresentation('fragments')}
-            >
-              断片読み
-            </button>
-          </div>
+        <div className="reader-presentation-switch" role="group" aria-label="本文の読み方">
           <button
             type="button"
-            className="reader-settings-link"
-            onClick={onOpenReaderSettings}
-            aria-haspopup="dialog"
+            className={bodyPresentation === 'continuous' ? 'is-active' : ''}
+            aria-pressed={bodyPresentation === 'continuous'}
+            onClick={() => setBodyPresentation('continuous')}
           >
-            &gt;&gt;字下げ設定
+            全文
+          </button>
+          <button
+            type="button"
+            className={bodyPresentation === 'fragments' ? 'is-active' : ''}
+            aria-pressed={bodyPresentation === 'fragments'}
+            onClick={() => setBodyPresentation('fragments')}
+          >
+            断片読み
           </button>
         </div>
-      </div>
+        <button
+          type="button"
+          className="reader-settings-link"
+          aria-label=">>字下げ設定"
+          onClick={onOpenReaderSettings}
+          aria-haspopup="dialog"
+        >
+          <span>&gt;&gt;</span>字下げ<span>設定</span>
+        </button>
+        {editions.link}
+      </nav>
+      {bookmarkIndex !== null && (
+        <button
+          type="button"
+          className="reader-resume-bookmark"
+          onClick={()=>void handleBookmarkResume()}
+          aria-label={`断片 ${bookmarkIndex} のしおりから再開`}
+        >
+          しおりから再開（断片 {bookmarkIndex}）
+        </button>
+      )}
       {(bookmarkResumeMessage || bookmarkFeedback) && (
         <div className={bookmarkResumeMessage?'reader-bookmark-status':'reader-bookmark-status bookmark-feedback'} role="status" aria-live="polite">
           {bookmarkResumeMessage || bookmarkFeedback}
         </div>
       )}
 
-      <IndentModeControl
-        mode={indentMode}
-        onChange={onIndentModeChange}
-        name="reader-indent-mode"
-        note="既定値は投稿者設定です。全角空白1字は整理し、二字以上の手動空白は保持します。脚注には適用しません。"
-      />
-
-      <div className="edition-info">{editions.updated} {editions.link}</div>
+      <div className="edition-info">{editions.updated}</div>
       <ArticleLayout title={novel.title} description={novel.description} content={novel.body}
         indentMode={indentMode} authorIndentMode={novel.authorIndentMode} footnoteMode={footnoteMode}
         segmentBody={bodyPresentation === 'fragments' ? fragmentText : undefined}
@@ -311,6 +323,9 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
       {/* 日付: 元サイトはテーブル外・右寄せ */}
       <div className="article-date" style={{ textAlign: 'right' }}>{formatDate(novel.date)} 公開</div>
       {editions.link}
+      <div className="reader-end">
+        <a href={BASE_PATH + '/'} onClick={e => { e.preventDefault(); navigate('/'); }} className="back-link">戻る</a>
+      </div>
 
       <AuthorInfo value={novel} />
 
