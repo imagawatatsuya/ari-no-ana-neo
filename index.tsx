@@ -1,4 +1,5 @@
-import {editionRoute,EditionPage} from './components/Editions';
+import {EditionPage} from './components/Editions';
+import {editionRoute} from './router';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';

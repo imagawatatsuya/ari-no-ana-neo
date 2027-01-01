@@ -35,8 +35,12 @@ export function observeVisibility(refresh: () => void) {
     refresh();
   };
   const reset = () => { resumed = false; };
-  const restore = (event: PageTransitionEvent) => { if (event.persisted) { reset(); refresh(); } };
+  const reconnect = () => { reset(); resume(); };
+  // pagehide already reset the guard. A BFCache restore can also emit
+  // visibilitychange and focus, in either order. Broadcasts bypass this guard.
+  const restore = (event: PageTransitionEvent) => { if (event.persisted) resume(); };
   window.addEventListener('pagehide', reset);
+  window.addEventListener('online', reconnect);
   window.addEventListener('blur', reset);
   window.addEventListener('pageshow', restore);
   window.addEventListener('focus', resume);
@@ -44,6 +48,7 @@ export function observeVisibility(refresh: () => void) {
   return () => {
     window.clearTimeout(timer);
     window.removeEventListener('pagehide', reset);
+    window.removeEventListener('online', reconnect);
     window.removeEventListener('blur', reset);
     channel?.close();
     window.removeEventListener('pageshow', restore);
