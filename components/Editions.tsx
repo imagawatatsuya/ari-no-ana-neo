@@ -1,4 +1,5 @@
 import { AuthorName } from './AuthorProfile';
+import { DelayedNotice } from './DelayedNotice';
 import {useEffect,useState} from 'react';
 import {flushSync} from 'react-dom';
 import {Changes,type Doc} from './EditionChanges';
@@ -92,7 +93,7 @@ export function EditionPage(){
  const current=find(v),doc=current?.doc,left=find(a),right=find(b);
  return <main className="site-shell editions" id="main-content">
    <nav aria-label="作品の移動"><a href={url}>← 最新版を読む</a>{(v||a)&&<a href={url+'/history'}>版の履歴</a>}</nav>
-   {data===undefined?<p role="status">読み込み中…</p>:!data||!versions.length||(v&&!doc)||(a&&(!left?.doc||!right?.doc))?
+   {data===undefined?<DelayedNotice><p role="status">読み込み中…</p></DelayedNotice>:!data||!versions.length||(v&&!doc)||(a&&(!left?.doc||!right?.doc))?
      <p role="alert">この版は現在閲覧できません。<button type="button" onClick={()=>location.reload()}>再確認</button></p>:
     current&&doc?<><h1>{label(current)}を表示中 · 現在は第{data.current}版</h1>
       <p>{new Date(current.published).toLocaleString('ja-JP')}　<AuthorName value={doc}/> {doc.trip}</p>

@@ -4,6 +4,7 @@ import { announceChange, invalidateViews, observeVisibility } from './lib/cache/
 import { rememberOperation, forgetOperation } from './components/OperationHistory';
 import { adminIndex } from './services/adminArticles';
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { DelayedNotice } from './components/DelayedNotice';
 import { Novel, ViewMode, Comment, NovelListState, SubmitResult, ReaderIndentMode } from './types';
 import { SEED_NOVELS, SEED_COMMENTS } from './seedData';
 import { NovelList } from './components/NovelList';
@@ -59,7 +60,7 @@ const RyuseigaiReader = lazy(() =>
 );
 
 const ViewFallback: React.FC = () => (
-  <div className="list-status-message" role="status" aria-busy="true">読み込み中……</div>
+  <DelayedNotice><div className="list-status-message" role="status">読み込み中……</div></DelayedNotice>
 );
 
 const getJSTISOString = () => {
@@ -1126,7 +1127,7 @@ const App: React.FC = () => {
   return (
     <>
     {masked && <style>{'body > .footnote-tooltip { display:none !important }'}</style>}
-    {masked && <div role="status">{errorMsg || '表示権限を確認しています。'} <button type="button" onClick={() => {
+    {masked && <DelayedNotice pending={!errorMsg && navigator.onLine}><div role="status">{errorMsg || '表示権限を確認しています。'} <button type="button" onClick={() => {
       if (document.hidden) return;
       setSuspended(false);
       if (managing) {
@@ -1136,7 +1137,7 @@ const App: React.FC = () => {
         if (activeNovelId) setChecking(true);
         setRevision(v => v + 1);
       }
-    }}>再確認</button></div>}
+    }}>再確認</button></div></DelayedNotice>}
     <ProtectedView masked={!!masked}>
     <div className={`site-shell${view === 'admin' ? ' admin-workspace' : ''}${view === 'ryuseigai' || view === 'ryuseigai-read' ? ' site-shell-ryuseigai' : ''}`}>
       <a href="#main-content" className="skip-link">本文へスキップ</a>
@@ -1182,7 +1183,7 @@ const App: React.FC = () => {
             <div className="stats-row">
               <span role="status">
                 {countUnavailable
-                  ? '全 ― 作品'
+                  ? listStateForView.status === 'loading' ? null : '全 ― 作品'
                   : isSupabaseMode || visibleNovels.length === novels.length
                     ? `全 ${totalNovelCount} 作品`
                     : `全 ${novels.length} 作品中 ${visibleNovels.length} 表示`}
@@ -1336,7 +1337,7 @@ const App: React.FC = () => {
           </>
         )}
         {view === 'read' && !activeNovel && !isLoading && <div style={{ padding: 8 }}>{networkFailure ? '通信に失敗しました。接続を確認してください。' : '投稿が見つからないか、非表示に設定されています。'}{networkFailure && <button type="button" onClick={() => setReadRefresh(v => v+1)}>再読み込み</button>}<a href={BASE_PATH + '/'} onClick={(e) => { e.preventDefault(); navigate('/'); }}>一覧へ戻る</a></div>}
-        {view === 'read' && !activeNovel && isLoading && <div style={{ padding: 8 }}>読み込み中...</div>}
+        {view === 'read' && !activeNovel && isLoading && <ViewFallback />}
 
         {/* 流星垓 */}
         {view === 'ryuseigai' && (
@@ -1357,7 +1358,7 @@ const App: React.FC = () => {
           <div className="ryuseigai-shell"><div className="ryuseigai-panel" style={{ padding: 18, textAlign: 'center' }}>{networkFailure ? '通信に失敗しました。接続を確認してください。' : 'ここには何もない。あるいは、まだ誰も辿り着いていない。'}</div></div>
         )}
         {view === 'ryuseigai-read' && !activeRyuseigaiNovel && isLoading && (
-          <div className="ryuseigai-shell"><div className="ryuseigai-panel" style={{ padding: 18, textAlign: 'center' }}>……</div></div>
+          <DelayedNotice><div className="ryuseigai-shell"><div className="ryuseigai-panel" style={{ padding: 18, textAlign: 'center' }}>……</div></div></DelayedNotice>
         )}
         </main>
 

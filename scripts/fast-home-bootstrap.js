@@ -4,6 +4,10 @@
   if (location.pathname !== '/' || location.search || (location.hash && location.hash !== '#main-content')) return;
   const doc = document.documentElement;
   doc.setAttribute('data-fast-home', '');
+  const loading = setTimeout(() => {
+    const status = document.getElementById('fast-home-status');
+    if (status && doc.hasAttribute('data-fast-home')) status.textContent = '作品一覧を読み込んでいます……';
+  }, 300);
   const controller = new AbortController();
   const headers = { apikey: c.key, 'Content-Type': 'application/json' };
   if (c.legacy) headers.Authorization = 'Bearer ' + c.key;
@@ -48,6 +52,7 @@
   window.__ariFastHomeRequest = request;
   let channel;
   const discard = () => {
+    clearTimeout(loading);
     controller.abort();
     channel?.close();
     doc.removeAttribute('data-fast-home');
@@ -63,6 +68,7 @@
     mounted.observe(doc, {attributes:true,attributeFilter:['data-fast-home']});
   } catch { /* optional */ }
   void request.then((result) => {
+    clearTimeout(loading);
     if (!doc.hasAttribute('data-fast-home')) return;
     if (document.getElementById('fast-home-list')) return paint(result);
     // DOMContentLoaded waits for deferred modules; never tie early paint to it.

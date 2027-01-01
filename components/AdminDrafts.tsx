@@ -1,5 +1,6 @@
 import { draftWriter, isPrior, planResume, type Resume } from '../lib/draftResume';
 import { ViewMasked } from './FootnoteRenderer';
+import { DelayedNotice } from './DelayedNotice';
 import { profileError } from '../lib/authorProfile';
 import { AuthorName, AuthorInfo, ProfileInputs } from './AuthorProfile';
 import {legacyRecovery} from '../lib/legacyRecovery';
@@ -889,7 +890,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     }
     if (valid()) { setReauth(false); setLoginEmail(''); setMessage('本人確認が完了しました。操作をもう一度実行してください。'); }
   });
-  if (!unlocked) return <section className="admin-drafts"><h2>自分の原稿</h2><p>{busy?"管理者権限を確認中…":"原稿を閉じています。"}</p>
+  if (!unlocked) return <section className="admin-drafts"><h2>自分の原稿</h2><DelayedNotice pending={!message && !reauth}><p>{busy?"管理者権限を確認中…":"原稿を閉じています。"}</p></DelayedNotice>
     {reauth && <form onSubmit={e => { e.preventDefault(); renewLogin(); }}>
       <p>初回登録には管理者の再ログインが必要です。</p>
       <input type="email" autoComplete="username" required value={loginEmail} onChange={e => setLoginEmail(e.target.value)} aria-label="管理者メール" />
@@ -899,7 +900,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     <button disabled={busy} onClick={unlock}>原稿を開く</button><p role="status">{message} {backup}</p></section>;
   const pendingCount = candidates.filter(item=>!isPrior(item)).length;
   return <ViewMasked.Provider value={masked}>
-    {masked && <p role="status">管理者権限を確認中…</p>}
+    {masked && <DelayedNotice><p role="status">管理者権限を確認中…</p></DelayedNotice>}
     <section ref={workspace} className="admin-drafts draft-studio" style={masked ? {visibility:'hidden',opacity:0,pointerEvents:'none'} : undefined} aria-hidden={masked}><header className="draft-heading"><h2>自分の原稿</h2><button disabled={busy} onClick={manualLock}>施錠する</button></header>
     {listFailed && <p role="alert">一覧の更新に失敗しました。<button disabled={busy} onClick={() => void run(refreshAfter)}>一覧を再取得</button></p>}
     {conflict && <details open><summary>別の端末の変更と比較</summary>
@@ -979,9 +980,11 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
         <small>{countBodyCharacters(counted)}字 {formatManuscriptPages(counted)}</small>
       </div>
       <div className="draft-state" hidden={compact&&!editing} data-error={saveFailed||backupFailed}>
-    <p role={saveFailed||backupFailed?"alert":"status"}>{message} {dirty && (busy ? '処理中…' : '未保存の変更があります。')}
+    <p role={saveFailed||backupFailed?"alert":"status"}>{autosaving && message==='サーバーに保存中…'
+      ? <DelayedNotice fallback="未保存の変更があります。">{message}</DelayedNotice>
+      : <>{message} {dirty && (busy && !autosaving ? '処理中…' : '未保存の変更があります。')}</>}
       {saveFailed && dirty && !busy && ' 自動保存を一時停止しました。「下書き保存」で再試行してください。'}</p>
-    {backup && <p role="status">{backup}</p>}
+    {backup && <DelayedNotice pending={backup==='端末に暗号化して退避中…'}><p role={backupFailed?'alert':'status'}>{backup}</p></DelayedNotice>}
     {dirty && (backupFailed || saveFailed) && <div role="group" aria-label="原稿の救出">
       <button disabled={busy || uncertain} onClick={()=>void preserve()}>退避を再試行</button>
       <button disabled={busy} onClick={downloadRescue}>暗号化して救出</button>

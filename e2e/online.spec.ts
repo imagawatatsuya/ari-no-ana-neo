@@ -740,6 +740,8 @@ for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','
     await body.press('End');
     await body.press('X');
     await expect.poll(()=>requested,{timeout:15000}).toBe(true);
+    await expect(page.locator('.draft-state')).toContainText('サーバーに保存中…');
+    await expect(page.locator('.draft-state')).not.toContainText('処理中…');
     await expect(body).toBeFocused();
     await body.press('Y');
     await expect(body).toHaveValue('非公開テストXY');

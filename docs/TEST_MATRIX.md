@@ -32,6 +32,8 @@
 
 - 公開閲覧と管理者権限の境界は分野5・6。正本は `App.tsx`、`services/supabaseClient.ts`、`services/supabase/novelQueries.ts`、`lib/cache/visibility.ts`、`components/Editions.tsx`。一覧は `features/novels/useNovelList.ts`、初期経路は `router.ts` と `index.tsx` も確認する。`npx playwright test --project online -g "公開通信"` で `e2e/online.spec.ts` から読み込む `e2e/public-access.ts` の10件を実行。公開キーと管理者トークンの使い分け、認証の遅延・更新、失権、30秒・60秒確認、切断、旧版のBFCache復帰、別タブ通知、入力保持を確認する。変更時は通常のオンライン全件と両ブラウザの検査、[通信計測](DEVELOPMENT.md#公開閲覧の通信計測)まで行う。
 
+- 遷移・保存通知は分野3〜7。本体の通常設定で `npx playwright test --project online -g "短時間の遷移|遅い再確認|一般投稿 連続入力|自動保存の応答待ち"`。単体の新しい保存表示を含むビルドでは手順2に加えて `ARI_EDITOR_FEEDBACK=1` を同じ専用シェルで設定し、`-g "単体エディタ"` の比較全件に「単体エディタ 連続入力の保存通知」が含まれることを確認する。旧固定版との通常比較は維持する。[計測方法](DEVELOPMENT.md#遷移と保存の通知)も参照。
+
 ## 公開条件（全分野共通）
 
 - 両リポジトリで対象コミットの完全なPR CIを必須とする。本体 `.github/workflows/ci.yml` は Linux・Windows の `npm ci`、`npm audit --audit-level=moderate`、`npm test`、`npm run build`、`node scripts/check-release.mjs`、Chromium・WebKit導入と `npm run test:e2e`、Linux PRの固定単体版検査・ビルド・比較まで確認する。
