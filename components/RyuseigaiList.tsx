@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { DelayedNotice } from './DelayedNotice';
 import { NovelListState } from '../types';
 import { formatDate } from '../utils';
 import { navigate } from '../router';
@@ -35,9 +36,9 @@ export const RyuseigaiList: React.FC<RyuseigaiListProps> = ({ state, onPrefetch 
   if (state.status === 'loading') {
     return (
       <div className="ryuseigai-shell">
-        <div className="ryuseigai-panel" style={{ padding: 18, textAlign: 'center' }} role="status" aria-busy="true">
+        <DelayedNotice><div className="ryuseigai-panel" style={{ padding: 18, textAlign: 'center' }} role="status">
           ……
-        </div>
+        </div></DelayedNotice>
       </div>
     );
   }

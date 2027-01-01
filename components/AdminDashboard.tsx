@@ -1,4 +1,5 @@
 import { AuthorInfo, ProfileInputs } from './AuthorProfile';
+import { DelayedNotice } from './DelayedNotice';
 import {EditionAdmin} from './EditionAdmin';
 import { ArticleProof, ProofToggle, ProofSelector, type ProofWidth } from './ArticleLayout';
 import {privateIndex,type NamedEntry} from '../lib/managedKeys';
@@ -629,7 +630,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     {showPrivate && <section className="private-index" aria-label="自分の原稿">
       <header><strong>自分の原稿{privateRows?' · '+matches.length:''}</strong>
       <button type="button" disabled={busy} onClick={()=>onDraft('',query,[],filterTab==='drafts'?'drafts':'all')}>履歴・退避・ごみ箱</button></header>
-      {indexFailed?<p role="alert">原稿を取得できません。<button onClick={()=>setReload(n=>n+1)}>再試行</button></p>:!privateRows?<p role="status">原稿を確認中…</p>:!matches.length?<p>{query?'該当する原稿がありません':'下書きはありません'}</p>:
+      {indexFailed?<p role="alert">原稿を取得できません。<button onClick={()=>setReload(n=>n+1)}>再試行</button></p>:!privateRows?<DelayedNotice><p role="status">原稿を確認中…</p></DelayedNotice>:!matches.length?<p>{query?'該当する原稿がありません':'下書きはありません'}</p>:
         <div>{matches.map(row=><button key={row.id} id={'private-'+row.id} type="button" disabled={busy}
           onClick={()=>onDraft(row.damaged?'':row.id,query,privateRows,filterTab==='drafts'?'drafts':'all')}>
           <small>{row.damaged?'要確認':row.publishedId?'公開元原稿':'下書き'}</small><strong>{row.title||'無題'}</strong>

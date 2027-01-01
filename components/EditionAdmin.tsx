@@ -1,4 +1,5 @@
 import { AuthorName } from './AuthorProfile';
+import { DelayedNotice } from './DelayedNotice';
 import { manuscriptInput } from './ManuscriptEditor';
 import React,{useEffect,useRef,useState} from 'react';
 import {supabase} from '../services/supabaseClient';
@@ -98,11 +99,11 @@ export function EditionAdmin({novel,close,refresh}:{novel:Novel;close:()=>void;r
  }
  return <dialog className="editor-panel editions" ref={dialog} aria-label="版の管理" onCancel={ev=>{ev.preventDefault();leave()}}>
   <div className="editor-panel-head"><h2>版の管理</h2><button type="button" ref={cancel} disabled={busy} onClick={leave}>{choice?action==='read'||action==='compare'?'一覧に戻る':'キャンセル':'閉じる'}</button></div>
-  {checking&&<p role="status">確認中…</p>}
+  {checking&&<DelayedNotice><p role="status">確認中…</p></DelayedNotice>}
   <div className="editor-panel-body" hidden={checking}><strong>{novel.title}</strong>
   <p role="status">{msg}</p>
   {msg&&!choice&&!busy&&<button type="button" onClick={()=>{message('');reload(x=>x+1)}}>版の一覧を再取得</button>}
-  {!msg&&!data&&<p role="status">読み込み中…</p>}
+  {!checking&&!msg&&!data&&<DelayedNotice><p role="status">読み込み中…</p></DelayedNotice>}
   {data&&!data.versions.length&&<p>公開版の記録はありません。</p>}
   {choice&&action?<><h3>{choice.prior&&label(choice.prior)+' → '}{label(choice.e)} · {date(choice.e)}</h3>
    {action==='compare'&&choice.prior?.doc?<Changes a={choice.prior.doc} b={choice.e.doc!}/>:

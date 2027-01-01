@@ -1,4 +1,5 @@
 import {legacyRecovery} from '../lib/legacyRecovery';
+import { DelayedNotice } from './DelayedNotice';
 import {managedKey} from '../lib/managedKeys';
 import { adminDetail } from '../services/adminArticles';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
@@ -102,8 +103,10 @@ export function CorrectionJournal({ owner, novel, fields, dirty, area, checkpoin
     };
   }, [secret, fields, dirty, preview, marginIndex]);
   return <div className="correction-indicator">
-    {!secret && !status && <small>一時保存を準備中</small>}
-    <small role="status">{status.endsWith('保存済み') && '✓ '}<span>{status || (secret ? '一時保存オン' : '')}</span>{status.endsWith('保存済み') && ' '+savedAt}</small>
+    {!secret && !status && <DelayedNotice><small>一時保存を準備中</small></DelayedNotice>}
+    <small role="status">{status.endsWith('保存済み') && '✓ '}<span>{status==='退避中…'
+      ? <DelayedNotice fallback="編集中">{status}</DelayedNotice>
+      : status || (secret ? '一時保存オン' : '')}</span>{status.endsWith('保存済み') && ' '+savedAt}</small>
   </div>;
 }
 

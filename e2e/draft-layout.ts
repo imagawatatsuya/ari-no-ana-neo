@@ -206,6 +206,36 @@ async function openProof(page:Page,title:string,article?:string,failFirst=false)
   await page.getByLabel('作者名',{exact:true}).fill('合成作者');
 }
 
+// The pinned comparison build predates the standalone notification change.
+if (!process.env.ARI_EDITOR_OUT || process.env.ARI_EDITOR_FEEDBACK) {
+  test(process.env.ARI_EDITOR_OUT?'単体エディタ 連続入力の保存通知':'一般投稿 連続入力の保存通知',async({page})=>{
+    const standalone=!!process.env.ARI_EDITOR_OUT;
+    await page.setViewportSize({width:375,height:667});
+    if(standalone) await openStandalone(page,'合成原稿','',true);
+    else await page.goto('/post');
+    const input=page.locator(standalone?'textarea[aria-label="本文"]':'textarea[maxlength="100000"]');
+    if(standalone) await page.getByRole('button',{name:'白紙から始める'}).click();
+    await expect(input).toHaveValue('');
+    const label=page.locator(standalone?'.save-label':'.draft-storage > span').first();
+    await label.evaluate(el=>{
+      const history:string[]=[];
+      Object.assign(window,{saveHistory:history});
+      new MutationObserver(()=>{
+        const value=el.textContent??'';
+        if(history[history.length-1]!==value)history.push(value);
+      }).observe(el,{subtree:true,childList:true,characterData:true});
+    });
+    await input.pressSequentially('abcdef',{delay:160});
+    await expect(label).toContainText('保存済み');
+    const changes=await page.evaluate(()=>(window as Window & {saveHistory?:string[]}).saveHistory!);
+    console.log('SAVE',changes.length);
+    expect(changes.filter(s=>s.includes('保存済み'))).toHaveLength(1);
+    expect(changes.filter(s=>s.includes('保存中'))).toHaveLength(1);
+    await page.reload();
+    await expect(input).toHaveValue('abcdef');
+  });
+}
+
 async function openStandalone(page: Page,title:string,content:string,fresh=false) {
   const root=resolve(process.env.ARI_EDITOR_OUT!);
   const base='http://127.0.0.1:5197/ari-preview-editor/';

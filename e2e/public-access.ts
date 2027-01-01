@@ -268,6 +268,63 @@ test('公開通信 別タブの非表示通知で本文を遮断し古い応答�
   await expect(page.locator('#seo-jsonld')).toHaveCount(0);
 });
 
+test('短時間の遷移と復帰で途中通知を点滅させない',async({page})=>{
+  await page.setViewportSize({width:375,height:667});
+  const state=await mock(page,false,50);
+  await page.addInitScript(()=>{
+    const seen=new Set<string>();
+    Object.assign(window,{seen});
+    function sample(){
+      for(const line of document.body?.innerText.split('\n')??[]){
+        const match=line.match(/作品一覧を読み込んでいます|読み込み中|下書きを確認中|表示権限を確認しています|全 ― 作品/);
+        if(match)seen.add(match[0]);
+      }
+      requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+  });
+  await page.goto('/');
+  const row=page.locator('[data-home-work-href]').first();
+  await row.press('Enter');
+  const body=page.getByText('合成本文',{exact:false}).first();
+  await expect(body).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  const next=page.waitForResponse(r=>r.url().includes('/novels?'));
+  await resume(page);
+  await next;
+  await expect(body).toBeVisible();
+  await page.goBack();
+  await expect(row).toBeFocused();
+  await page.getByText('新規投稿',{exact:true}).click();
+  await expect(page.locator('textarea[maxlength="100000"]')).toBeVisible();
+  const seen=await page.evaluate(()=>Array.from((window as Window & {seen?:Set<string>}).seen!));
+  console.log('TRANSITIONS',seen,state.calls);
+  expect(seen).toEqual([]);
+});
+
+test('遅い再確認では即座に本文を外し、待機表示から非表示へ移る',async({page})=>{
+  const state=await mock(page,false);
+  await page.goto('/read/sample');
+  await expect(page.locator('.article-title')).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>release=resolve);
+  await page.route('**/rest/v1/novels?*',async route=>{await gate;await route.fallback()});
+  state.hidden=true;
+  await resume(page);
+  try{
+    expect(await page.locator('.article-title').count()).toBe(0);
+    await expect(page.getByText(/表示権限を確認しています/)).toBeVisible();
+    const retry=page.getByRole('button',{name:'再確認'});
+    await retry.focus();
+    await resume(page);
+    await expect(retry).toBeFocused();
+    await expect(page.getByText('合成本文',{exact:false})).toHaveCount(0);
+  }finally{release()}
+  await expect(page.getByText(/投稿が見つからないか/)).toBeVisible();
+  await expect(page.getByText(/表示権限を確認しています/)).toHaveCount(0);
+});
+
 if(process.env.ARI_PUBLIC_COST) test('公開通信計測',async({browser,baseURL})=>{
   test.setTimeout(150000);
   for(const signed of [false,true]) for(const [path,selector] of [

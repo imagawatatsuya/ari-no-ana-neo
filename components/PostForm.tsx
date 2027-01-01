@@ -13,6 +13,7 @@ import { FileInput, FileExports } from './ManuscriptFile';
 import { downloadFile } from '../lib/manuscriptFile';
 import { portableDraft } from '../lib/draftStorage';
 import { usePostDraft } from './usePostDraft';
+import { DelayedNotice } from './DelayedNotice';
 import { usePreviewReturn } from './usePreviewReturn';
 import { NearbyPreview } from './NearbyPreview';
 import { PreviewReturnButton } from './PreviewReturnButton';
@@ -221,7 +222,19 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
     void handleSubmit();
   };
 
-  if (local.status === 'loading') return <p role="status">{local.delayed ? '下書きを確認中… まもなく一時編集に切り替えます。' : '下書きを確認中…'}</p>;
+  // Group only successful acknowledgements. All guards still use local.status.
+  const [writing,setWriting] = useState(false);
+  React.useEffect(() => {
+    if (local.status !== 'saved') {
+      setWriting(local.status === 'saving');
+      return;
+    }
+    if (!writing) return;
+    const timer = window.setTimeout(() => setWriting(false), 500);
+    return () => window.clearTimeout(timer);
+  }, [local.status, local.current?.updated, writing]);
+  if (local.status === 'loading') return <DelayedNotice pending={!local.delayed}><p role="status">{local.delayed ? '下書きを確認中… まもなく一時編集に切り替えます。' : '下書きを確認中…'}</p></DelayedNotice>;
+  const notice = writing && local.status === 'saved' ? 'saving' : local.status;
   return (
     <div className="post-form">
       <div className="post-form-header">
@@ -248,11 +261,11 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
       )}
 
       <div className="draft-storage">
-        <span role="status">{{
+        <span role={notice==='failed'||notice==='conflict'?'alert':'status'} aria-live={notice==='saving'?'off':undefined}>{{
           empty: '', saving: '端末に保存中…', saved: 'この端末に保存済み（このブラウザ） ' + (local.current ? new Date(local.current.updated).toLocaleTimeString() : ''),
           private: '端末への保存はオフです', failed: 'この端末に保存できません。閉じる前に「原稿一式（JSON）」で保存してください。',
           conflict: '別のタブで変更されました。手元の原稿を上書きせずに残せます。',
-        }[local.status]}</span>
+        }[notice]}</span>
         {local.temporary && <p>一時編集中です。入力は画面を閉じると失われます。</p>}
         {uncertain && <p role="alert">前の投稿結果が未確認です。同じ内容だけ再試行できます。
           <button type="button" className="classic-button" disabled={local.blocked || pending.current?.content!==JSON.stringify(fields)}

@@ -1,4 +1,5 @@
 import React from 'react';
+import { DelayedNotice } from './DelayedNotice';
 import { NovelListState } from '../types';
 import { formatStarRatingFromAggregate, formatDate, isNewNovel } from '../utils';
 import { navigate } from '../router';
@@ -35,14 +36,9 @@ export const NovelList: React.FC<NovelListProps> = ({ state, onRetry, onPrefetch
   },[state]);
   if (state.status === 'loading') {
     return (
-      <div
-        className="list-status-message"
-        role="status"
-        aria-live="polite"
-        aria-busy="true"
-      >
+      <DelayedNotice><div className="list-status-message" role="status">
         作品一覧を読み込んでいます……
-      </div>
+      </div></DelayedNotice>
     );
   }
 
