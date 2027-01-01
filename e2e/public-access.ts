@@ -120,13 +120,16 @@ test('公開通信 非表示への変更と失権時は古い本文も管理者�
     await resume(page);
     await expect.poll(()=>state.calls.includes('admin_users*')).toBe(true);
     expect(await page.content()).not.toContain('合成本文');
+    await expect(page.locator('.reader-top-nav')).toHaveCount(0);
     expect(state.calls).not.toContain('novels*');
   } finally {release()}
   await expect(page.locator('.article-title')).toBeVisible();
+  await expect(page.locator('.reader-top-nav .edition-link')).toHaveCount(0);
   expect(state.calls.filter(name=>name==='novels*')).toHaveLength(1);
   state.allowed=false;
   await refreshToken(page);
   await expect(page.getByText(/投稿が見つからないか/)).toBeVisible();
+  await expect(page.locator('.reader-top-nav')).toHaveCount(0);
   expect(await page.content()).not.toContain('合成本文');
   expect(state.calls.filter(name=>name==='novels*')).toHaveLength(1);
 });

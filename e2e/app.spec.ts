@@ -318,6 +318,8 @@ test.describe('アリの穴NEO - 作品閲覧', () => {
     const settingsDialog = page.getByRole('dialog', { name: '設定 / ヘルプ' });
     await expect(settingsDialog).toBeVisible();
     await settingsDialog.getByRole('button', { name: '閉', exact: true }).click();
+    await expect(page.locator('.reader-settings-link')).toBeFocused();
+    await page.locator('.reader-settings-link').press('Enter');
 
     await expect(page.getByRole('radio', { name: '投稿者設定に従う' })).toBeChecked();
     await page.getByRole('radio', { name: '自動字下げあり' }).check();
@@ -330,6 +332,7 @@ test.describe('アリの穴NEO - 作品閲覧', () => {
 
     await page.getByRole('radio', { name: '自動字下げあり' }).check();
     await page.reload();
+    await page.locator('.reader-settings-link').click();
     await expect(page.getByRole('radio', { name: '自動字下げあり' })).toBeChecked();
   });
 });
