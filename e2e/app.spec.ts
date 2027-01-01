@@ -48,6 +48,9 @@ test.describe('アリの穴NEO - 一覧画面', () => {
     await expect(page.getByRole('heading', { name: '字下げ設定' })).toBeVisible();
     await page.getByRole('radio', { name: '自動字下げあり' }).check();
     await expect(page.getByRole('radio', { name: '自動字下げあり' })).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'設定 / ヘルプ'})).toBeFocused();
   });
 
   test('検索で作品が絞り込まれる', async ({ page }) => {

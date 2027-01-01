@@ -268,6 +268,97 @@ test('公開通信 別タブの非表示通知で本文を遮断し古い応答�
   await expect(page.locator('#seo-jsonld')).toHaveCount(0);
 });
 
+test('管理画面の主見出しは権限確認後にだけフォーカスする',async({page})=>{
+  const state=await mock(page,true);
+  await page.goto('/');
+  await expect(page.getByRole('link',{name:'新しい原稿'})).toBeVisible();
+  let release!:()=>void;
+  state.pause=new Promise(resolve=>release=resolve);
+  try {
+    await page.getByRole('link',{name:'管理者用'}).press('Enter');
+    await expect.poll(()=>state.calls.filter(c=>c==='admin_users*').length).toBe(2);
+    await expect(page.getByRole('heading',{name:'作品管理'})).toHaveCount(0);
+  }finally{release()}
+  await expect(page.getByRole('heading',{name:'作品管理'})).toBeFocused();
+});
+
+test('遷移中のフッタと見出しフォーカス',async({page})=>{
+  await page.setViewportSize({width:375,height:667});
+  await mock(page,false,150);
+  await page.addInitScript(()=>{
+    const flashes=new Set<string>();
+    Object.assign(window,{flashes});
+    function frame(){
+      const path=location.pathname;
+      const ready=path==='/post'?'.post-form':path==='/read/sample'?'.article-title':'.classic-table';
+      const footer=document.querySelector('.site-footer');
+      if(footer?.getClientRects().length && !document.querySelector(ready)
+        && footer.getBoundingClientRect().top<innerHeight) flashes.add(path);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  });
+  await page.goto('/');
+  const row=page.locator('[data-home-work-href]').first();
+  const inspect=()=>page.evaluate(()=>({
+    headings:document.querySelectorAll('h1,[role=heading][aria-level="1"]').length,
+    focus:document.activeElement?.tagName,
+  }));
+  await row.press('Enter');
+  await expect(page.locator('.article-title')).toBeVisible();
+  const read=await inspect();
+  await expect(page.getByRole('heading',{level:1,name:/合成作品/})).toBeFocused();
+  await expect(page.getByRole('heading',{level:2,name:'感想・批評'})).toBeVisible();
+  await expect(page.getByRole('combobox',{name:'採点'})).toHaveAccessibleDescription(/採点しない場合/);
+  await expect(page.locator('.site-footer')).toBeVisible();
+  const trigger=page.locator('.reader-settings-link');
+  await trigger.press('Enter');
+  const help=page.getByRole('dialog',{name:'設定 / ヘルプ'});
+  await expect(help).toBeVisible();
+  await expect(help.locator(':focus')).toHaveCount(1);
+  const close=help.getByRole('button',{name:'閉じる',exact:true});
+  await close.focus();
+  await expect(close).toBeInViewport();
+  await close.press('Enter');
+  await expect(trigger).toBeFocused();
+  await page.goBack();
+  await expect(row).toBeFocused();
+  await page.getByText('新規投稿',{exact:true}).press('Enter');
+  await expect(page.locator('.post-form')).toBeVisible();
+  const post=await inspect();
+  const flashes=await page.evaluate(()=>Array.from((window as Window & {flashes?:Set<string>}).flashes!));
+  console.log('ROUTE',JSON.stringify({read,post,flashes}));
+  expect(flashes).toEqual([]);
+  expect(read).toEqual({headings:1,focus:'H1'});
+  expect(post).toEqual({headings:1,focus:'H1'});
+  await expect(page.getByRole('heading',{level:1,name:'新規投稿'})).toBeFocused();
+  await expect(page.locator('.site-footer')).toBeVisible();
+  await page.getByRole('tab',{name:'プレビュー'}).click();
+  await page.getByRole('button',{name:'投稿する',exact:true}).click();
+  await expect(page.getByLabel('タイトル',{exact:true})).toBeFocused();
+  await expect(page.getByLabel('タイトル',{exact:true})).toHaveAccessibleDescription('タイトルは必須です。');
+});
+
+test('再確認中は感想を外し、同じ入力欄にだけフォーカスを戻す',async({page})=>{
+  const state=await mock(page,false,100);
+  await page.goto('/read/sample');
+  const box=page.getByRole('textbox',{name:'感想・批評'});
+  await box.fill('未送信の感想');
+  await page.waitForLoadState('networkidle');
+  await box.evaluate((el:HTMLTextAreaElement)=>el.setSelectionRange(1,3));
+  await resume(page);
+  expect(await box.count()).toBe(0);
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('未送信の感想');
+  expect(await box.evaluate((el:HTMLTextAreaElement)=>[el.selectionStart,el.selectionEnd])).toEqual([1,3]);
+  state.hidden=true;
+  await resume(page);
+  await expect(page.getByText(/投稿が見つからないか/)).toBeVisible();
+  await expect(box).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:/合成作品/})).toHaveCount(0);
+  expect(await page.content()).not.toContain('未送信の感想');
+});
+
 test('短時間の遷移と復帰で途中通知を点滅させない',async({page})=>{
   await page.setViewportSize({width:375,height:667});
   const state=await mock(page,false,50);

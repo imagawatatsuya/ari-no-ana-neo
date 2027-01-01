@@ -1,4 +1,13 @@
 import { test, expect } from 'playwright/test';
+import { checkEarlyReturn } from './early-note-return';
+
+test('脚注のクリック判定中に本文に戻ってもフォーカスを奪わない',async({page})=>{
+  await page.setViewportSize({width:390,height:850});
+  await page.goto('/post');
+  await page.getByRole('textbox',{name:'本文',exact:true}).fill('合成の｜用語[^]。\n\n[^用語]: 確認用の説明。');
+  await page.getByRole('tab',{name:'プレビュー'}).click();
+  await checkEarlyReturn(page);
+});
 
 for (const width of [900, 390, 320]) {
   test(`注釈の語句と番号を照合して戻る ${width}px`, async ({ page }) => {

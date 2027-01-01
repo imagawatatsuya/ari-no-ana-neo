@@ -36,9 +36,9 @@ export const NovelList: React.FC<NovelListProps> = ({ state, onRetry, onPrefetch
   },[state]);
   if (state.status === 'loading') {
     return (
-      <DelayedNotice><div className="list-status-message" role="status">
+      <div data-route-pending=""><DelayedNotice><div className="list-status-message" role="status">
         作品一覧を読み込んでいます……
-      </div></DelayedNotice>
+      </div></DelayedNotice></div>
     );
   }
 

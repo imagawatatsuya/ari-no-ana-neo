@@ -48,6 +48,13 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
   const [body, setBody] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<{ title?: string; body?: string }>({});
+  const focusError = useRef(false);
+  React.useLayoutEffect(() => {
+    if (focusError.current && mode === 'input') {
+      focusError.current = false;
+      document.querySelector<HTMLElement>('#post-panel-input [aria-invalid="true"]')?.focus();
+    }
+  }, [fieldErrors, mode]);
   const [formMessage, setFormMessage] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
   const [clearing, setClearing] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -91,6 +98,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
     if (!body.trim()) next.body = '本文は必須です。';
     setFieldErrors(next);
     if (isReserved || Object.keys(next).length > 0) {
+      focusError.current = true;
       setFormMessage(null);
       setMode('input');
       return false;
@@ -233,7 +241,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
     const timer = window.setTimeout(() => setWriting(false), 500);
     return () => window.clearTimeout(timer);
   }, [local.status, local.current?.updated, writing]);
-  if (local.status === 'loading') return <DelayedNotice pending={!local.delayed}><p role="status">{local.delayed ? '下書きを確認中… まもなく一時編集に切り替えます。' : '下書きを確認中…'}</p></DelayedNotice>;
+  if (local.status === 'loading') return <div data-route-pending=""><DelayedNotice pending={!local.delayed}><p role="status">{local.delayed ? '下書きを確認中… まもなく一時編集に切り替えます。' : '下書きを確認中…'}</p></DelayedNotice></div>;
   const notice = writing && local.status === 'saved' ? 'saving' : local.status;
   return (
     <div className="post-form">
@@ -245,7 +253,7 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
         >
           戻る
         </a>
-        <div className="section-title">■ 新規投稿</div>
+        <h1 className="section-title" tabIndex={-1}><span aria-hidden="true">■ </span>新規投稿</h1>
       </div>
 
       {mode==='input' && <p className="post-intro">空の投稿欄では「原稿を読み込む」からJSONでタイトルや作者情報も取り込めます。本文の貼り付けもできます。投稿前にプレビューで確認してください。
@@ -254,14 +262,14 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
         <div
           className={`form-message form-message--${formMessage.type}`}
           role={formMessage.type === 'error' ? 'alert' : 'status'}
-          aria-live="polite"
+          aria-atomic="true"
         >
           {formMessage.text}
         </div>
       )}
 
       <div className="draft-storage">
-        <span role={notice==='failed'||notice==='conflict'?'alert':'status'} aria-live={notice==='saving'?'off':undefined}>{{
+        <span role={notice==='failed'||notice==='conflict'?'alert':'status'} aria-atomic="true" aria-live={notice==='saving'?'off':undefined}>{{
           empty: '', saving: '端末に保存中…', saved: 'この端末に保存済み（このブラウザ） ' + (local.current ? new Date(local.current.updated).toLocaleTimeString() : ''),
           private: '端末への保存はオフです', failed: 'この端末に保存できません。閉じる前に「原稿一式（JSON）」で保存してください。',
           conflict: '別のタブで変更されました。手元の原稿を上書きせずに残せます。',

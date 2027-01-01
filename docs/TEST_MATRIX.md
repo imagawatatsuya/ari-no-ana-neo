@@ -34,6 +34,9 @@
 
 - 遷移・保存通知は分野3〜7。本体の通常設定で `npx playwright test --project online -g "短時間の遷移|遅い再確認|一般投稿 連続入力|自動保存の応答待ち"`。単体の新しい保存表示を含むビルドでは手順2に加えて `ARI_EDITOR_FEEDBACK=1` を同じ専用シェルで設定し、`-g "単体エディタ"` の比較全件に「単体エディタ 連続入力の保存通知」が含まれることを確認する。旧固定版との通常比較は維持する。[計測方法](DEVELOPMENT.md#遷移と保存の通知)も参照。
 
+- フッタ・見出し・フォーカスは分野2〜7。本体で `npx playwright test --project online -g "遷移中のフッタ|再確認中は感想|遅い再確認|管理画面の主見出し"`、両ブラウザで `npx playwright test app.spec.ts note-labels.spec.ts -g "設定 / ヘルプ|脚注のクリック判定中"`。脚注からすぐ戻った場合はクリック判定の終了後も元の番号にフォーカスが残ることを確認する。
+- 単体の新しい見出しとスキップリンク、脚注の復帰修正を含む版は、手順2の専用シェルで `ARI_EDITOR_FEEDBACK=1` と `ARI_EDITOR_FOCUS=1` を併用し、単体比較に「見出しと本文への移動・プレビュー復帰」と「脚注から素早く戻るときのフォーカス」が含まれることを確認する。固定版には存在しない機能を要求しない。実際の発話は[手動確認](DEVELOPMENT.md#画面遷移と読み上げ)で検査する。
+
 ## 公開条件（全分野共通）
 
 - 両リポジトリで対象コミットの完全なPR CIを必須とする。本体 `.github/workflows/ci.yml` は Linux・Windows の `npm ci`、`npm audit --audit-level=moderate`、`npm test`、`npm run build`、`node scripts/check-release.mjs`、Chromium・WebKit導入と `npm run test:e2e`、Linux PRの固定単体版検査・ビルド・比較まで確認する。

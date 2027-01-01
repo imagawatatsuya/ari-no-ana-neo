@@ -84,6 +84,15 @@ CIではLinux / Windowsの両方で検証します。
 
 E2Eはテスト用環境を使い、本番DBへ投稿しません。
 
+## 画面遷移と読み上げ
+
+Appleの[VoiceOver指針](https://developer.apple.com/design/human-interface-guidelines/voiceover)と[支援技術でのテスト](https://developer.apple.com/documentation/uikit/supporting-voiceover-in-your-app)、W3Cの[ページ切り替え時のフォーカス例](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/examples/menubar-navigation/)と[状態メッセージ](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)を参照する。
+
+- 本体では読み込み中の要素に `data-route-pending` を付けて main 直下に置く。待機中はフッタと区切り線を表示しない。本文の取得・公開確認・保護DOMの切り離しは遅らせない。
+- 新しい経路でのみ主見出しへ移動する。戻り先の作品行、入力欄、モーダルなどに既にフォーカスがあるときは優先する。再確認中の感想フォームは切り離し、同じコントロールが再接続された場合だけ復帰する。タイトルや原稿を保護領域外の読み上げ通知に複製しない。
+- [試験手順](TEST_MATRIX.md)の `ROUTE` は375×667、模擬API 150msで表示準備前にフッタが見えた経路と、作品・投稿の主見出し数とフォーカス先を記録する。`EDITOR` は単体の主見出しとスキップリンクの個数。いずれも発話の測定ではない。
+- 実機ではVoiceOverの見出しローターとスクリーンカーテンを使う。作品を開く、感想へ移動する、設定を閉じる、元の行へ戻る、投稿エラーを直す、単体で本文へ移動してプレビューから戻る、の順で操作し、読まれる名前・順序・エラーの説明と保存中の割り込みを確認する。
+
 ## 遷移と保存の通知
 
 待機案内は表示中に300ms続いた場合だけ出す。初期HTMLは `scripts/fast-home-bootstrap.js`、React側は `components/DelayedNotice.tsx`、単体の初期表示は `app/globals.css`。保護対象の切り離し、操作の禁止、エラーや復旧案内は待たせない。一般投稿と単体は保存完了後500msの連続入力をまとめ、最新入力の保存を確認した場合のみ完了を表示する。保存や離脱判定には表示用の状態を使わない。

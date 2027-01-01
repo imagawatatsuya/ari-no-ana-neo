@@ -22,7 +22,7 @@ interface NovelReaderProps {
   footnoteMode?: FootnoteMode;
   indentMode: ReaderIndentMode;
   onIndentModeChange: (mode: ReaderIndentMode) => void;
-  onOpenReaderSettings: () => void;
+  onOpenReaderSettings: React.MouseEventHandler<HTMLButtonElement>;
 }
 
 type ReaderBookmarkState = {
@@ -202,6 +202,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
     if (isSubmitting) return;
     if (!commentText.trim()) {
       setFormError('感想を入力してください。');
+      e.currentTarget.querySelector('textarea')?.focus();
       return;
     }
     const remainSec = getCooldownRemainSec(LAST_COMMENT_KEY);
@@ -244,6 +245,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
 
   return (
     <div>
+      <h1 className="sr-only" tabIndex={-1}>作品「{novel.title}」</h1>
       <div className="reader-top-nav">
         <a href={BASE_PATH + '/'} onClick={(e) => { e.preventDefault(); navigate('/'); }} className="back-link">戻る</a>
         <div className="reader-top-actions">
@@ -325,7 +327,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
       </div>
 
       {/* 感想・批評 */}
-      <div className="section-title" id="comments-section">感想・批評</div>
+      <h2 className="section-title" id="comments-section">感想・批評</h2>
       {comments.length === 0 ? (
         <div style={{ fontSize: 14, padding: '8px 4px' }}>まだ感想はありません。</div>
       ) : (
@@ -360,7 +362,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
             </div>
           )}
           <div style={{ fontWeight: 'bold', fontSize: 16, marginBottom: 4 }}>■感想・批評(改行有効）</div>
-          <textarea
+          <textarea aria-label="感想・批評"
             value={commentText}
             onChange={(e) => {
               if (!commentText) setCommentEdition(novel.edition);
@@ -380,12 +382,12 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
           )}
           <div style={{ marginTop: 6, fontSize: 16 }}>
             <b>■名前</b>{' '}
-            <input type="text" value={commentName} onChange={(e) => setCommentName(e.target.value)} placeholder="名無し" maxLength={100} style={{ width: 260, maxWidth: '100%' }} />
+            <input type="text" aria-label="名前" value={commentName} onChange={(e) => setCommentName(e.target.value)} placeholder="名無し" maxLength={100} style={{ width: 260, maxWidth: '100%' }} />
             <div className="comment-form-count">{commentName.length.toLocaleString()} / 100</div>
           </div>
           <div style={{ marginTop: 6, fontSize: 16 }}>
             <b>■採点</b>{' '}
-            <select
+            <select aria-label="採点" aria-describedby="vote-note"
               value={vote === null ? 'none' : String(vote)}
               onChange={(e) => setVote(e.target.value === 'none' ? null : Number(e.target.value))}
             >
@@ -396,7 +398,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
               <option value="-1">良くない</option>
               <option value="-2">最悪</option>
             </select>
-            <div className="vote-note">採点しない場合、ポイント集計には含まれません。</div>
+            <div className="vote-note" id="vote-note">採点しない場合、ポイント集計には含まれません。</div>
           </div>
           <div className="comment-form-actions">
             <button type="submit" className="classic-button comment-form-action-primary" disabled={isSubmitting}>

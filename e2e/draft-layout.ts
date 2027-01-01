@@ -1,4 +1,5 @@
 import {checkFootnoteHit,longFootnote} from './footnote-hit';
+import {checkEarlyReturn} from './early-note-return';
 import { expect, test, webkit, type Page } from 'playwright/test';
 import {emptyDraft,sealManaged} from '../lib/adminDraftCrypto';
 import { resolve, sep } from 'node:path';
@@ -235,6 +236,24 @@ if (!process.env.ARI_EDITOR_OUT || process.env.ARI_EDITOR_FEEDBACK) {
     await expect(input).toHaveValue('abcdef');
   });
 }
+
+if(process.env.ARI_EDITOR_OUT && process.env.ARI_EDITOR_FOCUS) test('単体エディタ 見出しと本文への移動・プレビュー復帰',async({page})=>{
+  await openStandalone(page,'合成作品','合成本文');
+  const body=page.getByRole('textbox',{name:'本文',exact:true});
+  console.log('EDITOR',await page.getByRole('heading',{level:1}).count(),await page.getByRole('link',{name:'本文へスキップ'}).count());
+  await expect(page.getByRole('heading',{level:1,name:'原稿エディタ'})).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link',{name:'本文へスキップ'})).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(body).toBeFocused();
+  await body.evaluate((el:HTMLTextAreaElement)=>el.setSelectionRange(1,3));
+  await page.getByRole('button',{name:'プレビュー',exact:true}).click();
+  await expect(page.locator('.draft-proof')).toBeFocused();
+  await expect(page.getByRole('heading',{level:2,name:'組版プレビュー'})).toHaveCount(1);
+  await page.locator('.commands button').last().click();
+  await expect(body).toBeFocused();
+  expect(await body.evaluate((el:HTMLTextAreaElement)=>[el.selectionStart,el.selectionEnd])).toEqual([1,3]);
+});
 
 async function openStandalone(page: Page,title:string,content:string,fresh=false) {
   const root=resolve(process.env.ARI_EDITOR_OUT!);
@@ -532,6 +551,13 @@ if(process.env.ARI_EDITOR_OUT)test('単体エディタから投稿欄へ原稿�
  }
  expect(await stored()).toBe(original);
  expect(unexpected).toEqual([]);
+});
+
+if(process.env.ARI_EDITOR_OUT && process.env.ARI_EDITOR_FOCUS) test('単体エディタ 脚注から素早く戻るときのフォーカス',async({page})=>{
+  await page.setViewportSize({width:390,height:850});
+  await openStandalone(page,'合成作品','合成の｜用語[^]。\n\n[^用語]: 確認用の説明。');
+  await page.getByRole('button',{name:'プレビュー',exact:true}).click();
+  await checkEarlyReturn(page);
 });
 
 if(process.env.ARI_EDITOR_OUT)test('単体エディタ 長い脚注を読んでから番号を押せる',async({page})=>{

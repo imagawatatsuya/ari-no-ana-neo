@@ -971,6 +971,12 @@ export const FootnoteRenderer: React.FC<FootnoteRendererProps> = React.memo(({
   }, [footnoteMode, clearHover]);
   const handleFootnoteReturn = useCallback((event: React.MouseEvent, footnoteIndex: number) => {
     event.preventDefault();
+    // A visible return link can be activated during the double-click window.
+    // Do not let the pending jump take focus back after returning to the text.
+    if (footnoteClickTimer.current !== null) {
+      clearTimeout(footnoteClickTimer.current);
+      footnoteClickTimer.current = null;
+    }
     clearHover();
     setActiveTooltip(null);
     const savedOrigin = footnoteOrigins.current.get(footnoteIndex);
