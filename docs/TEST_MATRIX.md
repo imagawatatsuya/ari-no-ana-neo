@@ -43,7 +43,7 @@
 
 ## 公開条件（全分野共通）
 
-- 両リポジトリで対象コミットの完全なPR CIを必須とする。本体 `.github/workflows/ci.yml` は Linux・Windows の `npm ci`、`npm audit --audit-level=moderate`、`npm test`、`npm run build`、`node scripts/check-release.mjs`、Chromium・WebKit導入と `npm run test:e2e`、Linux PRの固定単体版検査・ビルド・比較まで確認する。
+- 両リポジトリで対象コミットの完全なPR CIを必須とする。本体 `.github/workflows/ci.yml` は Linux・Windows の `npm ci`、`npm audit --audit-level=moderate`、`npm test`、`npm run build`、`node scripts/check-release.mjs`、Chromium・WebKit導入と `npm run test:e2e`、Linux PRの固定単体版への毎回のHEAD同期・検査・ビルド・比較まで確認する。
 - 単体 `.github/workflows/check.yml` はLinuxでパッチの許可・拒否、依存導入・監査、同期検査、Lint、ビルド、本体との全比較。自動同期時の `.github/workflows/sync-from-neo.yml` の候補検査・先端再確認と、配信時の `.github/workflows/main.yml` の再検査も維持する。同期差分なし、配信成功、監視結果だけでは完全CIを代替できない。
 - PRの固定版や相手の既定ブランチ、配信時の再取得先は候補とずれ得る。実際に検査された両SHAと対象を照合し、対象ペアでの全比較も必須。異なるコミットの成功、未実行、対象0件、予期しないスキップ・中断は合格にしない。想定スキップも条件と件数を確認し、未確認なら公開を止める。
 - CI外でも [同期ガイド](SYNC_EDITOR.md)・単体保守ガイドの必須確認を維持。PC・スマホ（iPhone 8相当375×667を含む）、ライト・ダーク、Chromium・WebKitで両アプリの組版と操作を目視・実操作で比較。キーボード、タッチ、読み上げ用の名前、フォーカス、コントラスト、拡大時の欠け、原稿保全も確認する。画面幅の模擬と実機の結果を区別する。
