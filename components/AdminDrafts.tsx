@@ -27,6 +27,13 @@ class DraftError extends Error {
 }
 import {managedKey,decodeLabels,type Entry,type NamedEntry} from '../lib/managedKeys';
 type Reply = { trashedAt?: string | null; id: string; revision: number; body: string; label: string; novelId?: string; publishedId: string | null };
+type SentDraft = { revision: number; fingerprint: string; version: number };
+type PendingCreate = { id: string; sent: SentDraft[]; base?: SentDraft };
+// Keep only small fingerprints when multiple requests may still commit the same revision.
+async function draftFingerprint(body: string, label: string) {
+  const bytes = new TextEncoder().encode(JSON.stringify([body, label]));
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).join(',');
+}
 type Props = { onEditArticle: (id:string)=>void; request?:{id:string;query:string;cache:NamedEntry[]}; userId: string; onPublished: () => void; leaveGuard: React.MutableRefObject<(() => Promise<boolean>) | null> };
 
 const reasons: Record<RecoveryKind,string> = {
@@ -110,8 +117,8 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
   }
   const passwordRef = useRef('');
   const [writer] = useState(() => ({ current: draftWriter(userId) }));
-  // Keep the exact randomized ciphertext until the first create is acknowledged.
-  const pendingCreate = useRef<{ id: string; body: string; label: string; version: number }>();
+  // The last confirmed revision and the next write are the only two expected states.
+  const pendingCreate = useRef<PendingCreate>();
   const resumed = useRef<Resume>();
   const [before, setBefore] = useState<{ fields: DraftFields; revision: number }>();
   const [masked, setMasked] = useState(() => document.hidden);
@@ -535,37 +542,48 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     const attempt = !target && !current && pendingCreate.current?.id === id ? pendingCreate.current : undefined;
     let confirmed: Reply | undefined;
     let expectedRevision = target?.revision ?? null;
-    const readInitial = async (sent: NonNullable<typeof attempt>) => {
+    let base: SentDraft | undefined;
+    const readPending = async (pending: PendingCreate) => {
       const row = await call('get', { draft_id: id }) as Reply;
-      if (row?.id !== id || row.revision !== 1 || row.trashedAt || row.publishedId ||
-          row.body !== sent.body || row.label !== sent.label) {
-        throw new Error('初回保存と一致しません。上書きせずに原稿を保持しました。退避後に施錠して開き直し、内容を比較してください。');
+      const fingerprint = await draftFingerprint(row?.body, row?.label);
+      const matched = [...pending.sent, pending.base].find(item => item && item.revision === row?.revision &&
+        item.fingerprint === fingerprint);
+      if (!matched || row.id !== id || row.trashedAt || row.publishedId) {
+        throw new Error('保存内容と一致しません。上書きせずに原稿を保持しました。退避後に施錠して開き直し、内容を比較してください。');
       }
-      return row;
+      return { row, matched };
     };
     if (attempt) {
       try {
-        const row = await readInitial(attempt);
+        const { row, matched } = await readPending(attempt);
         if (!valid()) return null;
-        if (attempt.version === version) confirmed = row;
-        else expectedRevision = row.revision;
+        base = matched;
+        if (matched.version === version) confirmed = row;
+        else expectedRevision = matched.revision;
       } catch (error) {
         if (!valid()) return null;
         // The RPC also returns 42501 for a missing row. call() checks membership.
         // A same-ID INSERT cannot overwrite a concurrent create.
-        if (!(error instanceof DraftError && error.code === '42501')) throw error;
+        if (attempt.base || !(error instanceof DraftError && error.code === '42501')) throw error;
       }
     }
     const [body, label] = confirmed ? [confirmed.body, confirmed.label] : await Promise.all([
       sealManaged(snapshot, secret, context(id, 'body')),
       sealManaged(snapshot.title, secret, context(id, 'label')),
     ]);
+    const fingerprint = !target && !current && !confirmed ? await draftFingerprint(body, label) : undefined;
     if (!valid()) return null;
-    if (expectedRevision === null && !current && !confirmed) pendingCreate.current = { id, body, label, version };
-    const write = (revision: number | null): Promise<Reply> =>
-      call(revision !== null ? (automatic ? 'autosave' : 'save') : 'create', {
+    const write = (revision: number | null): Promise<Reply> => {
+      if (fingerprint) {
+        const nextRevision = (revision ?? 0) + 1;
+        const sent = attempt?.sent.filter(item => item.revision === nextRevision) ?? [];
+        sent.push({ revision: nextRevision, fingerprint, version });
+        pendingCreate.current = { id, base, sent };
+      }
+      return call(revision !== null ? (automatic ? 'autosave' : 'save') : 'create', {
         draft_id: id, expected_revision: revision, encrypted_body: body, encrypted_label: label,
       });
+    };
     let r: Reply;
     try {
       r = confirmed ?? await write(expectedRevision);
@@ -574,11 +592,12 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       if (!attempt || expectedRevision !== null || !(error instanceof DraftError && error.code === '23505')) throw error;
       // The original INSERT may have committed between the missing-row check and our retry.
       pendingCreate.current = attempt;
-      const row = await readInitial(attempt);
+      const { row, matched } = await readPending(attempt);
       if (!valid()) return null;
-      if (attempt.version === version) r = row;
+      if (matched.version === version) r = row;
       else {
-        expectedRevision = row.revision;
+        base = matched;
+        expectedRevision = matched.revision;
         r = await write(expectedRevision);
       }
     }
