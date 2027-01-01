@@ -469,7 +469,11 @@ body:has(.reader-top-nav) > .footnote-tooltip {
   min-width: 44px;
   padding-inline: 2px;
 }
-.edition-link span {
+.edition-link {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.edition-link .edition-separator {
   white-space: pre;
 }
 .site-panel:has(.reader-top-nav) .help-backdrop[open] {

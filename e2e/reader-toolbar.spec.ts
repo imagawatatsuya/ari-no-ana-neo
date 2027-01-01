@@ -104,10 +104,19 @@ test('文字を拡大したときも操作と本文が重ならない',async({pa
   await page.setViewportSize({width:320,height:568});
   await openReader(page);
   await page.addStyleTag({content:'html {font-size: 32px!important}'});
-  await expect.poll(()=>page.evaluate(()=>{
-    const bar=document.querySelector('.reader-top-nav')!.getBoundingClientRect();
-    return document.documentElement.scrollWidth<=innerWidth &&
-      document.querySelector('.article-title')!.getBoundingClientRect().top>=bar.bottom &&
-      parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)>=bar.bottom;
-  })).toBe(true);
+  for(const spacing of [0, 2]){
+    await page.addStyleTag({content:`body {letter-spacing: ${spacing}px}`});
+    await expect.poll(()=>page.evaluate(()=>{
+      const bar=document.querySelector('.reader-top-nav')!.getBoundingClientRect();
+      const root=document.documentElement;
+      return {
+        overflow:root.scrollWidth<=innerWidth ? [] : [...document.querySelectorAll('*')]
+          .filter(el=>el.getBoundingClientRect().right>innerWidth).map(el=>el.tagName+'.'+el.className),
+        fits:root.scrollWidth<=innerWidth,
+        titleVisible:document.querySelector('.article-title')!.getBoundingClientRect().top>=bar.bottom,
+        scrollInset:parseFloat(getComputedStyle(root).scrollPaddingTop)>=bar.bottom,
+        historyFits:document.querySelector('main .edition-link:not(nav *)')!.getBoundingClientRect().width<=document.querySelector('main')!.clientWidth,
+      };
+    })).toEqual({overflow:[],fits:true,titleVisible:true,scrollInset:true,historyFits:true});
+  }
 });
