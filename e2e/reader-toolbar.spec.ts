@@ -100,6 +100,25 @@ test('長い脚注、本文への復帰としおりの再開がバーに隠れ�
   await expect(page).toHaveURL(/\/$/);
 });
 
+test('しおりなしの低い画面でも拡大時に本文を読めて全操作に届く',async({page})=>{
+  await page.setViewportSize({width:320,height:256});
+  await openReader(page,123);
+  await page.addStyleTag({content:'html {font-size:48px!important} body {letter-spacing:3px}'});
+  const bar=page.locator('.reader-top-nav');
+  await expect(page.locator('.reader-bookmark-dock')).toHaveCount(0);
+  await expect.poll(async()=> (await bar.boundingBox())!.height).toBeLessThanOrEqual(90);
+  for(const control of await bar.locator('a,button').all()){
+    await control.focus();
+    await expect.poll(()=>control.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    })).toBe(true);
+  }
+  const article=page.locator('.article-body').first();
+  await article.evaluate(el=>el.scrollIntoView({block:'start'}));
+  await clearOfBar(article);
+});
+
 test('文字を拡大したときも操作と本文が重ならない',async({page})=>{
   await page.setViewportSize({width:320,height:568});
   await openReader(page);

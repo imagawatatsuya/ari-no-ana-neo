@@ -388,6 +388,7 @@ for (const width of [390,1366]) test('delayed correction and failed refresh ' + 
 
 
 for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','new','stale','same','active','lostCreate','trash','published',
+  'copyLost','copyEdited','copyMissing','copyMismatch',
   'retryCreate','retryEdited','retryStale','retryMismatch','retryMissing','retryRace',
   'retryTwice','retryTriple','retryNotCommitted','retryDifferent','retryRaceTwice','retryGone',
   'retryLateInsert','retryLateUpdate'] as const) test(
@@ -396,6 +397,7 @@ for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','
   scenario === 'autosave' ? '自動保存の応答待ちでも入力と再プレビュー位置を保持する' : '管理者原稿の退避・競合・移動と公開結果の照合', async ({ page }) => {
   const autosave = scenario === 'autosave';
   const retryCreate = typeof scenario === 'string' && scenario.startsWith('retry');
+  const copying = typeof scenario === 'string' && scenario.startsWith('copy');
   const repeated = scenario==='retryTwice' || scenario==='retryTriple' || scenario==='retryNotCommitted' ||
     scenario==='retryDifferent' || scenario==='retryRaceTwice' || scenario==='retryGone';
   const lateCreate = scenario==='retryRace' || scenario==='retryRaceTwice' || scenario==='retryLateInsert';
@@ -413,6 +415,7 @@ for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','
   let check = '', fail = false, conflict = false, published = '', publications = 0;
   let saved: { id: string; body: string; label: string; revision: number; trashedAt?: string } | undefined;
   let firstRevision: typeof saved;
+  let original: typeof saved;
   let moved = 0;
   let oldest = '';
   let delaySave: (()=>Promise<void>) | undefined;
@@ -439,14 +442,19 @@ for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','
       switch (a.action) {
         case 'key_register': check = a.encrypted_body; return reply({ ciphertext: check });
         case 'key_check': if(denied)return route.fulfill({status:403,json:{code:'42501'}}); return reply(check ? { ciphertext: check } : null);
-        case 'list': return reply([...(saved ? [saved] : []), { id: 'broken', label: 'invalid', revision: 1 }]);
+        case 'list': return reply([...(original ? [original] : []), ...(saved ? [saved] : []), { id: 'broken', label: 'invalid', revision: 1 }]);
         case 'history': return reply(Array.from({length:10},(_,i)=>({revision:10-i,savedAt:'2026-01-01'})));
         case 'revision': return oldest && a.restore_revision === 1 ? reply({body:oldest}) : route.abort();
         case 'create':
         case 'save':
         case 'autosave':
-          if (retryCreate) {
+          if (copying && saved && !original && a.action==='create') {
+            original=saved;
+            saved=undefined;
+          }
+          if (retryCreate || (copying && original)) {
             writes.push({action:a.action,draft_id:a.draft_id,expected_revision:a.expected_revision});
+            if (scenario==='copyMissing' && writes.length===1) return route.abort();
             if (scenario==='retryMissing' && writes.length===1) return route.abort();
             if (scenario==='retryNotCommitted' && writes.length===2) return route.abort();
             // The earlier request committed after GET. The conflict response is lost too.
@@ -460,6 +468,7 @@ for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','
           if (a.action==='autosave') await delaySave?.();
           if (fail) return route.fulfill({ status: 403, json: { message: 'denied' } });
           saved = { id: a.draft_id, label: a.encrypted_label, body: a.encrypted_body, revision: (saved?.revision ?? 0)+1 };
+          if (copying && writes.length===1) return route.abort();
           if (scenario==='retryLateUpdate' && writes.length===1) firstRevision = saved;
           if (scenario==='retryLateUpdate' && writes.length===2) return route.abort();
           if ((scenario==='lostCreate' && saved.revision===1) || (retryCreate && writes.length===1)) return route.abort();
@@ -468,6 +477,8 @@ for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','
           else oldest = '';
           return reply(saved);
         case 'get':
+          if (copying && original?.id===a.draft_id) return reply(original);
+          if (copying && !saved) return route.fulfill({status:403,json:{code:'42501',message:'missing'}});
           if (scenario==='retryLateUpdate' && writes.length===2) return reply(firstRevision);
           if (retryCreate && (!saved || saved.id!==a.draft_id || (lateCreate && writes.length===1)))
             return route.fulfill({status:403,json:{code:'42501',message:'missing'}});
@@ -513,6 +524,37 @@ for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','
       await body.fill('架空の初稿');
       await button('下書き保存').click();
       await expect(state).toContainText('保存済み');
+    }
+    if (copying) {
+      const copy=button('別の下書きとして保存');
+      await copy.click();
+      await expect(copy).toBeEnabled();
+      expect(writes).toHaveLength(1);
+      const id=writes[0].draft_id;
+      expect(id).not.toBe(original!.id);
+      if (scenario==='copyEdited') {
+        await body.fill('複製後の追記');
+        await expect(state).toContainText('「別の下書きとして保存」で再試行');
+        await page.waitForTimeout(5500); // Cross the 5s autosave deadline.
+        expect(writes).toHaveLength(1);
+      }
+      if (scenario==='copyMismatch') saved!.body='different';
+      await copy.click();
+      await expect(copy).toBeEnabled();
+      const create={action:'create',draft_id:id,expected_revision:null};
+      expect(writes).toEqual(scenario==='copyMissing' ? [create,create] :
+        scenario==='copyEdited' ? [create,{action:'save',draft_id:id,expected_revision:1}] : [create]);
+      await expect(body).toHaveValue(scenario==='copyEdited'?'複製後の追記':'架空の初稿');
+      if (scenario==='copyMismatch') {
+        await expect(state).toContainText('上書きせず');
+      } else {
+        await expect(state).toContainText('保存済み');
+        await body.fill('複製の次の編集');
+        await button('下書き保存').click();
+        await expect(state).toContainText('保存済み');
+        expect(writes[writes.length-1]).toEqual({action:'save',draft_id:id,expected_revision:scenario==='copyEdited'?2:1});
+      }
+      return;
     }
     const text = scenario==='same'?'架空の初稿':'未保存の追記';
     await body.fill('編集途中');

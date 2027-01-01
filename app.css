@@ -550,8 +550,8 @@ body:has(.reader-top-nav) > .footnote-tooltip {
 /* A dedicated bottom edge on narrow screens, not a floating button over
    the reading column. Reserve its measured size for scroll destinations. */
 @media (max-width: 960px) {
-  /* At extreme text enlargement, keep a readable area between the bars. */
-  .reader-top-nav:has(.reader-bookmark-dock) {
+  /* Leave room for the text even when there is no bookmark. */
+  .reader-top-nav {
     max-block-size: 35dvh;
     overflow-y: auto;
   }
