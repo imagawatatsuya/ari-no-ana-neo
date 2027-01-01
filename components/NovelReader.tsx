@@ -63,6 +63,7 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
 }) => {
   const editions=useReaderEditions(novel);
   const toolbar = React.useRef<HTMLElement>(null);
+  const resumeDock = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
     const bar = toolbar.current!;
     const root = document.documentElement;
@@ -118,6 +119,27 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
   }, [novel.id]);
 
   const bookmarkIndex = !novel.isHidden && bookmarkState.novelId === novel.id ? bookmarkState.fragmentIndex : null;
+  // Measure the actual mobile dock, including text enlargement and the safe area.
+  // The document keeps its native scroll while anchors reserve the occupied edge.
+  const hasBookmark = bookmarkIndex !== null;
+  React.useLayoutEffect(() => {
+    if (!hasBookmark || !resumeDock.current) return;
+    const dock = resumeDock.current;
+    const root = document.documentElement;
+    const measure = () => {
+      const height = getComputedStyle(dock).position === 'fixed' ? dock.offsetHeight : 0;
+      root.style.setProperty('--reader-resume-height', height + 'px');
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(dock);
+    window.addEventListener('resize', measure);
+    measure();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+      root.style.removeProperty('--reader-resume-height');
+    };
+  }, [hasBookmark]);
 
   const sequence = useMemo(() => {
     const body = readerBodyContent(novel.body, formatReaderBody, indentMode, novel.authorIndentMode);
@@ -285,6 +307,18 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
             断片読み
           </button>
         </div>
+        {hasBookmark && (
+          <div ref={resumeDock} className="reader-bookmark-dock">
+            <button
+              type="button"
+              className="reader-resume-bookmark"
+              onClick={()=>void handleBookmarkResume()}
+              aria-label={`断片 ${bookmarkIndex} のしおりから再開`}
+            >
+              しおりから再開（断片 {bookmarkIndex}）
+            </button>
+          </div>
+        )}
         <button
           type="button"
           className="reader-settings-link"
@@ -296,16 +330,6 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
         </button>
         {editions.link}
       </nav>
-      {bookmarkIndex !== null && (
-        <button
-          type="button"
-          className="reader-resume-bookmark"
-          onClick={()=>void handleBookmarkResume()}
-          aria-label={`断片 ${bookmarkIndex} のしおりから再開`}
-        >
-          しおりから再開（断片 {bookmarkIndex}）
-        </button>
-      )}
       {(bookmarkResumeMessage || bookmarkFeedback) && (
         <div className={bookmarkResumeMessage?'reader-bookmark-status':'reader-bookmark-status bookmark-feedback'} role="status" aria-live="polite">
           {bookmarkResumeMessage || bookmarkFeedback}

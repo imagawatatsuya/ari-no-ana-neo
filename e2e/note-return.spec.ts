@@ -1,4 +1,5 @@
 import {checkFootnoteHit,longFootnote} from './footnote-hit';
+import {checkMarginReturn,marginReturnSample} from './margin-return';
 import { test, expect } from 'playwright/test';
 import { readFileSync } from 'node:fs';
 
@@ -46,15 +47,6 @@ for (const width of [1366, 375]) for (const [name, body] of Object.entries(sampl
     if (width <= 1000) await panel.waitFor({ state: 'detached' });
     await expect(margin).toBeFocused();
     expect(Math.abs((await margin.boundingBox())!.y - originalMarginY)).toBeLessThanOrEqual(1);
-    if (width > 1000) {
-      await margin.click();
-      const tailReturn = panel.locator('.note-return-tail');
-      await expect(tailReturn).toBeVisible();
-      await tailReturn.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
-      await tailReturn.click();
-      await expect(margin).toBeFocused();
-      expect(Math.abs((await margin.boundingBox())!.y - originalMarginY)).toBeLessThanOrEqual(1);
-    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
@@ -117,4 +109,13 @@ test('読書画面でも長い脚注を読んでから番号を押せる',async(
   },longFootnote);
   await page.goto('/read/note-hover');
   await checkFootnoteHit(page);
+});
+
+test('傍注の復帰は参照元が見えないときだけ末尾に表示する',async({page})=>{
+  await page.setViewportSize({width:1366,height:720});
+  await page.addInitScript(body=>localStorage.setItem('bunsho_novels_v2',JSON.stringify([{
+    id:'margin-return',title:'傍注の復帰試験',body,author:'合成',date:'2026-01-01',edition:1,comments:[],
+  }])),marginReturnSample);
+  await page.goto('/read/margin-return');
+  await checkMarginReturn(page);
 });

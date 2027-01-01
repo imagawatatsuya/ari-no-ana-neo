@@ -1,10 +1,10 @@
 import {test, expect, type Page, type Locator} from 'playwright/test';
 import {longFootnote} from './footnote-hit';
 
-async function openReader(page: Page, edition = 1) {
+async function openReader(page: Page, edition = 1, body = longFootnote) {
   await page.addInitScript(({body,edition}) => localStorage.setItem('bunsho_novels_v2', JSON.stringify([{
     id:'toolbar', title:'操作確認', body, author:'架空', date:'2026-01-01', edition, comments:[],
-  }])), {body:longFootnote,edition});
+  }])), {body,edition});
   await page.goto('/read/toolbar');
   await expect(page.locator('.article-title')).toHaveText('操作確認');
   await page.evaluate(() => document.fonts.ready);
@@ -127,4 +127,99 @@ test('文字を拡大したときも操作と本文が重ならない',async({pa
       }),{message:`font ${size}px, letter spacing ${spacing}px`}).toEqual({overflow:[],fits:true,controlsFit:true,titleVisible:true,scrollInset:true,historyFits:true});
     }
   }
+});
+
+
+test('しおりの再開がPCの一段バー・スマホ下端で追従し、長い傍注を覆わない',async({page})=>{
+  await page.setViewportSize({width:1366,height:800});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const body=longFootnote.replace('｜尾崎翠[^]を読む。','｜尾崎翠[^]を読む。｜湯げ[@]を観察した。')+
+    '\n[@湯げ]: '+'長い傍注の説明です。'.repeat(200)+'末尾まで読める。';
+  await openReader(page,123,body);
+  const bar=page.locator('.reader-top-nav');
+  const dock=page.locator('.reader-bookmark-dock');
+  const resume=page.locator('.reader-resume-bookmark');
+  await expect(resume).toHaveCount(0);
+  await page.getByRole('button',{name:'断片読み',exact:true}).click();
+  const mark=page.locator('.reader-fragment-bookmark').nth(12);
+  const index=await mark.getAttribute('data-fragment-index');
+  await mark.click();
+  await expect(resume).toHaveCount(1);
+  const desktop=(await resume.boundingBox())!;
+  const top=(await bar.boundingBox())!;
+  expect(desktop.y).toBeGreaterThanOrEqual(top.y);
+  expect(desktop.y+desktop.height).toBeLessThanOrEqual(top.y+top.height);
+  expect(top.height).toBeLessThanOrEqual(48);
+  await page.evaluate(()=>scrollTo(0,1000));
+  expect(await resume.boundingBox()).toEqual(desktop);
+  await resume.focus();
+  await page.setViewportSize({width:375,height:667});
+  await expect(resume).toBeFocused();
+  await expect.poll(()=>dock.evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return {fixed:getComputedStyle(el).position==='fixed',bottom:Math.round(r.bottom),
+      reserved:parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom)>=r.height-1};
+  })).toEqual({fixed:true,bottom:667,reserved:true});
+  const mobile=(await resume.boundingBox())!;
+  expect(mobile.height).toBeGreaterThanOrEqual(44);
+  expect(Math.abs(mobile.x+mobile.width/2-187.5)).toBeLessThan(2);
+  expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(48);
+  await page.evaluate(()=>scrollTo(0,2000));
+  expect(await resume.boundingBox()).toEqual(mobile);
+  await resume.press('Enter');
+  const fragment=page.locator('#reader-fragment-'+index);
+  await expect(fragment).toBeFocused();
+  await clearOfBar(fragment);
+
+  const anchor=page.locator('.margin-anchor').first();
+  await anchor.evaluate(el=>el.scrollIntoView({block:'end',behavior:'instant'}));
+  await anchor.click();
+  const note=page.locator('.margin-layer');
+  await expect(note).toBeVisible();
+  await expect.poll(()=>note.evaluate(el=>{
+    const r=el.getBoundingClientRect(), d=document.querySelector('.reader-bookmark-dock')!.getBoundingClientRect();
+    return r.top>=document.querySelector('.reader-top-nav')!.getBoundingClientRect().bottom-1 && r.bottom<=d.top+1;
+  })).toBe(true);
+  await note.evaluate(el=>{el.scrollTop=el.scrollHeight});
+  await expect.poll(()=>note.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThan(2);
+  await expect(note).toContainText('末尾まで読める。');
+  await note.locator('.margin-close').click();
+  await expect(note).toHaveCount(0);
+  await expect(anchor).toBeFocused();
+  const footnote=page.locator('.footnote-ref-link').first();
+  await footnote.evaluate(el=>el.scrollIntoView({block:'end',behavior:'instant'}));
+  await footnote.hover();
+  const tip=page.locator('.footnote-tooltip');
+  await expect(tip).toBeVisible();
+  await expect.poll(()=>tip.evaluate(el=>el.getBoundingClientRect().bottom<=
+    document.querySelector('.reader-bookmark-dock')!.getBoundingClientRect().top)).toBe(true);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({width:320,height:667});
+  await page.addStyleTag({content:'html{font-size:32px!important}'});
+  await expect.poll(()=>resume.evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return r.left>=0&&r.right<=innerWidth&&r.height>=44&&document.documentElement.scrollWidth<=innerWidth;
+  })).toBe(true);
+  await page.setViewportSize({width:320,height:568});
+  await page.addStyleTag({content:'html{font-size:48px!important}body{letter-spacing:3px}'});
+  await anchor.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+  await anchor.click();
+  await expect(note).toBeVisible();
+  await expect.poll(()=>note.evaluate(el=>{
+    const r=el.getBoundingClientRect(), d=document.querySelector('.reader-bookmark-dock')!.getBoundingClientRect();
+    return r.top>=document.querySelector('.reader-top-nav')!.getBoundingClientRect().bottom-1 && r.bottom<=d.top+1 && r.height>48;
+  })).toBe(true);
+  await note.evaluate(el=>el.scrollTop=el.scrollHeight);
+  await expect.poll(()=>note.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThan(2);
+  await page.keyboard.press('Escape');
+  await expect(note).toHaveCount(0);
+  await page.setViewportSize({width:1366,height:800});
+  await expect.poll(()=>dock.evaluate(el=>getComputedStyle(el).position)).not.toBe('fixed');
+  await resume.click();
+  await expect(fragment).toBeFocused();
+  await mark.click();
+  await expect(resume).toHaveCount(0);
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.style.getPropertyValue('--reader-resume-height'))).toBe('');
+  await bar.getByRole('link',{name:'戻る'}).click();
+  await expect(page).toHaveURL(/\/$/);
 });
