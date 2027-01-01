@@ -13,7 +13,7 @@ interface RyuseigaiReaderProps {
   footnoteMode?: FootnoteMode;
   indentMode: ReaderIndentMode;
   onIndentModeChange: (mode: ReaderIndentMode) => void;
-  onOpenReaderSettings: () => void;
+  onOpenReaderSettings: React.MouseEventHandler<HTMLButtonElement>;
 }
 
 export const RyuseigaiReader: React.FC<RyuseigaiReaderProps> = React.memo(({
@@ -30,6 +30,7 @@ export const RyuseigaiReader: React.FC<RyuseigaiReaderProps> = React.memo(({
 
   return (
     <div className="ryuseigai-shell ryuseigai-reader-shell">
+      <h1 className="sr-only" tabIndex={-1}>流星垓「{novel.title}」</h1>
       {/* 戻る */}
       <div className="ryuseigai-nav-top">
         <a href={BASE_PATH + '/ryuseigai'} onClick={(e) => { e.preventDefault(); navigate('/ryuseigai'); }} className="ryuseigai-back-link">← 流星垓へ戻る</a>

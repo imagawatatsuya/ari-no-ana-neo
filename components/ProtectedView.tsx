@@ -6,9 +6,23 @@ import { ViewMasked } from './FootnoteRenderer';
 export function ProtectedView({masked,children}:React.PropsWithChildren<{masked:boolean}>) {
   const mount = useRef<HTMLDivElement>(null);
   const [host] = useState(()=>document.createElement('div'));
+  const commentFocus = useRef<HTMLElement | null>(null);
   useLayoutEffect(()=>{
-    if (!masked) mount.current?.appendChild(host);
-    return ()=>host.remove();
+    if (masked) return;
+    mount.current?.appendChild(host);
+    // Only restore the very same comment control after successful revalidation.
+    // Never find a replacement on a different work or in the admin editor.
+    const previous = commentFocus.current;
+    commentFocus.current = null;
+    if (previous && host.contains(previous) && !document.hidden && document.activeElement === document.body) {
+      previous.focus({preventScroll:true});
+    }
+    return ()=>{
+      const focused = document.activeElement;
+      host.remove();
+      commentFocus.current = focused instanceof HTMLElement && host.contains(focused) &&
+        focused.closest('.comment-form') ? focused : null;
+    };
   },[masked,host]);
   return <div ref={mount} style={{display:'contents'}}>{createPortal(<ViewMasked.Provider value={masked}>{children}</ViewMasked.Provider>,host)}</div>;
 }

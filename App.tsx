@@ -5,6 +5,7 @@ import { rememberOperation, forgetOperation } from './components/OperationHistor
 import { adminIndex } from './services/adminArticles';
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DelayedNotice } from './components/DelayedNotice';
+import { usePageFocus } from './components/usePageFocus';
 import { Novel, ViewMode, Comment, NovelListState, SubmitResult, ReaderIndentMode } from './types';
 import { SEED_NOVELS, SEED_COMMENTS } from './seedData';
 import { NovelList } from './components/NovelList';
@@ -60,7 +61,7 @@ const RyuseigaiReader = lazy(() =>
 );
 
 const ViewFallback: React.FC = () => (
-  <DelayedNotice><div className="list-status-message" role="status">読み込み中……</div></DelayedNotice>
+  <div data-route-pending=""><DelayedNotice><div className="list-status-message" role="status">読み込み中……</div></DelayedNotice></div>
 );
 
 const getJSTISOString = () => {
@@ -854,7 +855,12 @@ const App: React.FC = () => {
     setCurrentPage(1);
   };
 
-  const openReaderSettings = useCallback(() => setShowHelp(true), []);
+  const helpDialog = useRef<HTMLDialogElement>(null);
+  const helpOpener = useRef<HTMLButtonElement | null>(null);
+  const openReaderSettings = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+    helpOpener.current = event.currentTarget;
+    setShowHelp(true);
+  }, []);
 
   useEffect(() => {
     if (typeof requestIdleCallback === 'function') {
@@ -995,7 +1001,9 @@ const App: React.FC = () => {
       desc = ryuseigaiDesc;
       icon = ryuseigaiIcon;
     } else {
-      title = defaultTitle;
+      title = view === 'post' ? '新規投稿 - ' + SITE_NAME :
+        view === 'admin' ? '管理画面 - ' + SITE_NAME :
+        currentPage > 1 ? currentPage + 'ページ - ' + SITE_NAME : defaultTitle;
       desc = defaultDesc;
       icon = defaultIcon;
     }
@@ -1117,6 +1125,16 @@ const App: React.FC = () => {
 
   const masked = isSupabaseMode && (suspended || (view === 'admin' ? adminPending :
     (view === 'read' || view === 'ryuseigai-read') && (checking || (readNovel?.isHidden && adminPending))));
+  usePageFocus(window.location.pathname, !!masked);
+  useLayoutEffect(() => {
+    const dialog = helpDialog.current;
+    if (!showHelp || !dialog || masked || !dialog.isConnected) return;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (helpOpener.current?.isConnected && !document.hidden) helpOpener.current.focus({preventScroll:true});
+    };
+  }, [showHelp, masked]);
   useLayoutEffect(() => {
     const position = resumePosition.current;
     if (!masked && position && activeNovel?.id === position.id) {
@@ -1140,7 +1158,7 @@ const App: React.FC = () => {
     }}>再確認</button></div></DelayedNotice>}
     <ProtectedView masked={!!masked}>
     <div className={`site-shell${view === 'admin' ? ' admin-workspace' : ''}${view === 'ryuseigai' || view === 'ryuseigai-read' ? ' site-shell-ryuseigai' : ''}`}>
-      <a href="#main-content" className="skip-link">本文へスキップ</a>
+      <a href="#main-content" tabIndex={0} className="skip-link">本文へスキップ</a>
       <div className="site-panel">
         {/* 作品ページ（read/post）と流星垓には通常ヘッダを表示しない */}
         {view === 'admin' && <header className="admin-topbar"><strong><a href={BASE_PATH + '/'} onClick={e => { e.preventDefault(); void leaveDrafts(() => navigate('/')); }}>アリの穴NEO</a> <span>管理</span></strong><a href={BASE_PATH + '/'} onClick={e => { e.preventDefault(); void leaveDrafts(() => navigate('/')); }}>サイトを見る</a>{isAdminAuthenticated && <button onClick={() => void leaveDrafts(() => void handleAdminLogout())}>ログアウト</button>}</header>}
@@ -1151,7 +1169,7 @@ const App: React.FC = () => {
             ? <a href={BASE_PATH + '/admin?draft=new'} onClick={e => { e.preventDefault(); navigate('/admin?draft=new'); }}>新しい原稿</a>
             : <a href={BASE_PATH + '/post'} onClick={e => { e.preventDefault(); navigate('/post'); }}>新規投稿</a>}
           <a href={BASE_PATH + '/admin'} onClick={e => { e.preventDefault(); navigate('/admin'); }}>管理者用</a>
-          <button type="button" className="help-link-btn" onClick={() => setShowHelp(true)}>設定 / ヘルプ</button>
+          <button type="button" className="help-link-btn" aria-haspopup="dialog" onClick={openReaderSettings}>設定 / ヘルプ</button>
           {(isSupabaseMode ? adminShortcut : isAdminAuthenticated) && (
             <button type="button" className="help-link-btn" onClick={handleAdminLogout}>ログアウト</button>
           )}
@@ -1159,7 +1177,7 @@ const App: React.FC = () => {
 
         {/* タイトル領域 (中央) */}
         <div className="site-pretitle">２ｃｈ文章</div>
-        <h1 className="site-title">
+        <h1 className="site-title" tabIndex={-1}>
           <a href={BASE_PATH + '/'} onClick={(e) => { e.preventDefault(); navigate('/'); }}>アリの穴NEO</a>
         </h1>
         <div className="site-subtitle">
@@ -1176,12 +1194,12 @@ const App: React.FC = () => {
           </div>
         )}
 
-        <main id="main-content">
+        <main id="main-content" tabIndex={-1}>
 
         {view === 'list' && (
           <div className="list-toolbar">
             <div className="stats-row">
-              <span role="status">
+              <span role="status" aria-atomic="true">
                 {countUnavailable
                   ? listStateForView.status === 'loading' ? null : '全 ― 作品'
                   : isSupabaseMode || visibleNovels.length === novels.length
@@ -1223,8 +1241,8 @@ const App: React.FC = () => {
             <span className="pagination-dots">
               {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) =>
                 p === clampedPage
-                  ? <span key={p} className="pagination-dot pagination-dot-active" aria-current="page">●</span>
-                  : <a key={p} href={BASE_PATH + `/page/${p}`} onClick={(e) => { e.preventDefault(); navigate(`/page/${p}`); }} className="pagination-dot">○</a>
+                  ? <span key={p} className="pagination-dot pagination-dot-active" aria-current="page"><span aria-hidden="true">●</span><span className="sr-only">{p}ページ</span></span>
+                  : <a key={p} aria-label={`${p}ページへ`} href={BASE_PATH + `/page/${p}`} onClick={(e) => { e.preventDefault(); navigate(`/page/${p}`); }} className="pagination-dot">○</a>
               )}
             </span>
             {clampedPage < totalPages && (
@@ -1240,7 +1258,7 @@ const App: React.FC = () => {
         )}
         {view === 'admin' && !isAdminAuthenticated && (
           <div>
-            <div className="section-title">管理者ログイン</div>
+            <h1 tabIndex={-1} className="section-title">管理者ログイン</h1>
             <div style={{ fontSize: 13, marginBottom: 6 }}>{isSupabaseMode ? 'Supabase Auth でログインすると管理機能が有効になります。' : '管理画面はパスワードで保護されています。'}</div>
             <form onSubmit={handleAdminLogin}>
               <table className="form-table">
@@ -1250,7 +1268,7 @@ const App: React.FC = () => {
                       <td className="form-label">Email</td>
                       <td>
                         <input
-                          type="email"
+                        type="email" aria-label="Email"
                           value={adminEmailInput}
                           onChange={(e) => setAdminEmailInput(e.target.value)}
                           autoComplete="username"
@@ -1263,7 +1281,7 @@ const App: React.FC = () => {
                     <td className="form-label">{isSupabaseMode ? 'Password' : '管理PW'}</td>
                     <td>
                       <input
-                        type="password"
+                      type="password" aria-label={isSupabaseMode ? 'Password' : '管理PW'}
                         value={adminPassInput}
                         onChange={(e) => setAdminPassInput(e.target.value)}
                         autoComplete="current-password"
@@ -1285,6 +1303,7 @@ const App: React.FC = () => {
               onClick={() => void leaveDrafts(() => setShowAdminDrafts(false))} aria-current={!showAdminDrafts ? 'page' : undefined}>作品管理</button>
             {isSupabaseMode && <button type="button" className="classic-button" onClick={()=>void leaveDrafts(()=>navigate('/post'))}>一般投稿画面</button>}
             </aside><div className="admin-content">
+            {showAdminDrafts && isSupabaseMode && authUserId && <h1 className="sr-only" tabIndex={-1}>管理者用下書き</h1>}
             {showAdminDrafts && isSupabaseMode && authUserId ? <AdminDrafts onEditArticle={id=>void leaveDrafts(()=>{
                 if (authUserId && authUserId===activeOwner.current) {
                   setArticleRequest({owner:authUserId,id}); setDraftRequest(undefined); setShowAdminDrafts(false);
@@ -1365,15 +1384,15 @@ const App: React.FC = () => {
         {/* フッター（流星垓には表示しない） */}
         {view !== 'ryuseigai' && view !== 'ryuseigai-read' && (<>
         <hr className="hr-standard" />
-        <div className="site-footer">
+        <footer className="site-footer">
           <div className="footer-script">Based on Anthology V1.7  Script by YASUU!!</div>
           <div style={{ fontSize: 12, marginTop: 2 }}>総アクセス数: {isSupabaseMode ? '―' : visibleNovels.reduce((acc, n) => acc + n.viewCount, 0)} hits / 稼働環境: React + {isSupabaseMode ? 'Supabase' : 'LocalStorage'}</div>
-        </div>
+        </footer>
         </>)}
 
         {showHelp && (
-          <div className="help-backdrop" onClick={() => setShowHelp(false)}>
-            <div className="help-box" role="dialog" aria-modal="true" aria-label="設定 / ヘルプ" onClick={(e) => e.stopPropagation()}>
+          <dialog ref={helpDialog} className="help-backdrop" aria-label="設定 / ヘルプ" onCancel={() => setShowHelp(false)} onClick={() => setShowHelp(false)}>
+            <div className="help-box" onClick={(e) => e.stopPropagation()}>
               <div className="help-head">
                 <span>設定 / ヘルプ</span>
                 <button type="button" className="classic-button" onClick={() => setShowHelp(false)}>閉</button>
@@ -1403,7 +1422,7 @@ const App: React.FC = () => {
                 </div>
               </div>
             </div>
-          </div>
+          </dialog>
         )}
       </div>
     </div>

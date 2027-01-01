@@ -4,7 +4,11 @@ import { NovelListState } from '../types';
 import { formatDate } from '../utils';
 import { navigate } from '../router';
 
-const openNovel = (id: string) => navigate(`/ryuseigai/read/${id}`);
+let returnId: string | undefined;
+const openNovel = (id: string) => {
+  returnId = id;
+  navigate(`/ryuseigai/read/${id}`);
+};
 
 const handleEntryKeyDown = (id: string, e: React.KeyboardEvent) => {
   if (e.key === 'Enter' || e.key === ' ') {
@@ -32,10 +36,20 @@ export const RyuseigaiList: React.FC<RyuseigaiListProps> = ({ state, onPrefetch 
   const novels = state.status === 'success' ? state.items : [];
   const shuffled = useMemo(() => shuffle(novels), [novels]);
   const stale = state.status === 'success' && state.stale;
+  React.useLayoutEffect(() => {
+    if (!returnId || state.status === 'loading') return;
+    const id = returnId;
+    returnId = undefined;
+    if (document.activeElement === document.body) {
+      const row = Array.from(document.querySelectorAll<HTMLElement>('[data-archive-work]'))
+        .find(item => item.dataset.archiveWork === id);
+      row?.focus();
+    }
+  }, [state]);
 
   if (state.status === 'loading') {
     return (
-      <div className="ryuseigai-shell">
+      <div className="ryuseigai-shell" data-route-pending="">
         <DelayedNotice><div className="ryuseigai-panel" style={{ padding: 18, textAlign: 'center' }} role="status">
           ……
         </div></DelayedNotice>
@@ -57,7 +71,7 @@ export const RyuseigaiList: React.FC<RyuseigaiListProps> = ({ state, onPrefetch 
     <div className="ryuseigai-shell">
       <div className="ryuseigai-panel">
         <div className="ryuseigai-header">
-          <h1 className="ryuseigai-title">流 星 垓</h1>
+          <h1 className="ryuseigai-title" tabIndex={-1}>流 星 垓</h1>
           <div className="ryuseigai-epigraph">
             ここに捨てられたものは、まだ息をしている。<br />
             救済はない。ただ、在る。
@@ -79,6 +93,7 @@ export const RyuseigaiList: React.FC<RyuseigaiListProps> = ({ state, onPrefetch 
             {shuffled.map((novel) => (
               <div
                 className="ryuseigai-entry"
+                data-archive-work={novel.id}
                 key={novel.id}
                 role="link"
                 tabIndex={0}
