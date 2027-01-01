@@ -486,6 +486,21 @@ body:has(.reader-top-nav) > .footnote-tooltip {
 }
 @media (max-width: 640px) {
   .reader-top-nav { column-gap: 4px; }
+  /* WebKit can hang an entire punctuation glyph outside the line at large
+     text sizes. Reserve that space without changing ordinary mobile layout. */
+  .site-panel:has(.reader-top-nav) .article-body {
+    padding-inline-end: max(8px, calc(1em - 12px));
+  }
+  /* At larger text sizes even the two mode buttons may require separate rows. */
+  .reader-top-nav .reader-presentation-switch {
+    max-inline-size: 100%;
+    flex-wrap: wrap;
+  }
+  .reader-top-nav .reader-presentation-switch button {
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .reader-top-nav .back-link {
     padding: 0 10px;
     min-width: 56px;

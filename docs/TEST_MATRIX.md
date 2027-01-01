@@ -25,7 +25,7 @@
 3. 開発中は次のように絞れる。いずれも本体ルート。単体分だけ手順2の環境を使う。
 
 - 長文ポップアップは `npx playwright test -g "長い脚注を読んでから番号を押せる"`（通常の読書・投稿）と `npx playwright test --project online -g "単体エディタ 長い脚注"`。`e2e/footnote-hit.ts` が両端・中央のヒット判定、末尾スクロール、Esc、再表示中の実クリック、復帰を検査する。
-- 作品の固定バーは `npx playwright test reader-toolbar.spec.ts fragment-reading.spec.ts note-return.spec.ts`。幅320〜1920px、文字拡大、一段表示、三桁の版番号、入力対象の大きさ、スクロール中の「戻る」の位置、設定を閉じた後の復帰、長い脚注・しおりの遮蔽を検査する。分野1・2・5・6・7にも従い、非表示・失権時にバーと履歴を残さない。変更前後は[閲覧バーの測定手順](DEVELOPMENT.md#閲覧バーの測定手順)で比較する。
+- 作品の固定バーは `npx playwright test reader-toolbar.spec.ts fragment-reading.spec.ts note-return.spec.ts`。幅320〜1920px、幅320pxで32・36・40・48pxの文字拡大と0・2・3pxの文字間隔（本文の横溢れと各ボタンの収まり）、通常文字サイズの一段表示、三桁の版番号、入力対象の大きさ、スクロール中の「戻る」の位置、設定を閉じた後の復帰、長い脚注・しおりの遮蔽を検査する。分野1・2・5・6・7にも従い、非表示・失権時にバーと履歴を残さない。変更前後は[閲覧バーの測定手順](DEVELOPMENT.md#閲覧バーの測定手順)で比較する。
 - 「本文へ」直前の余白は `npx playwright test note-return.spec.ts -g "本文へを表示しても"`。375×667を含む6幅で表示前後の最終行差1px以内、横溢れなし、タッチ時の高さ44px以上と復帰を確認する。
 - 単体の初回案内なら `npx playwright test --project online -g "単体エディタ 初回案内"`。320・1366pxで案内、ダイアログ、フォーカス、空原稿の保護を確認する。
 

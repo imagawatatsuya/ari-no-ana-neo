@@ -103,20 +103,28 @@ test('長い脚注、本文への復帰としおりの再開がバーに隠れ�
 test('文字を拡大したときも操作と本文が重ならない',async({page})=>{
   await page.setViewportSize({width:320,height:568});
   await openReader(page);
-  await page.addStyleTag({content:'html {font-size: 32px!important}'});
-  for(const spacing of [0, 2]){
-    await page.addStyleTag({content:`body {letter-spacing: ${spacing}px}`});
-    await expect.poll(()=>page.evaluate(()=>{
-      const bar=document.querySelector('.reader-top-nav')!.getBoundingClientRect();
-      const root=document.documentElement;
-      return {
-        overflow:root.scrollWidth<=innerWidth ? [] : [...document.querySelectorAll('*')]
-          .filter(el=>el.getBoundingClientRect().right>innerWidth).map(el=>el.tagName+'.'+el.className),
-        fits:root.scrollWidth<=innerWidth,
-        titleVisible:document.querySelector('.article-title')!.getBoundingClientRect().top>=bar.bottom,
-        scrollInset:parseFloat(getComputedStyle(root).scrollPaddingTop)>=bar.bottom,
-        historyFits:document.querySelector('main .edition-link:not(nav *)')!.getBoundingClientRect().width<=document.querySelector('main')!.clientWidth,
-      };
-    })).toEqual({overflow:[],fits:true,titleVisible:true,scrollInset:true,historyFits:true});
+  for(const size of [32, 36, 40, 48]){
+    await page.addStyleTag({content:`html {font-size: ${size}px!important}`});
+    for(const spacing of [0, 2, 3]){
+      await page.addStyleTag({content:`body {letter-spacing: ${spacing}px}`});
+      await expect.poll(()=>page.evaluate(()=>{
+        const nav=document.querySelector('.reader-top-nav')!;
+        const bar=nav.getBoundingClientRect();
+        const root=document.documentElement;
+        return {
+          overflow:root.scrollWidth<=innerWidth ? [] : [...document.querySelectorAll('*')]
+            .filter(el=>el.getBoundingClientRect().right>innerWidth || (el.clientWidth>0 && el.scrollWidth>el.clientWidth+1 && getComputedStyle(el).overflowX==='visible'))
+            .map(el=>el.tagName+'.'+el.className).slice(0,30),
+          fits:root.scrollWidth<=innerWidth,
+          controlsFit:nav.scrollWidth<=nav.clientWidth && [...nav.querySelectorAll('a,button')].every(el=>{
+            const r=el.getBoundingClientRect();
+            return r.left>=0 && r.right<=innerWidth && r.width>=44 && r.height>=44;
+          }),
+          titleVisible:document.querySelector('.article-title')!.getBoundingClientRect().top>=bar.bottom,
+          scrollInset:parseFloat(getComputedStyle(root).scrollPaddingTop)>=bar.bottom,
+          historyFits:document.querySelector('main .edition-link:not(nav *)')!.getBoundingClientRect().width<=document.querySelector('main')!.clientWidth,
+        };
+      }),{message:`font ${size}px, letter spacing ${spacing}px`}).toEqual({overflow:[],fits:true,controlsFit:true,titleVisible:true,scrollInset:true,historyFits:true});
+    }
   }
 });
