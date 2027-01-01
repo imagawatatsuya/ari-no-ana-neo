@@ -110,6 +110,8 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
   }
   const passwordRef = useRef('');
   const [writer] = useState(() => ({ current: draftWriter(userId) }));
+  // Keep the exact randomized ciphertext until the first create is acknowledged.
+  const pendingCreate = useRef<{ id: string; body: string; label: string; version: number }>();
   const resumed = useRef<Resume>();
   const [before, setBefore] = useState<{ fields: DraftFields; revision: number }>();
   const [masked, setMasked] = useState(() => document.hidden);
@@ -264,7 +266,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
   const lock = () => {
     forwardPane.current=false; compareTrigger.current=null; focusNext.current=null; setEditing(false); setCollapsed(false);
     writer.current.leaving(); void preserve();
-    releaseResume(); setBefore(undefined); resumeFocus.current=null;
+    releaseResume(); pendingCreate.current=undefined; setBefore(undefined); resumeFocus.current=null;
     generation.current++;
     setOrigin(undefined); setConflict(null); setListFailed(false); setCandidates([]); setInconsistent(new Set()); setSelected(null); setComparison(null); setRecovering(false); setProposal(null); setHint('');
     setLoginEmail(''); setLoginPassword(''); setReauth(false);
@@ -530,17 +532,60 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     // Repeated attempts to save the same unsaved recovery must not create multiple copies.
     const id = target?.id ?? (current ? crypto.randomUUID() : resumed.current?.local.createId ?? writer.current.createId);
     const secret = passwordRef.current;
-    const [body, label] = await Promise.all([
+    const attempt = !target && !current && pendingCreate.current?.id === id ? pendingCreate.current : undefined;
+    let confirmed: Reply | undefined;
+    let expectedRevision = target?.revision ?? null;
+    const readInitial = async (sent: NonNullable<typeof attempt>) => {
+      const row = await call('get', { draft_id: id }) as Reply;
+      if (row?.id !== id || row.revision !== 1 || row.trashedAt || row.publishedId ||
+          row.body !== sent.body || row.label !== sent.label) {
+        throw new Error('初回保存と一致しません。上書きせずに原稿を保持しました。退避後に施錠して開き直し、内容を比較してください。');
+      }
+      return row;
+    };
+    if (attempt) {
+      try {
+        const row = await readInitial(attempt);
+        if (!valid()) return null;
+        if (attempt.version === version) confirmed = row;
+        else expectedRevision = row.revision;
+      } catch (error) {
+        if (!valid()) return null;
+        // The RPC also returns 42501 for a missing row. call() checks membership.
+        // A same-ID INSERT cannot overwrite a concurrent create.
+        if (!(error instanceof DraftError && error.code === '42501')) throw error;
+      }
+    }
+    const [body, label] = confirmed ? [confirmed.body, confirmed.label] : await Promise.all([
       sealManaged(snapshot, secret, context(id, 'body')),
       sealManaged(snapshot.title, secret, context(id, 'label')),
     ]);
     if (!valid()) return null;
-    const r = await call(target ? (automatic ? 'autosave' : 'save') : 'create', {
-      draft_id: id, expected_revision: target?.revision ?? null, encrypted_body: body, encrypted_label: label,
-    }) as Reply;
+    if (expectedRevision === null && !current && !confirmed) pendingCreate.current = { id, body, label, version };
+    const write = (revision: number | null): Promise<Reply> =>
+      call(revision !== null ? (automatic ? 'autosave' : 'save') : 'create', {
+        draft_id: id, expected_revision: revision, encrypted_body: body, encrypted_label: label,
+      });
+    let r: Reply;
+    try {
+      r = confirmed ?? await write(expectedRevision);
+    } catch (error) {
+      if (!valid()) return null;
+      if (!attempt || expectedRevision !== null || !(error instanceof DraftError && error.code === '23505')) throw error;
+      // The original INSERT may have committed between the missing-row check and our retry.
+      pendingCreate.current = attempt;
+      const row = await readInitial(attempt);
+      if (!valid()) return null;
+      if (attempt.version === version) r = row;
+      else {
+        expectedRevision = row.revision;
+        r = await write(expectedRevision);
+      }
+    }
     if (!valid()) return null;
-    if (r?.id !== id || !Number.isInteger(r.revision) || r.revision <= (target?.revision ?? 0))
+    if (r?.id !== id || !Number.isInteger(r.revision) || r.revision <= (expectedRevision ?? 0))
       throw new Error('保存結果を確認できません。原稿を保持しています。');
+    pendingCreate.current = undefined;
     const next = { id: r.id, revision: r.revision, publishedId: target?.publishedId ?? null };
     setHistory(null); setProposal(null); baseFields.current=snapshot; currentRef.current = next; setCurrent(next);
     setEntries(list => {

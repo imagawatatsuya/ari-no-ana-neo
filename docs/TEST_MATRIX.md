@@ -28,6 +28,8 @@
 - 「本文へ」直前の余白は `npx playwright test note-return.spec.ts -g "本文へを表示しても"`。375×667を含む6幅で表示前後の最終行差1px以内、横溢れなし、タッチ時の高さ44px以上と復帰を確認する。
 - 単体の初回案内なら `npx playwright test --project online -g "単体エディタ 初回案内"`。320・1366pxで案内、ダイアログ、フォーカス、空原稿の保護を確認する。
 
+- 管理者下書きの初回保存の再試行は `npx playwright test --project online -g "原稿の自動復旧と施錠 retry"`。応答消失、追記、版の競合、暗号文の不一致、未作成、再試行中の初回保存確定の6件で書き込み回数と原稿保持を確認する。
+
 ## 公開条件（全分野共通）
 
 - 両リポジトリで対象コミットの完全なPR CIを必須とする。本体 `.github/workflows/ci.yml` は Linux・Windows の `npm ci`、`npm audit --audit-level=moderate`、`npm test`、`npm run build`、`node scripts/check-release.mjs`、Chromium・WebKit導入と `npm run test:e2e`、Linux PRの固定単体版検査・ビルド・比較まで確認する。
