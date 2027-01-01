@@ -386,11 +386,14 @@ for (const width of [390,1366]) test('delayed correction and failed refresh ' + 
 });
 
 
-for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','new','stale','same','active','lostCreate','trash','published'] as const) test(
+for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','new','stale','same','active','lostCreate','trash','published',
+  'retryCreate','retryEdited','retryStale','retryMismatch','retryMissing','retryRace'] as const) test(
   typeof scenario === 'string' && scenario !== 'publish' && scenario !== 'autosave' ? '原稿の自動復旧と施錠 '+scenario :
   typeof scenario === 'number' ? '管理者プレビューとX入力中の自動保存 '+scenario :
   scenario === 'autosave' ? '自動保存の応答待ちでも入力と再プレビュー位置を保持する' : '管理者原稿の退避・競合・移動と公開結果の照合', async ({ page }) => {
   const autosave = scenario === 'autosave';
+  const retryCreate = typeof scenario === 'string' && scenario.startsWith('retry');
+  const writes: {action:string; draft_id:string; expected_revision:number|null}[] = [];
   let denied = false, dialogs = 0;
   if (scenario === 'resume375') {
     await page.setViewportSize({width:375,height:667});
@@ -435,14 +438,23 @@ for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','
         case 'create':
         case 'save':
         case 'autosave':
+          if (retryCreate) {
+            writes.push({action:a.action,draft_id:a.draft_id,expected_revision:a.expected_revision});
+            if (scenario==='retryMissing' && writes.length===1) return route.abort();
+            if (a.action==='create' && saved?.id===a.draft_id)
+              return route.fulfill({status:409,json:{code:'23505',message:'duplicate key'}});
+          }
           if (a.action==='autosave') await delaySave?.();
           if (fail) return route.fulfill({ status: 403, json: { message: 'denied' } });
           saved = { id: a.draft_id, label: a.encrypted_label, body: a.encrypted_body, revision: (saved?.revision ?? 0)+1 };
-          if (scenario==='lostCreate' && saved.revision===1) return route.abort();
+          if ((scenario==='lostCreate' && saved.revision===1) || (retryCreate && writes.length===1)) return route.abort();
           if (saved.revision === 1) oldest = saved.body;
           else oldest = '';
           return reply(saved);
-        case 'get': return reply(saved);
+        case 'get':
+          if (retryCreate && (!saved || saved.id!==a.draft_id || (scenario==='retryRace' && writes.length===1)))
+            return route.fulfill({status:403,json:{code:'42501',message:'missing'}});
+          return reply(saved);
         case 'trash': moved = a.expected_revision; saved!.revision++; saved!.trashedAt = '2026-01-01'; return reply(saved);
         case 'restore': saved!.revision++; saved!.trashedAt = undefined; return reply(saved);
         case 'result': return reply(published && a.operation_id === published ? { novelId: 'published' } : null);
@@ -480,7 +492,7 @@ for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','
     const state = page.locator('.draft-state');
     const lock = button('施錠する');
     const reopen = button('原稿を開く');
-    if (scenario!=='new' && scenario!=='lostCreate') {
+    if (scenario!=='new' && scenario!=='lostCreate' && !retryCreate) {
       await body.fill('架空の初稿');
       await button('下書き保存').click();
       await expect(state).toContainText('保存済み');
@@ -489,9 +501,34 @@ for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','
     await body.fill('編集途中');
     await body.fill(text);
     await expect(state).toContainText('端末に暗号化して退避済み');
-    if (scenario==='lostCreate') {
+    if (scenario==='lostCreate' || retryCreate) {
       await button('下書き保存').click();
       await expect(state).toContainText('自動保存を一時停止');
+    }
+    if (retryCreate) {
+      const id = writes[0].draft_id;
+      const edited = scenario==='retryEdited' || scenario==='retryStale' || scenario==='retryMismatch' || scenario==='retryRace';
+      if (edited) await body.fill('応答消失後の追記');
+      if (scenario==='retryStale') saved!.revision++;
+      if (scenario==='retryMismatch') saved!.body = 'different';
+      await button('下書き保存').click();
+      if (scenario==='retryStale' || scenario==='retryMismatch') {
+        await expect(state).toContainText('上書きせず');
+        await expect(state).toContainText('未保存の変更');
+        await expect(body).toHaveValue('応答消失後の追記');
+        expect(writes).toHaveLength(1);
+        return;
+      }
+      await expect(state).toContainText('保存済み');
+      await expect(state).not.toContainText('未保存の変更');
+      const create = {action:'create',draft_id:id,expected_revision:null};
+      const creates = scenario==='retryMissing' || scenario==='retryRace' ? [create,create] : [create];
+      expect(writes).toEqual(edited ? [...creates,{action:'save',draft_id:id,expected_revision:1}] : creates);
+      expect(saved?.revision).toBe(edited ? 2 : 1);
+      await button('作品管理').click();
+      await page.locator('.private-index button').filter({hasText:'合成原稿'}).click();
+      await expect(body).toHaveValue(edited ? '応答消失後の追記' : text);
+      return;
     }
     if (scenario==='active') {
       const other = await page.context().newPage();
