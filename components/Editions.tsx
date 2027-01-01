@@ -1,10 +1,11 @@
 import { AuthorName } from './AuthorProfile';
 import {useEffect,useState} from 'react';
+import {flushSync} from 'react-dom';
 import {Changes,type Doc} from './EditionChanges';
 import {observeVisibility} from '../lib/cache/visibility';
 import './editions.css';
-import {supabase} from '../services/supabaseClient';
-import {BASE_PATH} from '../router';
+import {publicReader,supabase} from '../services/supabaseClient';
+import {BASE_PATH,editionRoute} from '../router';
 import {ArticleLayout} from './ArticleLayout';
 import type {Novel} from '../types';
 
@@ -12,13 +13,13 @@ export type Edition={num:number;published:string;kind:string;note?:string;restri
 export type History={versions:Edition[];current:number;revision:number};
 export const label=(e:Edition)=>e.kind==='start'?'記録開始版':e.kind==='first'?'初版':'第'+e.num+'版';
 export const editionPath=(id:string,archive=false)=>BASE_PATH+(archive?'/ryuseigai':'')+'/read/'+encodeURIComponent(id);
-export const editionRoute=location.pathname.slice(BASE_PATH.length).match(/^\/(ryuseigai\/)?read\/([^/]+)\/(?:history|v\/(\d+)|diff\/(\d+)\/(\d+))\/?$/);
 export async function load(work:string,archive:boolean,managing:boolean,wanted:number[]):Promise<History>{
- if(!supabase)throw Error();
+ const client=managing?supabase:publicReader;
+ if(!client)throw Error();
  const controller=new AbortController();
  const timer=window.setTimeout(()=>controller.abort(),15000);
  try{
-   const {data,error}=await supabase.rpc('read_editions',{work,archive,managing,wanted}).abortSignal(controller.signal);
+   const {data,error}=await client.rpc('read_editions',{work,archive,managing,wanted}).abortSignal(controller.signal);
    if(controller.signal.aborted||error||!data)throw Error();
    return data;
  }finally{window.clearTimeout(timer)}
@@ -69,7 +70,8 @@ export function EditionPage(){
  useEffect(()=>{
    let serial=0;
    const hide=()=>{serial++;set(undefined)};
-   const visibility=()=>{if(document.hidden)hide()};
+   const suspend=()=>flushSync(hide);
+   const visibility=()=>{if(document.hidden)suspend()};
    const fetchVersions=(mask=true)=>{
      if(mask)hide();
      if(document.hidden)return;
@@ -78,12 +80,13 @@ export function EditionPage(){
        if(ticket===serial)set(h);
      },()=>{if(ticket===serial)set(null)});
    };
-   const stop=observeVisibility(fetchVersions);
+   const stop=observeVisibility(()=>flushSync(()=>fetchVersions()));
    document.addEventListener('visibilitychange',visibility);
-   window.addEventListener('pagehide',hide);
+   window.addEventListener('pagehide',suspend);
+   window.addEventListener('offline',suspend);
    const timer=window.setInterval(()=>fetchVersions(false),30000);
    fetchVersions();
-   return ()=>{serial++;stop();window.clearInterval(timer);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',hide)};
+   return ()=>{serial++;stop();window.clearInterval(timer);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',suspend);window.removeEventListener('offline',suspend)};
  },[work,arc,v,a,b]);
  const versions=data?.versions??[],find=(n:string)=>versions.find(e=>e.num===Number(n));
  const current=find(v),doc=current?.doc,left=find(a),right=find(b);

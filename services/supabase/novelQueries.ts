@@ -1,7 +1,7 @@
 import { profileFields } from '../../lib/authorProfile';
 import { LIST_COMMENT_COLUMNS, LIST_NOVEL_COLUMNS, READ_COMMENT_COLUMNS, READ_NOVEL_COLUMNS } from '../../features/novels/novelSummaries';
 import { evictNovelReadCache, novelReadCacheRevision } from '../../lib/cache/novelReadCache';
-import { supabase } from '../supabaseClient';
+import { publicReader, supabase as adminClient } from '../supabaseClient';
 import { normalizeAuthorIndentMode, type Comment, type Novel, type NovelSummary } from '../../types';
 
 export const NOVELS_PER_PAGE = 20;
@@ -56,6 +56,7 @@ export type InitialHomeRpc = Promise<{
 
 /** RPC で一覧を1回取得。未デプロイ時は最適化フォールバックへ */
 export async function fetchNovelListPage(params: NovelListQueryParams, initialRpc?: InitialHomeRpc): Promise<NovelListFetchResult> {
+  const supabase = publicReader;
   if (!supabase) {
     return { ok: false, message: 'Supabase が設定されていません。' };
   }
@@ -98,6 +99,7 @@ export async function fetchNovelListPage(params: NovelListQueryParams, initialRp
 }
 
 async function fetchNovelListPageFallback(params: NovelListQueryParams): Promise<NovelListFetchResult> {
+  const supabase = publicReader;
   if (!supabase) {
     return { ok: false, message: 'Supabase が設定されていません。' };
   }
@@ -265,8 +267,10 @@ const notifyNovelListeners = (slot: InFlightRead, novel: Novel) => {
 
 async function fetchNovelForReadFromSupabase(
   id: string,
-  slot: InFlightRead,
+  slot: InFlightRead | undefined,
+  adminToken?: string,
 ): Promise<NovelReadResult> {
+  const supabase = adminToken ? adminClient : publicReader;
   if (!supabase) {
     return { ok: false, message: 'Supabase が設定されていません。' };
   }
@@ -275,12 +279,17 @@ async function fetchNovelForReadFromSupabase(
     .from('novels')
     .select(READ_NOVEL_COLUMNS)
     .eq('id', id)
+    .eq('is_hidden', !!adminToken)
     .single();
   const commentsRequest = supabase
     .from('comments')
     .select(READ_COMMENT_COLUMNS)
     .eq('novel_id', id)
     .order('date', { ascending: true });
+  if (adminToken) {
+    novelRequest.setHeader('Authorization','Bearer '+adminToken);
+    commentsRequest.setHeader('Authorization','Bearer '+adminToken);
+  }
 
   // Supabase queries are lazy thenables; start both requests now.
   const commentsPromise = Promise.resolve(commentsRequest).catch(() => ({ data: null, error: { message: '感想の取得に失敗しました。' } }));
@@ -288,15 +297,18 @@ async function fetchNovelForReadFromSupabase(
   const { data: novelData, error: novelError } = await novelRequest;
   if (novelError || !novelData) {
     const unavailable = novelError?.code === 'PGRST116' || !novelData && !novelError;
-    if (unavailable && slot.revision === novelReadCacheRevision(id)) evictNovelReadCache(id);
+    if (unavailable && slot?.revision === novelReadCacheRevision(id)) evictNovelReadCache(id);
     return { ok: false, message: novelError?.message ?? '作品の取得に失敗しました。', unavailable };
   }
 
   if (novelData.id !== id || typeof novelData.is_hidden !== 'boolean') {
     return { ok:false, message:'作品の公開状態を確認できません。' };
   }
+  if (novelData.is_hidden !== !!adminToken) {
+    return {ok:false, unavailable:true, message:'作品の公開状態が変更されました。'};
+  }
   const novel = mapReadNovel(novelData as NovelReadRow);
-  notifyNovelListeners(slot, novel);
+  if (slot) notifyNovelListeners(slot, novel);
 
   const { data: commentsData, error: commentsError } = await commentsPromise;
   if (commentsError || commentsData?.some(row => row.novel_id !== id)) {
@@ -307,12 +319,17 @@ async function fetchNovelForReadFromSupabase(
   return { ok: true, novel, comments };
 }
 
+// Private responses must never enter the shared public in-flight map.
+export function loadHiddenNovel(id: string, adminToken: string) {
+  return fetchNovelForReadFromSupabase(id, undefined, adminToken);
+}
+
 /** 同一 ID の進行中リクエストを共有し、本文到着時点で onNovel を呼ぶ */
 export function loadNovelForRead(
   id: string,
   options?: { onNovel?: (novel: Novel) => void },
 ): Promise<NovelReadResult> {
-  if (!supabase) {
+  if (!publicReader) {
     return Promise.resolve({ ok: false, message: 'Supabase が設定されていません。' });
   }
 

@@ -9,7 +9,7 @@ import { SEED_NOVELS, SEED_COMMENTS } from './seedData';
 import { NovelList } from './components/NovelList';
 import { RyuseigaiList } from './components/RyuseigaiList';
 import { IndentModeControl } from './components/IndentModeControl';
-import { supabase } from './services/supabaseClient';
+import { publicReader, supabase, verifiedAdminToken } from './services/supabaseClient';
 import { deleteNovelAndComments, editNovelInList, toggleHiddenNovelId } from './adminOps';
 import { loadReaderIndentMode, saveReaderIndentMode } from './services/readerPreferences';
 import { insertNovelWithAuthorIndentFallback } from './services/supabaseCompatibility';
@@ -22,6 +22,7 @@ import { clearNovelListCache } from './lib/cache/novelListCache';
 import { scopedStorageKey } from './lib/storageKey';
 import {
   loadNovelForRead,
+  loadHiddenNovel,
   NOVELS_PER_PAGE,
   RYUSEIGAI_LIST_LIMIT,
 } from './services/supabase/novelQueries';
@@ -101,14 +102,25 @@ const App: React.FC = () => {
   const [novels, setNovels] = useState<Novel[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
   const [hiddenNovelIds, setHiddenNovelIds] = useState<string[]>([]);
-  const [view, setView] = useState<ViewMode>('list');
-  const [activeNovelId, setActiveNovelId] = useState<string | null>(null);
+  const [initialRoute] = useState(() => isSupabaseMode
+    ? parseAppRoute(getLegacyHashPath(location.hash,BASE_PATH) || browserValue('sessionStorage','__spa_path') || location.pathname,BASE_PATH)
+    : null);
+  const [view, setView] = useState<ViewMode>(initialRoute?.view ?? 'list');
+  const [activeNovelId, setActiveNovelId] = useState<string | null>(initialRoute?.activeNovelId ?? null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [adminEmailInput, setAdminEmailInput] = useState('');
   const [adminPassInput, setAdminPassInput] = useState('');
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
+  const [adminShortcut, setAdminShortcut] = useState(false);
+  const [authRevision, setAuthRevision] = useState(0);
+  const [adminRetry, setAdminRetry] = useState(0);
+  const sessionToken = useRef<string>();
+  const authGeneration = useRef(0);
+  const [readerIdentity, setReaderIdentity] = useState(0);
+  const [missing, setMissing] = useState<{id:string; request:number}>();
+  const [hiddenAccess, setHiddenAccess] = useState<{owner:string; request:number}>();
   const [showAdminDrafts, setShowAdminDrafts] = useState(false);
   const [articleRequest,setArticleRequest]=useState<{owner:string;id:string}>();
   const [draftRequest,setDraftRequest]=useState<{id:string;query:string;cache:import('./lib/managedKeys').NamedEntry[];owner:string;filter:'all'|'drafts'}>();
@@ -161,7 +173,7 @@ const App: React.FC = () => {
   useEffect(()=>{setArticleRequest(undefined);setDraftRequest(undefined);},[authUserId,view]);
   useEffect(() => { setShowAdminDrafts(view==='admin' && location.search==='?draft=new'); }, [authUserId, view]);
   const [readRefresh, setReadRefresh] = useState(0);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [currentPage, setCurrentPage] = useState(initialRoute?.page ?? 1);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [readNovel, setReadNovel] = useState<Novel | null>(null);
@@ -181,7 +193,7 @@ const App: React.FC = () => {
   const [adminPending, setAdminPending] = useState(false);
   const validation = useRef(0);
   // Keep unsent feedback in memory through a failed revalidation only for this reader and work.
-  const pendingComment = useMemo(() => ({ current: null }), [activeNovelId, authUserId, view]);
+  const pendingComment = useMemo(() => ({ current: null }), [activeNovelId, readerIdentity, view]);
   const readNovelRef = useRef<Novel | null>(null);
   const activeOwner = useRef<string | null>(null);
   const [readCommentsLoadFailed, setReadCommentsLoadFailed] = useState(false);
@@ -252,25 +264,27 @@ const App: React.FC = () => {
 
     if (isSupabaseMode && supabase) {
       // INITIAL_SESSION and subsequent changes use one ordered source.
-      const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
         const next = session?.user.id ?? null;
-        if (activeOwner.current === next) {
-          if (next && _event !== 'INITIAL_SESSION') {
-            validation.current++;
-            readRequestIdRef.current++;
-            invalidateViews();
-            setAdminPending(true);
-            setRevision(v => v + 1);
-          }
-          return;
-        }
+        // Supabase can repeat SIGNED_IN for the same session on tab focus.
+        if (activeOwner.current === next && sessionToken.current === session?.access_token &&
+            (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) return;
+        sessionToken.current = session?.access_token;
+        authGeneration.current++;
+        validation.current++;
+        setAuthRevision(v => v + 1);
+        setAdminPending(!!next);
+        setAdminShortcut(false);
+        setHiddenAccess(undefined);
+        setReadNovel(previous => previous?.isHidden ? null : previous);
+        if (activeOwner.current === next) return;
+        // A late initial session must not remount an already usable public form.
+        if (activeOwner.current || event === 'SIGNED_IN') setReaderIdentity(v => v + 1);
         activeOwner.current = next;
         adminFetchGeneration.current++;
-        readRequestIdRef.current++;
-        invalidateViews(); setRevision(v => v + 1);
         setAdminComplete(false); setIsAdminAuthenticated(false);
         setAdminNovels([]); setAdminComments([]); setHiddenNovelIds([]);
-        setReadNovel(null); setReadComments([]); setErrorMsg(null); setChecking(false);
+        setErrorMsg(null);
         setAdminEmailInput(''); setAdminPassInput('');
         setAuthUserId(next);
       });
@@ -288,56 +302,99 @@ const App: React.FC = () => {
     }
   }, [isSupabaseMode]);
 
-  useEffect(() => {
-    if (!isSupabaseMode || !supabase) return;
+  const managing = view === 'admin';
+  const needsShortcut = view === 'list' || view === 'post';
+  useLayoutEffect(() => {
+    if (!isSupabaseMode || managing) return;
+    // A shortcut is only a navigation hint. Re-entry always needs fresh authority.
+    adminFetchGeneration.current++;
+    setIsAdminAuthenticated(false);
+    setAdminComplete(false);
+    setAdminNovels([]); setAdminComments([]); setHiddenNovelIds([]);
+  }, [isSupabaseMode, managing]);
+
+  useLayoutEffect(() => {
+    if (!isSupabaseMode) return;
     const ticket = ++validation.current;
-    if (!authUserId) { setAdminPending(false); return; }
+    if (!authUserId || (!managing && (!needsShortcut || adminShortcut))) { setAdminPending(false); return; }
     setAdminPending(true);
+    let timer: number | undefined;
+    let inFlight = false;
     const validate = async () => {
+      if (inFlight || ticket !== validation.current) return;
+      inFlight = true;
       try {
-        const session = await supabase!.auth.getSession();
-        if (ticket !== validation.current) return;
-        if (session.error || session.data.session?.user.id !== authUserId) throw Error();
-        const { data, error } = await supabase!.from('admin_users').select('user_id').eq('user_id', authUserId).maybeSingle();
+        const token = await verifiedAdminToken(authUserId);
         if (ticket !== validation.current || activeOwner.current !== authUserId) return;
-        if (error) throw error;
-        setIsAdminAuthenticated(data?.user_id === authUserId);
-        if (data?.user_id !== authUserId) {
+        setAdminShortcut(!!token);
+        if (!managing) { setAdminPending(false); return; }
+        setIsAdminAuthenticated(!!token);
+        if (!token) {
+          window.clearInterval(timer);
           adminFetchGeneration.current++;
           setAdminNovels([]); setAdminComments([]); setHiddenNovelIds([]);
           setAdminComplete(false);
           setErrorMsg('管理者権限を確認できませんでした。このアカウントの登録を管理者に確認してください。');
-        } else setErrorMsg(null);
+        } else {
+          if (timer === undefined) {
+            timer = window.setInterval(() => { if (!document.hidden) void validate(); }, 60_000);
+            setErrorMsg(null);
+          }
+        }
         setAdminPending(false);
       } catch {
-        if (ticket === validation.current) setErrorMsg('管理者権限の確認に失敗しました。接続を確認してください。');
-      }
+        if (ticket !== validation.current) return;
+        window.clearInterval(timer);
+        setAdminShortcut(false);
+        setAdminPending(managing);
+        if (managing) setErrorMsg('管理者権限の確認に失敗しました。接続を確認してください。');
+      } finally { inFlight = false; }
     };
     void validate();
-    return () => { validation.current++; };
-  }, [authUserId, isSupabaseMode, revision]);
+    return () => { validation.current++; window.clearInterval(timer); };
+  }, [authUserId, isSupabaseMode, managing, needsShortcut, authRevision, adminRetry]);
 
   useLayoutEffect(() => {
     if (!isSupabaseMode) return;
+    let live = true;
     const suspend = () => {
       if (activeNovelId && !resumePosition.current) resumePosition.current = { id: activeNovelId, y: window.scrollY };
       invalidateViews(); readRequestIdRef.current++;
+      if (view === 'admin') validation.current++;
       finishHomePreview();
       flushSync(() => setSuspended(true));
     };
+    const hide = () => {
+      if (!document.hidden || view === 'post') return;
+      // Let the draft editor capture focus and start its encrypted checkpoint first.
+      if (view === 'admin') queueMicrotask(() => { if (live && document.hidden) suspend(); });
+      else suspend();
+    };
+    const offline = () => { if (view !== 'post') suspend(); };
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('offline', offline);
     window.addEventListener('pagehide', suspend);
-    const unsubscribe = observeVisibility(() => {
+    const unsubscribe = observeVisibility(() => flushSync(() => {
       if (!document.hidden) setSuspended(false);
       if (activeNovelId && !resumePosition.current) resumePosition.current = { id: activeNovelId, y: window.scrollY };
       invalidateViews();
       finishHomePreview();
       readRequestIdRef.current++;
-      validation.current++;
-      if (activeOwner.current) setAdminPending(true);
+      if (view === 'admin' && activeOwner.current) {
+        validation.current++;
+        setAdminPending(true);
+        setAdminRetry(v => v + 1);
+      }
       if (activeNovelId && (view === 'read' || view === 'ryuseigai-read')) setChecking(true);
-      setRevision(v => v + 1);
-    });
-    return () => { unsubscribe(); window.removeEventListener('pagehide', suspend); };
+      if (view !== 'admin' && view !== 'post') setRevision(v => v + 1);
+    }));
+    return () => {
+      live = false;
+      unsubscribe();
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('pagehide', suspend);
+    };
   }, [isSupabaseMode, view, activeNovelId]);
 
   useEffect(() => {
@@ -372,6 +429,9 @@ const App: React.FC = () => {
     if (!activeNovelId) return;
 
     const requestId = ++readRequestIdRef.current;
+    setMissing(undefined);
+    setHiddenAccess(undefined);
+    if (readNovelRef.current?.isHidden) setReadComments([]);
     const novelId = activeNovelId;
 
     const fail = (unavailable = false) => {
@@ -392,7 +452,11 @@ const App: React.FC = () => {
       },
     }).then(result => {
       if (requestId !== readRequestIdRef.current) return;
-      if (!result.ok) return fail(result.unavailable);
+      if (!result.ok) {
+        fail(result.unavailable);
+        if (result.unavailable) setMissing({id:novelId,request:requestId});
+        return;
+      }
       setNetworkFailure(false);
       setReadNovel(result.novel);
       setReadComments(result.comments);
@@ -400,25 +464,36 @@ const App: React.FC = () => {
       setChecking(false); setIsLoading(false);
     }).catch(() => fail());
     return () => { readRequestIdRef.current += 1; };
-  }, [view, activeNovelId, isSupabaseMode, authUserId, readRefresh, revision]);
+  }, [view, activeNovelId, isSupabaseMode, readRefresh, revision]);
 
-  // Recheck the live session even when the administrator stays on one tab.
+  // A public miss is the only path to a private reader. Never promote a
+  // network error into an authenticated retry or reuse a shortcut decision.
   useEffect(() => {
-    if (!isSupabaseMode || !authUserId || view !== 'admin' || !isAdminAuthenticated) return;
-    const timer = window.setInterval(() => {
-      if (document.hidden || adminPending) return;
-      const ticket=validation.current;
-      void supabase!.from('admin_users').select('user_id').eq('user_id',authUserId).maybeSingle()
-        .then(({data,error})=>{
-          if (ticket===validation.current && activeOwner.current===authUserId && (error || data?.user_id!==authUserId)) {
-            setAdminPending(true); setRevision(v=>v+1);
-          }
-        });
-    }, 60_000);
-    return () => window.clearInterval(timer);
-  }, [isSupabaseMode,authUserId,view,isAdminAuthenticated,adminPending]);
+    if (!missing || missing.id !== activeNovelId || missing.request !== readRequestIdRef.current) return;
+    if (!authUserId) { setIsLoading(false); return; }
+    const generation = authGeneration.current;
+    let live = true;
+    const current = () => live && generation === authGeneration.current &&
+      activeOwner.current === authUserId && missing.request === readRequestIdRef.current;
+    setIsLoading(true);
+    void (async () => {
+      const token = await verifiedAdminToken(authUserId);
+      if (!current()) return;
+      if (!token) { setAdminShortcut(false); return; }
+      const result = await loadHiddenNovel(missing.id,token);
+      if (!current()) return;
+      if (!result.ok) { setNetworkFailure(!result.unavailable); return; }
+      setHiddenAccess({owner:authUserId,request:missing.request});
+      setReadComments(result.comments);
+      setReadCommentsLoadFailed(!!result.commentsFailed);
+      setReadNovel(result.novel);
+      setNetworkFailure(false);
+    })().catch(() => { if (current()) setNetworkFailure(true); })
+      .finally(() => { if (current()) setIsLoading(false); });
+    return () => { live = false; };
+  }, [missing, activeNovelId, authUserId, authRevision]);
 
-  // Supabaseモード: 管理画面 진입 시 전건 취득
+  // 管理画面で権限を確認してから管理用一覧を取得する。
   useEffect(() => {
     if (isSupabaseMode && view === 'admin' && isAdminAuthenticated) {
       fetchAllForAdmin();
@@ -520,8 +595,8 @@ const App: React.FC = () => {
 
   const incrementViewCount = async (id: string) => {
     if (isSupabaseMode) {
-      if (supabase) {
-        await supabase.rpc('increment_novel_view', { target_novel_id: id });
+      if (publicReader) {
+        await publicReader.rpc('increment_novel_view', { target_novel_id: id });
       }
     } else {
       setNovels((prev) => prev.map((n) => (n.id === id ? { ...n, viewCount: n.viewCount + 1 } : n)));
@@ -849,7 +924,8 @@ const App: React.FC = () => {
 
   // 作品閲覧: Supabaseモードは readNovel（ID一致時のみ） / オフラインは visibleNovels から検索
   const activeNovel = isSupabaseMode
-    ? (readNovel?.id === activeNovelId && (!readNovel.isHidden || isAdminAuthenticated) ? readNovel : null)
+    ? (readNovel?.id === activeNovelId && (!readNovel.isHidden ||
+        (hiddenAccess && hiddenAccess.owner === authUserId && hiddenAccess.request === missing?.request)) ? readNovel : null)
     : visibleNovels.find((n) => n.id === activeNovelId) ?? null;
   const activeComments = isSupabaseMode
     ? (readNovel?.id === activeNovelId ? readComments : [])
@@ -1018,7 +1094,8 @@ const App: React.FC = () => {
   const handleAdminLogout = async () => {
     adminFetchGeneration.current++;
     activeOwner.current = null; setAuthUserId(null);
-    readRequestIdRef.current++; invalidateViews(); setRevision(v => v + 1);
+    authGeneration.current++; validation.current++; sessionToken.current=undefined;
+    setAdminShortcut(false); setAdminPending(false);
     setReadNovel(null); setReadComments([]); setHiddenNovelIds([]); setChecking(false);
     setIsAdminAuthenticated(false); setAdminComplete(false);
     setAdminNovels([]);
@@ -1049,7 +1126,17 @@ const App: React.FC = () => {
   return (
     <>
     {masked && <style>{'body > .footnote-tooltip { display:none !important }'}</style>}
-    {masked && <div role="status">{errorMsg || '表示権限を確認しています。'} <button type="button" onClick={() => setRevision(v => v + 1)}>再確認</button></div>}
+    {masked && <div role="status">{errorMsg || '表示権限を確認しています。'} <button type="button" onClick={() => {
+      if (document.hidden) return;
+      setSuspended(false);
+      if (managing) {
+        setAdminPending(!!activeOwner.current);
+        setAdminRetry(v => v + 1);
+      } else {
+        if (activeNovelId) setChecking(true);
+        setRevision(v => v + 1);
+      }
+    }}>再確認</button></div>}
     <ProtectedView masked={!!masked}>
     <div className={`site-shell${view === 'admin' ? ' admin-workspace' : ''}${view === 'ryuseigai' || view === 'ryuseigai-read' ? ' site-shell-ryuseigai' : ''}`}>
       <a href="#main-content" className="skip-link">本文へスキップ</a>
@@ -1059,12 +1146,12 @@ const App: React.FC = () => {
         {view !== 'admin' && view !== 'read' && view !== 'post' && view !== 'ryuseigai' && view !== 'ryuseigai-read' && (<>
         {/* 上部ナビ (右寄せ: オリジナルCGI準拠) */}
         <nav className="top-nav" aria-label="メインメニュー">
-          {isSupabaseMode && isAdminAuthenticated
+          {isSupabaseMode && adminShortcut
             ? <a href={BASE_PATH + '/admin?draft=new'} onClick={e => { e.preventDefault(); navigate('/admin?draft=new'); }}>新しい原稿</a>
             : <a href={BASE_PATH + '/post'} onClick={e => { e.preventDefault(); navigate('/post'); }}>新規投稿</a>}
           <a href={BASE_PATH + '/admin'} onClick={e => { e.preventDefault(); navigate('/admin'); }}>管理者用</a>
           <button type="button" className="help-link-btn" onClick={() => setShowHelp(true)}>設定 / ヘルプ</button>
-          {isAdminAuthenticated && (
+          {(isSupabaseMode ? adminShortcut : isAdminAuthenticated) && (
             <button type="button" className="help-link-btn" onClick={handleAdminLogout}>ログアウト</button>
           )}
         </nav>
@@ -1146,7 +1233,7 @@ const App: React.FC = () => {
         )}
         {view === 'post' && (
           <Suspense fallback={<ViewFallback />}>
-            {isAdminAuthenticated && isSupabaseMode && <p role="note">一般投稿画面です。端末の一時保存は暗号化されません。非公開原稿は「作品管理」の「新しい原稿」で執筆してください。</p>}
+            {adminShortcut && isSupabaseMode && <p role="note">一般投稿画面です。端末の一時保存は暗号化されません。非公開原稿は「作品管理」の「新しい原稿」で執筆してください。</p>}
             <PostForm onComplete={() => { setListNotice('投稿が完了しました。'); navigate('/'); }} leaveGuard={draftLeaveGuard} onPost={handlePost} footnoteMode={footnoteMode} />
           </Suspense>
         )}
@@ -1235,7 +1322,7 @@ const App: React.FC = () => {
             )}
             <Suspense fallback={<ViewFallback />}>
               <NovelReader
-                key={activeNovel.id}
+                key={JSON.stringify([activeNovel.id,readerIdentity])}
                 pendingComment={pendingComment}
                 novel={activeNovel}
                 comments={activeComments}

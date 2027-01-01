@@ -30,6 +30,8 @@
 
 - 管理者下書きの初回保存からの再試行は `npx playwright test --project online -g "原稿の自動復旧と施錠 retry"`。全14件で書き込み回数、更新元の版、原稿保持を確認する。初回の応答消失・追記・競合・未作成に加え、連続した応答消失、更新の未到達、別の暗号文、確認済み原稿の消失、作成・更新が遅れて確定して競合応答も失われた場合を含む。
 
+- 公開閲覧と管理者権限の境界は分野5・6。正本は `App.tsx`、`services/supabaseClient.ts`、`services/supabase/novelQueries.ts`、`lib/cache/visibility.ts`、`components/Editions.tsx`。一覧は `features/novels/useNovelList.ts`、初期経路は `router.ts` と `index.tsx` も確認する。`npx playwright test --project online -g "公開通信"` で `e2e/online.spec.ts` から読み込む `e2e/public-access.ts` の10件を実行。公開キーと管理者トークンの使い分け、認証の遅延・更新、失権、30秒・60秒確認、切断、旧版のBFCache復帰、別タブ通知、入力保持を確認する。変更時は通常のオンライン全件と両ブラウザの検査、[通信計測](DEVELOPMENT.md#公開閲覧の通信計測)まで行う。
+
 ## 公開条件（全分野共通）
 
 - 両リポジトリで対象コミットの完全なPR CIを必須とする。本体 `.github/workflows/ci.yml` は Linux・Windows の `npm ci`、`npm audit --audit-level=moderate`、`npm test`、`npm run build`、`node scripts/check-release.mjs`、Chromium・WebKit導入と `npm run test:e2e`、Linux PRの固定単体版検査・ビルド・比較まで確認する。

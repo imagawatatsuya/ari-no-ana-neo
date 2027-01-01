@@ -98,6 +98,10 @@ export const BASE_PATH =
       )
     : '';
 
+// Edition links open a separate public document, never the admin SPA.
+export const editionRoute = typeof location === 'undefined' ? null :
+  location.pathname.slice(BASE_PATH.length).match(/^\/(ryuseigai\/)?read\/([^/]+)\/(?:history|v\/(\d+)|diff\/(\d+)\/(\d+))\/?$/);
+
 /** ルート遷移（pushState + popstate イベント発火） */
 export const navigate = (route: string, { replace = false } = {}) => {
   const url = BASE_PATH + (route === '/' ? '/' : route);
