@@ -167,12 +167,13 @@ function noteLines(doc: PDFKit.PDFDocument, note: Note, width: number) {
   });
 }
 
-function takeFoot(incoming: PendingNote[], fresh: PendingNote[]) {
+function takeFoot(incoming: PendingNote[], fresh: PendingNote[], referenced = new Set<string>()) {
   const notes = [...incoming, ...fresh];
   // Every new reference gets its first note line on the reference page.
   // Remaining space is shared with continuations in source order.
-  const counts = notes.map((_, i) => i < incoming.length ? 0 : 1);
-  let space = Math.max(FOOT_MAX, fresh.length + 2) - fresh.length;
+  const counts = notes.map((n, i) => i < incoming.length ? Number(referenced.has(n.note.id)) : 1);
+  const reserved = notes.reduce((n, note, i) => n + counts[i] + (counts[i] && note.offset ? 1 : 0), 0);
+  let space = Math.max(FOOT_MAX, reserved + 2) - reserved;
   for (let i = 0; i < notes.length && space; i++) {
     const note = notes[i];
     const header = note.offset && !counts[i] ? 1 : 0;
@@ -246,8 +247,10 @@ function paginate(doc: PDFKit.PDFDocument, paragraphs: Paragraph[], hasSide: boo
         ids.add(n.id);
         return true;
       });
-      const fresh = [...pageFresh, ...newFeet.map(note => ({ note, lines: getLines(note), offset: 0 }))];
-      const foot = newFeet.length ? takeFoot(pageIncoming, fresh) : { rows: page.foot, pending: footQueue };
+      const fresh = [...pageFresh, ...newFeet
+        .filter(note => !pageIncoming.some(p => p.note.id === note.id))
+        .map(note => ({ note, lines: getLines(note), offset: 0 }))];
+      const foot = newFeet.length ? takeFoot(pageIncoming, fresh, ids) : { rows: page.foot, pending: footQueue };
       if (page.y + line.height <= bodyLimit(foot.rows.length) || !page.body.length) {
         page.foot = foot.rows;
         footQueue = foot.pending;

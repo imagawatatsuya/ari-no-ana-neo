@@ -123,3 +123,13 @@ test('a new footnote starts on its reference page even while another note contin
   assert.ok(referencePage);
   assert.ok(plain(referencePage).includes('二番目の脚注の説明。'));
 });
+
+test('a repeated reference during a long continuation does not restart the note', async () => {
+  const note = '甲乙丙丁戊'.repeat(500);
+  const body = ['｜最初の語[^a]。', '本文を確認する。'.repeat(230), '｜再度の語[^a]。', '[^a]: ' + note].join('\n');
+  const pages = await readPdf(await createJournalPdf({ title: '再参照の試験', body }, font));
+  const all = pages.map(plain).join('');
+  const printed = (all.match(/[甲乙丙丁戊]/gu) ?? []).join('');
+  assert.equal(printed.length, note.length);
+  assert.ok(printed === note, 'note text is in source order');
+});

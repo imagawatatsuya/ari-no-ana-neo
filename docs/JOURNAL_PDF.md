@@ -20,3 +20,5 @@ PDFKit 0.22.0 と Fontkit 3.1.1 を固定する。書体は Google Fonts の [No
 - `npx playwright test e2e/journal-pdf.spec.ts --project chromium --project webkit` で押下前の未取得、実ダウンロード、通信先を検査する。
 - 印刷品質は合成原稿のPDFを全頁画像化して確認する。文字抽出のみで版面の合格としない。
 - 同期時は [同期手順](SYNC_EDITOR.md) と [テスト対応表](TEST_MATRIX.md) の公開条件を満たす。
+
+Windows / Node.js の合成原稿を `node --import tsx scripts/measure-journal-pdf.mjs` で計測した。10,217字の生成は初回148ms、以後111〜122ms、PDFは21,010バイト。100,682字は初回289ms、以後264〜326ms、PDFは91,510バイト。プロセスの最大RSSは137〜177MB。生成時間はモジュール起動と書体ファイル読込を除く。ブラウザでは初回に約4.5MBの書体と生成コードを取得する。端末や原稿によって時間と容量は変わる。
