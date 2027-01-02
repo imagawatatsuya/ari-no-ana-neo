@@ -6,6 +6,7 @@ import { createCanvas } from '@napi-rs/canvas';
 import { createJournalPdf, journalParagraphs } from './shared/journalPdf.ts';
 
 const font = await readFile(new URL('./public/fonts/journal-serif.woff', import.meta.url));
+const mediumFont = await readFile(new URL('./public/fonts/journal-serif-medium.woff', import.meta.url));
 const fixture = {
   title: '日本語注釈の研究',
   author: '試験 太郎',
@@ -132,4 +133,36 @@ test('a repeated reference during a long continuation does not restart the note'
   const printed = (all.match(/[甲乙丙丁戊]/gu) ?? []).join('');
   assert.equal(printed.length, note.length);
   assert.ok(printed === note, 'note text is in source order');
+});
+
+test('print profiles use the requested sizes for body and both notes', async () => {
+  for (const [profile, bodySize, noteSize] of [['current', 11, 8.5], ['standard', 12.5, 11], ['readable', 14, 12]]) {
+    const pages = await readPdf(await createJournalPdf(fixture, font, { profile, mediumFont }));
+    const items = pages.flat();
+    for (const [phrase, size] of [['という語に', bodySize], ['脚注の説明', noteSize], ['傍注の説明', noteSize]]) {
+      const item = items.find(x => x.str.includes(phrase));
+      assert.ok(item, profile + ': ' + phrase);
+      assert.ok(Math.abs(item.transform[3] - size) < 0.05, profile + ': ' + phrase);
+    }
+  }
+});
+
+test('medium emphasis remains selectable and uses a separate embedded font', async () => {
+  const body = '［＃ari:組版V1］\n通常の文章。［＃太字］強調する文章［＃太字終わり］。';
+  const items = (await readPdf(await createJournalPdf({ title: '強調', body }, font, { mediumFont }))).flat();
+  const regular = items.find(x => x.str.includes('通常の文章'));
+  const bold = items.find(x => x.str.includes('強調する文章'));
+  assert.ok(regular && bold);
+  assert.notEqual(regular.fontName, bold.fontName);
+  await assert.rejects(createJournalPdf({ title: '強調', body }, font), /強調書体が必要/u);
+});
+
+test('Japanese closing punctuation stays with the preceding text at line breaks', async () => {
+  const body = '［＃ari:組版V1］\n' + '「文章の確認」、句読点。括弧（補足）を含む本文。'.repeat(25);
+  for (const profile of ['standard', 'readable']) {
+    const pages = await readPdf(await createJournalPdf({ title: '', body }, font, { profile }));
+    const lines = pages.flat().filter(item => item.transform[4] < 100 && item.transform[5] > 60 && item.transform[5] < 780);
+    assert.ok(lines.length > 5);
+    for (const line of lines) assert.doesNotMatch(line.str.trimStart(), /^[、。）」』】]/u);
+  }
 });

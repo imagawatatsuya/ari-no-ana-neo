@@ -11,13 +11,14 @@ test('学術論文PDFは押下時だけ生成し、脚注と傍注を含む', as
   await page.getByRole('textbox', { name: '本文', exact: true }).fill([
     '［＃ari:組版V1］',
     '｜本文[^a]に｜補足[@b]を付ける。',
+    '［＃太字］強調する文章［＃太字終わり］を確認する。',
     '[^a]: 脚注の説明。',
     '[@b]: 傍注の説明。',
   ].join('\n'));
   await page.getByRole('tab', { name: 'プレビュー' }).click();
-  const button = page.getByRole('button', { name: '学術論文PDFをダウンロード' });
+  const button = page.getByRole('button', { name: '印刷向けPDFをダウンロード' });
   await expect(button).toBeVisible();
-  expect(requests.filter(url => /journalPdf-|journal-serif\.woff/u.test(url))).toEqual([]);
+  expect(requests.filter(url => /journalPdf-|journal-serif(?:-medium)?\.woff/u.test(url))).toEqual([]);
   const downloadPromise = page.waitForEvent('download');
   await button.click();
   const download = await downloadPromise;
@@ -48,5 +49,6 @@ test('学術論文PDFは押下時だけ生成し、脚注と傍注を含む', as
   }
   await expect(page.getByRole('status').filter({ hasText: 'ダウンロードを開始しました' })).toBeVisible();
   expect(requests.some(url => url.includes('/fonts/journal-serif.woff'))).toBeTruthy();
+  expect(requests.some(url => url.includes('/fonts/journal-serif-medium.woff'))).toBeTruthy();
   expect(requests.filter(url => /supabase|54329/u.test(url))).toEqual([]);
 });

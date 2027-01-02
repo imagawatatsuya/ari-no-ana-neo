@@ -287,7 +287,7 @@ if(process.env.ARI_EDITOR_OUT) test('単体エディタ 学術論文PDFを手動
   const requests:string[]=[];
   page.on('request',r=>requests.push(r.url()));
   await page.getByRole('button',{name:'プレビュー',exact:true}).click();
-  const button=page.getByRole('button',{name:'学術論文PDFをダウンロード'});
+  const button=page.getByRole('button',{name:'印刷向けPDFをダウンロード'});
   await expect(button).toBeVisible();
   expect(requests.filter(url=>url.includes('journal-serif.woff'))).toEqual([]);
   const download=page.waitForEvent('download');
