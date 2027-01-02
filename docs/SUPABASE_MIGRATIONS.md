@@ -6,7 +6,7 @@
 
 ## 適用順序と適用履歴
 
-- **空の新規DB**　[基本スキーマ](../supabase_schema_v2.sql) → 一覧の1 → 5から14までを順に適用します。基本スキーマには字下げ列、作者メッセージ列、未採点対応が含まれます。基本スキーマだけの状態で公開しないでください。
+- **空の新規DB**　[基本スキーマ](../supabase_schema_v2.sql) → 一覧の1 → 5から21までを順に適用します。基本スキーマには字下げ列、作者メッセージ列、未採点対応が含まれます。基本スキーマだけの状態で公開しないでください。
 - **既存DB**　基本スキーマを再実行せず、列、関数、制約と適用履歴を照合します。旧形式の1〜4は必要なものだけ適用します。5以降は `private.app_migrations` の履歴と照合し、未適用分だけを番号順に実行します。同じ日付の5と6の順序に注意してください。
 - **4の再実行は禁止**　旧形式の0点を未採点に変換します。現在の0点は「普通」です。適用済みか判断できない場合は、`comments.vote` のNULL許容、一覧RPCの `vote_count` と過去の移行記録を確認します。
 
@@ -33,6 +33,9 @@ SQLは [supabase/migrations](../supabase/migrations) にあります。対象の
 18. `20270102000000_managed_manuscripts.sql`
 19. 20270103000000_public_editions.sql
 20. 20270104000000_author_profiles.sql
+21. 20270105000000_copy_guard.sql
+
+21は下書きの複製を更新する際、行ロック中に直前の暗号化ラベルも照合します。既存の行は変更しません。適用前後の暗号化控えを --previous と --migration v20-v21 で照合し、--latest で復元を確認します。
 
 20の前後で暗号化控えを取得し、`--previous` と `--migration v19-v20` で照合します。新列 x_handle は全件 NULL で、既存版の本文・名義を変更しません。予約名の既存作品数・版数の警告を記録し、該当時は公開前に管理者が確認してください。暗号化下書きはDB上で検索できないため公開時に名義を確認します。旧画面からの書き込みを止め、同じ保守時間内に画面を更新します。`--latest` と下記の検査を通してください。
 
@@ -48,7 +51,7 @@ SQLは [supabase/migrations](../supabase/migrations) にあります。対象の
 select version from private.app_migrations order by version;
 select public.security_health() as security_ok,
        public.correction_schema_ready() as correction_ok,
-       public.editorial_schema_ready_v20() as editorial_ok;
+       public.editorial_schema_ready_v21() as editorial_ok;
 ```
 
 **15までの適用履歴と三つのtrueを確認します。** 11にも同名の準備確認関数があるため、真偽値だけで13の適用を判断できません。履歴が不足する場合や基準が一致しない場合は配信を止め、差分を調べます。基準の上書きや移行の再実行で解消しないでください。

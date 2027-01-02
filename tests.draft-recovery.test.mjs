@@ -2,6 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyDraft } from './lib/adminDraftCrypto.ts';
 import { recoveryWriter, recoveries, readRecovery, removeRecovery } from './lib/adminRecovery.ts';
+import { copySlots } from './lib/draftCopies.ts';
+
+test('copy IDs stay compatible across releases and separate owners and sources', async () => {
+  const owner='00000000-0000-4000-8000-000000000001';
+  const source='00000000-0000-4000-8000-000000000002';
+  const slots=await copySlots(owner,source);
+  assert.equal(slots.length,100);
+  assert.equal(slots[0],'c66b1e81-8853-849c-9fec-428457df61a8');
+  assert.equal(slots[99],'e629a5c0-b09f-8c86-9208-c4202ed8531d');
+  assert.equal(new Set([...slots,...await copySlots(source,source),...await copySlots(owner,owner)]).size,300);
+});
 
 test('superseded recovery cannot confirm a failed replacement; encrypted fallback is owner-bound', async () => {
   const secret = 'only-for-unit-test-1234';

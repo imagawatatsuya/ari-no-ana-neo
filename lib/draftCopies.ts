@@ -10,6 +10,25 @@ const records = journal<Row>('ari-draft-copy-v1');
 const context = (row: RecordVersion) => JSON.stringify(['ari-draft-copy-v1', row.id, row.version, row.updated]);
 const changed = '複製記録を確認できません。別のタブでの操作や端末の保存設定を確認し、開き直してください。';
 
+export const isCopyId = (id:string) => id[14] === '8';
+export const sameCopy = (draft:Current, label:string) =>
+  !isCopyId(draft.id) || (!!draft.copyLabel && draft.copyLabel===label);
+
+// Stable UUIDv8 names for the server's 100-draft limit. This namespace is
+// persistent: changing it would hide earlier copies from other devices.
+// Include neither manuscript text nor revision, so edits do not create a new slot.
+export async function copySlots(owner: string, source: string) {
+  const encoder = new TextEncoder();
+  return Promise.all(Array.from({length:100}, async (_, index) => {
+    const name = JSON.stringify(['ari-copy-slot-v1', owner, source, index]);
+    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(name)), 0, 16);
+    bytes[6] = (bytes[6] & 15) | 128;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, n=>n.toString(16).padStart(2,'0')).join('');
+    return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+  }));
+}
+
 // One outstanding operation per owner and source. The version read at unlock
 // must still match at commit, including when two tabs both saw an empty slot.
 export async function draftCopies(owner: string) {
@@ -21,7 +40,7 @@ export async function draftCopies(owner: string) {
       const id = prefix + source;
       // Another tab may have started a copy after this editor was unlocked.
       // Do not adopt its operation or silently save this tab's edits over the source.
-      const live = (await records.list(id)).find(row => row.id === id);
+      const live = (await records.list(id).catch(()=>{throw Error(changed);})).find(row => row.id === id);
       if (live?.version !== rows.get(id)?.version) throw Error(changed);
     },
     async read(source: string, secret: string) {

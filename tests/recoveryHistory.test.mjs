@@ -15,9 +15,12 @@ test('archive, latest and migration checks use independent targets', () => {
   assert.equal(verifyHistory(d,'v16-v17',c),'v17');
   assert.equal(verifyHistory(e,'v17-v18',d),'v18');
   const f={history:migrations.slice(0,15),article_events:[],editions:[]};
-  const g={...f,history:[...migrations]};
+  const g={...f,history:migrations.slice(0,16)};
+  const h={...g,history:[...migrations]};
   assert.throws(()=>verifyHistory(f,'latest'));
-  assert.equal(verifyHistory(g,'latest'),'v20');
+  assert.throws(()=>verifyHistory(g,'latest'));
+  assert.equal(verifyHistory(h,'latest'),'v21');
+  assert.equal(verifyHistory(h,'v20-v21',g),'v21');
   assert.equal(verifyHistory(g,'v19-v20',f),'v20');
   assert.equal(verifyHistory(f,'v18-v19',e),'v19');
   assert.throws(()=>verifyHistory(d,'latest'));

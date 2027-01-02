@@ -1,7 +1,7 @@
 import { sealDraft, unsealDraft, type DraftFields } from './adminDraftCrypto';
 import { journal, type RecordVersion } from './draftJournal';
 
-export type Current = { id: string; revision: number; publishedId: string | null };
+export type Current = { id: string; revision: number; publishedId: string | null; copyLabel?: string };
 export type RecoveryKind = 'editing' | 'history' | 'original' | 'conflict' | 'proposal';
 export type Snapshot = { createId?: string; kind?: RecoveryKind; sourceId?: string; sourceRevision?: number; fields: DraftFields; current: Current | null; generation: number };
 type Sealed = RecordVersion & { ciphertext: string };

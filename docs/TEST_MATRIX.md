@@ -32,6 +32,8 @@
 
 - 複製は `npx playwright test --project online -g "原稿の自動復旧と施錠 copy"` の12件で、応答消失・追記・未到達・内容不一致、再読み込み・送信中のタブ終了・別タブ競合・記録失敗を検査する。作成ID、更新先と版、元原稿への自動保存停止、端末記録の暗号化と成功後の削除を確認する。
 
+- 端末間の複製は `npx playwright test --project online -g "下書きの端末間複製"` の10件（`e2e/draft-copy-devices.ts`）。独立プロファイルとサイトデータ消去後の再ログイン、未到達、同時作成と内容不一致、ごみ箱、公開済み、意図した追加、一覧の通信断、同じ版番号での再作成を確認する。`tests.draft-recovery.test.mjs` では管理者・元原稿ごとに決まる100件分の候補IDの互換性を検査する。既存IDを見失わないよう `lib/draftCopies.ts` の名前空間、入力順、UUIDの生成規則を維持する。
+
 - 管理者下書きの初回保存からの再試行は `npx playwright test --project online -g "原稿の自動復旧と施錠 retry"`。全14件で書き込み回数、更新元の版、原稿保持を確認する。初回の応答消失・追記・競合・未作成に加え、連続した応答消失、更新の未到達、別の暗号文、確認済み原稿の消失、作成・更新が遅れて確定して競合応答も失われた場合を含む。
 
 - 公開閲覧と管理者権限の境界は分野5・6。正本は `App.tsx`、`services/supabaseClient.ts`、`services/supabase/novelQueries.ts`、`lib/cache/visibility.ts`、`components/Editions.tsx`。一覧は `features/novels/useNovelList.ts`、初期経路は `router.ts` と `index.tsx` も確認する。`npx playwright test --project online -g "公開通信"` で `e2e/online.spec.ts` から読み込む `e2e/public-access.ts` の10件を実行。公開キーと管理者トークンの使い分け、認証の遅延・更新、失権、30秒・60秒確認、切断、旧版のBFCache復帰、別タブ通知、入力保持を確認する。変更時は通常のオンライン全件と両ブラウザの検査、[通信計測](DEVELOPMENT.md#公開閲覧の通信計測)まで行う。

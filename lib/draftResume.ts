@@ -1,6 +1,7 @@
 import { emptyDraft, type DraftFields, unsealDraft } from './adminDraftCrypto';
 import { readRecovery, recoveries, recoveryWriter, type Current, type Snapshot } from './adminRecovery';
 import { isAuthorIndentMode } from '../types';
+import { sameCopy } from './draftCopies';
 
 type Candidates = Awaited<ReturnType<typeof recoveries>>;
 type Row = Candidates['rows'][number];
@@ -53,7 +54,7 @@ function soleCandidate(scan: Candidates) {
 }
 
 export async function planResume(owner: string, scan: Candidates, key: string, requested: string | undefined,
-  exists: (id: string) => boolean, get: (id: string) => Promise<Current & {body: string; trashedAt?: string | null}>, valid: () => boolean
+  exists: (id: string) => boolean, get: (id: string) => Promise<Current & {body: string; label: string; trashedAt?: string | null}>, valid: () => boolean
 ): Promise<Resume | Review | undefined> {
   const row = soleCandidate(scan);
   if (!row) return;
@@ -79,6 +80,7 @@ export async function planResume(owner: string, scan: Candidates, key: string, r
       if (!valid() || server.id !== current.id || server.trashedAt || server.publishedId) return;
       prior = await unsealDraft<DraftFields>(server.body, key, JSON.stringify(['ari-draft-v1',owner,current.id,'body']));
       if (!validFields(prior)) return;
+      if (!sameCopy(current,server.label)) return {row,local,server:prior};
       const identical = Object.keys({...fields,...prior}).every(k =>
         (fields[k as keyof DraftFields] ?? '') === (prior![k as keyof DraftFields] ?? ''));
       if (identical) {

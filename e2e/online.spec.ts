@@ -1,5 +1,6 @@
 import { test, expect } from 'playwright/test';
 import './public-access';
+import './draft-copy-devices';
 
 test('online admin checks membership and clears hidden reads after logout', async ({ page }) => {
   let administrator = false;

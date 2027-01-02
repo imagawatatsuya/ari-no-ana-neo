@@ -1,5 +1,5 @@
 import { draftWriter, isPrior, planResume, type Resume } from '../lib/draftResume';
-import { draftCopies, type PendingCreate, type SentDraft } from '../lib/draftCopies';
+import { copySlots, draftCopies, isCopyId, sameCopy, type PendingCreate, type SentDraft } from '../lib/draftCopies';
 import { ViewMasked } from './FootnoteRenderer';
 import { DelayedNotice } from './DelayedNotice';
 import { profileError } from '../lib/authorProfile';
@@ -74,6 +74,8 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
   const workspace=useRef<HTMLElement>(null);
   const [entries, setEntries] = useState<(Entry & { title: string })[]>([]);
   const [current, setCurrent] = useState<Current | null>(null);
+  const [copyMenu,setCopyMenu] = useState<{source:Current; existing:NamedEntry[]; available?:string}>();
+  const choosingCopy = copyMenu?.source === current ? copyMenu : undefined;
   const [fields, setFields] = useState<DraftFields>(emptyDraft);
   const counted = useMemo(()=>countedManuscript(fields.body),[fields.body]);
   const [message, setMessage] = useState('');
@@ -279,7 +281,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
   const lock = () => {
     forwardPane.current=false; compareTrigger.current=null; focusNext.current=null; setEditing(false); setCollapsed(false);
     writer.current.leaving(); void preserve();
-    releaseResume(); pendingCreate.current=undefined; copies.current=undefined; setBefore(undefined); resumeFocus.current=null;
+    releaseResume(); pendingCreate.current=undefined; copies.current=undefined; setCopyMenu(undefined); setBefore(undefined); resumeFocus.current=null;
     generation.current++;
     setOrigin(undefined); setConflict(null); setListFailed(false); setCandidates([]); setInconsistent(new Set()); setSelected(null); setComparison(null); setRecovering(false); setProposal(null); setHint('');
     setLoginEmail(''); setLoginPassword(''); setReauth(false);
@@ -459,7 +461,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
         if (!result) {
           const r = await call('get', {draft_id:saved.current.id}) as Reply;
           if (!valid()) return;
-          if (r.revision === saved.current.revision && !r.publishedId && !r.trashedAt) {
+          if (r.revision === saved.current.revision && sameCopy(saved.current,r.label) && !r.publishedId && !r.trashedAt) {
             const value = await unsealDraft<DraftFields>(r.body,password,context(saved.current.id,'body'));
             retry.push({key,saved,value});
             continue;
@@ -537,7 +539,15 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     dirtyRef.current = true;
     setBackup(''); durable.current = false; setFields(fieldsRef.current); setDirty(true); setConfirm(false); setMessage('');
   };
-  async function save(valid: () => boolean, snapshot = fields, target = current, automatic = false, accept = false): Promise<Current | null> {
+  // After permanent deletion a slot can be occupied by a new draft at the
+  // same revision. Its randomized encrypted label must match the opened copy.
+  async function checkCopy(draft:Current) {
+    if (!isCopyId(draft.id)) return;
+    const live=await call('get',{draft_id:draft.id}) as Reply;
+    if (live.id!==draft.id || live.revision!==draft.revision || !sameCopy(draft,live.label))
+      throw new DraftError('conflict','複製先が変更されています。上書きせずに一覧から確認してください。');
+  }
+  async function save(valid: () => boolean, snapshot = fields, target = current, automatic = false, accept = false, extraCopy?:string): Promise<Current | null> {
     if (proposal && !accept && target) {
       setMessage('復元内容を保存するか、復元を取り消してください。'); return null;
     }
@@ -548,18 +558,42 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     const copyLog = copies.current;
     const source = !target ? current : null;
     if (source && !copyLog) throw Error('複製記録を保存できないため複製を中止しました。');
-    if (target && pendingCopy()) {
-      if (automatic || !accept || !window.confirm('複製の保存結果が未確認です。元の下書きに保存しますか？')) return null;
+    if (target && (pendingCopy() || choosingCopy)) {
+      if (automatic || !accept || !window.confirm('複製先ではなく元の下書きに保存しますか？')) return null;
     }
     const secret = passwordRef.current;
     const savedCopy = source ? await copyLog!.read(source.id, secret) : undefined;
     if (!valid()) return null;
+    let destination = savedCopy?.attempt.id;
+    if (source && !destination) {
+      await copyLog!.checkSource(source.id);
+      if (!valid()) return null;
+      // Explicit additional copies keep the slot selected from the displayed
+      // list. Never advance to a new slot on a conflict or a late response.
+      if (extraCopy && choosingCopy?.available===extraCopy) destination=extraCopy;
+      else {
+        const slots=await copySlots(userId,source.id);
+        if (!valid()) return null;
+        const listed=await refresh(secret,valid).catch(()=>{throw Error('複製先を確認できません。接続を確認して再試行してください。');});
+        if (!valid()) return null;
+        const byId=new Map(listed.map(entry=>[entry.id,entry]));
+        const existing=slots.flatMap(id=>byId.get(id)??[]);
+        destination=slots.find(id=>!byId.has(id));
+        if (existing.length) {
+          setCopyMenu({source,existing,available:destination});
+          setMessage('保存済みの複製があります。新しい下書きは作成していません。');
+          return null;
+        }
+      }
+      if (!destination) throw Error('複製先がありません。原稿一覧を確認してください。');
+    }
+    if (source) setCopyMenu(undefined);
     // Reopening a clean source must not replace an unacknowledged copy with
     // the source's older (or subsequently changed) text.
     if (savedCopy && !dirtyRef.current) snapshot = savedCopy.fields;
     else if (savedCopy && JSON.stringify(snapshot)!==JSON.stringify(savedCopy.fields) &&
       !window.confirm('前回の複製時から内容が変わっています。現在の編集内容を同じ複製先に保存しますか？')) return null;
-    const id = target?.id ?? (source ? savedCopy?.attempt.id ?? crypto.randomUUID()
+    const id = target?.id ?? (source ? destination!
       : resumed.current?.local.createId ?? writer.current.createId);
     const attempt = source ? savedCopy?.attempt :
       !target && pendingCreate.current?.id === id ? pendingCreate.current : undefined;
@@ -570,6 +604,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     setMessage('サーバーに保存中…');
     let confirmed: Reply | undefined;
     let expectedRevision = target?.revision ?? null;
+    let expectedCopyLabel = target?.copyLabel;
     let base: SentDraft | undefined;
     const readPending = async (pending: PendingCreate) => {
       const row = await call('get', { draft_id: id }) as Reply;
@@ -579,6 +614,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       if (!matched || row.id !== id || row.trashedAt || row.publishedId) {
         throw new Error('保存内容と一致しません。上書きせずに原稿を保持しました。退避後に施錠して開き直し、内容を比較してください。');
       }
+      expectedCopyLabel = row.label;
       return { row, matched };
     };
     if (attempt) {
@@ -601,6 +637,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     ]);
     const fingerprint = !target && !confirmed ? await draftFingerprint(body, label) : undefined;
     if (target && copyLog && valid()) await copyLog.checkSource(target.id);
+    if (target && valid()) await checkCopy(target);
     if (!valid()) return null;
     const write = async (revision: number | null): Promise<Reply> => {
       if (fingerprint) {
@@ -615,6 +652,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       }
       return call(revision !== null ? (automatic ? 'autosave' : 'save') : 'create', {
         draft_id: id, expected_revision: revision, encrypted_body: body, encrypted_label: label,
+        ...(revision !== null && isCopyId(id) ? {publication:{expectedCopyLabel}} : {}),
       });
     };
     let r: Reply;
@@ -622,16 +660,28 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       r = confirmed ?? await write(expectedRevision);
     } catch (error) {
       if (!valid()) return null;
-      if (!attempt || expectedRevision !== null || !(error instanceof DraftError && error.code === '23505')) throw error;
-      // The original INSERT may have committed between the missing-row check and our retry.
-      if (!source) pendingCreate.current = attempt;
-      const { row, matched } = await readPending(attempt);
-      if (!valid()) return null;
-      if (matched.version === sentVersion) r = row;
-      else {
-        base = matched;
-        expectedRevision = matched.revision;
-        r = await write(expectedRevision);
+      if (expectedRevision !== null || !(error instanceof DraftError && error.code === '23505')) throw error;
+      if (source && !attempt) {
+        // A different device won the INSERT. Independently encrypted bytes
+        // differ. Accept only a verified identical draft, never update it here.
+        const row = await call('get',{draft_id:id}) as Reply;
+        if (!valid()) return null;
+        if (row.id!==id || row.trashedAt || row.publishedId ||
+          JSON.stringify(await unsealDraft<DraftFields>(row.body,secret,context(id,'body')))!==JSON.stringify(snapshot))
+          throw Error('別の端末で複製されました。上書きせずに原稿を保持しました。一覧を確認してください。');
+        r=row;
+      } else {
+        if (!attempt) throw error;
+        // The original INSERT may have committed between the missing-row check and our retry.
+        if (!source) pendingCreate.current = attempt;
+        const { row, matched } = await readPending(attempt);
+        if (!valid()) return null;
+        if (matched.version === sentVersion) r = row;
+        else {
+          base = matched;
+          expectedRevision = matched.revision;
+          r = await write(expectedRevision);
+        }
       }
     }
     if (!valid()) return null;
@@ -639,10 +689,11 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       throw new Error('保存結果を確認できません。原稿を保持しています。');
     if (source) { fieldsRef.current=snapshot; setFields(snapshot); }
     pendingCreate.current = undefined;
-    const next = { id: r.id, revision: r.revision, publishedId: target?.publishedId ?? null };
+    const next = { id: r.id, revision: r.revision, publishedId: target?.publishedId ?? null,
+      copyLabel:isCopyId(id)?r.label??label:undefined };
     setHistory(null); setProposal(null); baseFields.current=snapshot; currentRef.current = next; setCurrent(next);
     setEntries(list => {
-      const entry = { ...next, title: snapshot.title, label, updatedAt: new Date().toISOString(), trashedAt: null };
+      const entry = { ...next, title: snapshot.title, label:r.label??label, updatedAt: new Date().toISOString(), trashedAt: null };
       return [entry, ...list.filter(row => row.id !== next.id)];
     });
     // The acknowledged revision is the base for the next save. A newer local
@@ -674,11 +725,12 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     }
     return next;
   }
-  const open = (id: string) => void run(async valid => {
+  const open = (id: string, fromCopies=false) => void run(async valid => {
     if (dirtyRef.current && !await save(valid)) return;
     if (!valid()) return;
     const r = await call('get', { draft_id: id }) as Reply;
     if (!valid()) return;
+    if (r.id!==id || (fromCopies && r.publishedId)) throw Error('複製先を確認できません。一覧を再取得してください。');
     if (r.trashedAt) throw new Error('ごみ箱に移動済みです。一覧を再取得してください。');
     let value: DraftFields;
     try { value = await unsealDraft<DraftFields>(r.body, passwordRef.current, context(id, 'body')); }
@@ -687,7 +739,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       throw new Error('本文を復号できません。履歴から別の下書きに復旧できます。');
     }
     if (!valid()) return;
-    setBefore(undefined); showEditor(); setConflict(null); setSaveFailed(false); baseFields.current=value; setBaseline(value.body); setFields(value); setCurrent({ id, revision: r.revision, publishedId: r.publishedId });
+    setBefore(undefined); showEditor(); setConflict(null); setSaveFailed(false); baseFields.current=value; setBaseline(value.body); setFields(value); setCurrent({ id, revision: r.revision, publishedId: r.publishedId, copyLabel:isCopyId(id)?r.label:undefined });
     setDirty(false); setPreview(false); setConfirm(false); setHistory(null); setMessage('');
   });
   const apply = (r: Revision) => {
@@ -720,13 +772,13 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     return () => window.clearInterval(timer);
   }, [unlocked, dirty]);
   useEffect(() => {
-    if (!unlocked || masked || !dirty || busy || composing || confirm || saveFailed || recovering || pendingCopy()) return;
+    if (!unlocked || masked || !dirty || busy || composing || confirm || saveFailed || recovering || pendingCopy() || choosingCopy) return;
     const timer = window.setTimeout(() => {
       if (suspended.current || fieldsRef.current !== fields || !dirtyRef.current) return;
       void run(async valid => { await save(valid, fields, current, true); }, true);
     }, 5000);
     return () => window.clearTimeout(timer);
-  }, [unlocked, masked, dirty, busy, composing, confirm, fields, current, saveFailed, recovering]);
+  }, [unlocked, masked, dirty, busy, composing, confirm, fields, current, saveFailed, recovering, choosingCopy]);
   const prepare = () => void run(async valid => {
     if (current?.publishedId || suspended.current) return;
     const error = profileError(fields) || ((!fields.title.trim() || !fields.body.trim() || !fields.author.trim())
@@ -758,8 +810,10 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     }
     if (result === null && intent !== 'check') {
       try {
+        await checkCopy(current);
+        if (!valid()) return;
         result = await call('publish', {
-          draft_id: current.id, expected_revision: current.revision, operation_id: op.current, publication: fields,
+          draft_id: current.id, expected_revision: current.revision, operation_id: op.current, publication: isCopyId(current.id) ? {...fields,expectedCopyLabel:current.copyLabel} : fields,
         }) as Reply;
       } catch (error) {
         if (!valid() || !(error instanceof DraftError) ||
@@ -792,14 +846,19 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     const prompt=action==='delete'?'履歴を含めて完全に削除しますか？ この操作は取り消せません。':action==='trash'?'ごみ箱に移動しますか？':'ごみ箱から元に戻しますか？';
     if (!window.confirm('「'+(entry.title||'無題')+'」を'+prompt)) return;
     let revision = entry.revision;
+    let copyLabel = entry.label;
     if (current?.id === entry.id && dirtyRef.current) {
       if (action !== 'trash') return;
       const saved = await save(valid);
       if (!saved) return;
       revision = saved.revision;
+      copyLabel = saved.copyLabel ?? copyLabel;
     }
     if (!valid()) return;
-    const result = await call(action, { draft_id: entry.id, expected_revision: revision });
+    await checkCopy({id:entry.id,revision,copyLabel,publishedId:entry.publishedId});
+    if (!valid()) return;
+    const result = await call(action, { draft_id: entry.id, expected_revision: revision,
+      ...(isCopyId(entry.id) ? {publication:{expectedCopyLabel:copyLabel}} : {}) });
     if (action === 'delete' ? !result?.deleted : result?.id !== entry.id || !Number.isInteger(result.revision) || result.revision <= revision)
       throw new Error('移動結果を確認できません。一覧を再取得してください。');
     if (!valid()) return;
@@ -879,7 +938,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
         const r = await call('get', { draft_id: local.current.id }) as Reply & { trashedAt?: string };
         if (!valid()) return;
         server = await unsealDraft<DraftFields>(r.body, secret, context(r.id, 'body'));
-        same = r.id === local.current.id && !r.trashedAt && r.revision === local.current.revision && !r.publishedId;
+        same = r.id === local.current.id && sameCopy(local.current,r.label) && !r.trashedAt && r.revision === local.current.revision && !r.publishedId;
       } catch { /* Missing, unreadable or inaccessible originals can only be copied. */ }
     }
     if (valid()) { setSelected(item); setComparison({ local, server, same: same && !inconsistent.has(item) }); }
@@ -1098,6 +1157,19 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
         const saved = await save(valid, fields, null);
         if (saved && valid()) await refreshAfter(valid);
       })}>別の下書きとして保存</button>}
+      {choosingCopy && <div role="group" aria-label="保存済みの複製">
+        <p>保存済みの複製を選んでください。{dirty && '未保存の編集があるため、ほかの原稿は開けません。'}</p>
+        {choosingCopy.existing.map(e=><div key={e.id}>
+          {e.title||'無題'} · 第{e.revision}版 · {new Date(e.updatedAt).toLocaleString('ja-JP')}　
+          {e.trashedAt?'ごみ箱':e.publishedId?'公開済み':e.damaged?'復号できません':
+            <button disabled={busy||dirty||uncertain} onClick={()=>open(e.id,true)}>複製を開く</button>}
+        </div>)}
+        {choosingCopy.available && <button disabled={busy||uncertain} onClick={()=>void run(async valid=>{
+          if (!window.confirm('保存済みの複製を残し、現在の編集内容でもう1件作成しますか？')) return;
+          if (await save(valid,fields,null,false,false,choosingCopy.available) && valid()) await refreshAfter(valid);
+        })}>もう1件複製する</button>}
+        <button disabled={busy} onClick={()=>{setCopyMenu(undefined);setMessage('');}}>元の下書きに戻る</button>
+      </div>}
       {pendingCopy() && current && !dirty && <button disabled={busy || uncertain} onClick={()=>void run(async valid=>{
         if (!window.confirm('端末の複製記録とその中の編集内容を破棄しますか？ サーバーの原稿は残ります。複製済みの場合は、再度複製すると重複します。一覧と本文を確認してから破棄してください。')) return;
         await copies.current!.clear(current.id);
