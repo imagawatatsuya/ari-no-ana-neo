@@ -16,6 +16,7 @@ for (const viewport of [{ width: 1366, height: 850 }, { width: 375, height: 667 
         localStorage.setItem(key, JSON.stringify(novels));
       }, { name, body });
       await page.goto('/read/fragment-sample-' + name);
+      await expect(page.locator('.journal-pdf-control').getByRole('status')).toHaveCount(0);
       await page.getByRole('button', { name: '断片読み', exact: true }).click();
       const fragments = page.locator('.reader-fragment');
       await expect(fragments.first()).toBeVisible();

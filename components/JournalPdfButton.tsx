@@ -61,6 +61,6 @@ export function JournalPdfButton({ manuscript }: { manuscript: JournalManuscript
   return <span className="journal-pdf-control">
     <button type="button" className="classic-button" disabled={state === 'working' || !manuscript.body.trim()}
       onClick={() => void download()}>学術論文PDFをダウンロード</button>
-    <span role={state === 'error' ? 'alert' : 'status'} aria-live="polite">{message}</span>
+    <span role={state === 'error' ? 'alert' : message ? 'status' : undefined} aria-live="polite">{message}</span>
   </span>;
 }
