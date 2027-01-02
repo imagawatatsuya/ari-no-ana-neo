@@ -1,4 +1,5 @@
 import { draftWriter, isPrior, planResume, type Resume } from '../lib/draftResume';
+import { draftCopies, type PendingCreate, type SentDraft } from '../lib/draftCopies';
 import { ViewMasked } from './FootnoteRenderer';
 import { DelayedNotice } from './DelayedNotice';
 import { profileError } from '../lib/authorProfile';
@@ -28,8 +29,6 @@ class DraftError extends Error {
 }
 import {managedKey,decodeLabels,type Entry,type NamedEntry} from '../lib/managedKeys';
 type Reply = { trashedAt?: string | null; id: string; revision: number; body: string; label: string; novelId?: string; publishedId: string | null };
-type SentDraft = { revision: number; fingerprint: string; version: number };
-type PendingCreate = { id: string; source: Current | null; sent: SentDraft[]; base?: SentDraft };
 // Keep only small fingerprints when multiple requests may still commit the same revision.
 async function draftFingerprint(body: string, label: string) {
   const bytes = new TextEncoder().encode(JSON.stringify([body, label]));
@@ -120,8 +119,8 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
   const [writer] = useState(() => ({ current: draftWriter(userId) }));
   // The last confirmed revision and the next write are the only two expected states.
   const pendingCreate = useRef<PendingCreate>();
-  // Object identity scopes a copy retry to this opening of the source draft.
-  const pendingCopy = () => !!current && pendingCreate.current?.source === current;
+  const copies = useRef<Awaited<ReturnType<typeof draftCopies>>>();
+  const pendingCopy = () => !!current && !!copies.current?.has(current.id);
   const resumed = useRef<Resume>();
   const [before, setBefore] = useState<{ fields: DraftFields; revision: number }>();
   const [masked, setMasked] = useState(() => document.hidden);
@@ -138,8 +137,9 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     resumed.current = undefined;
     if (!active) return;
     if (saved) {
-      void removeRecovery(active.row).catch(() => {
+      return removeRecovery(active.row).then(()=>true, () => {
         if (passwordRef.current) setBackup('保存済みです。端末の退避は次回確認してください。');
+        return false;
       }).finally(active.release);
     } else active.release();
   };
@@ -271,12 +271,15 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       cleanup.push(removeRecovery(saved).then(() => setCandidates(items => items.filter(r => r.id !== saved.id || r.version !== saved.version))));
     }
     setOrigin(undefined); setSelected(null); setComparison(null);
-    void Promise.all(cleanup).catch(() => setBackup('保存済みですが端末に退避データが残っている可能性があります。'));
+    return Promise.all(cleanup).then(()=>true, () => {
+      setBackup('保存済みですが端末に退避データが残っている可能性があります。');
+      return false;
+    });
   };
   const lock = () => {
     forwardPane.current=false; compareTrigger.current=null; focusNext.current=null; setEditing(false); setCollapsed(false);
     writer.current.leaving(); void preserve();
-    releaseResume(); pendingCreate.current=undefined; setBefore(undefined); resumeFocus.current=null;
+    releaseResume(); pendingCreate.current=undefined; copies.current=undefined; setBefore(undefined); resumeFocus.current=null;
     generation.current++;
     setOrigin(undefined); setConflict(null); setListFailed(false); setCandidates([]); setInconsistent(new Set()); setSelected(null); setComparison(null); setRecovering(false); setProposal(null); setHint('');
     setLoginEmail(''); setLoginPassword(''); setReauth(false);
@@ -421,7 +424,9 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     if (!valid()) return;
     await writer.current.flush();
     const local = await recoveries(userId);
+    const copyLog = await draftCopies(userId).catch(()=>undefined);
     if (!valid()) return;
+    copies.current = copyLog;
     lastCheckpoint.current=undefined; setBackupFailed(false);
     writer.current = draftWriter(userId);
     reason.current = 'editing'; setCandidates(local.rows); setInconsistent(local.conflicts);
@@ -472,6 +477,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     if (!valid()) return;
     if (published) { setMessage('公開済みであることを確認しました。'); onPublished(); }
     setPendingNotice([
+      !copyLog ? '複製記録を確認できないため、複製を停止しています。端末の保存設定を確認してください。' : '',
       unresolved ? '公開記録を確認できません（'+unresolved+'件）。記録を残しています。公開済み作品を確認してください。' : '',
       retry.length > 1 ? 'ほかに未確定の公開が'+(retry.length-1)+'件あります。確認後に再度解除してください。' : '',
     ].join(' '));
@@ -486,7 +492,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
 
     let auto: Resume | undefined;
     let review = false;
-    if (!keys.length && !unresolved && !op.current && !published && !document.hidden) {
+    if (copyLog && !keys.length && !unresolved && !op.current && !published && !document.hidden) {
       try {
         const plan = await planResume(userId, local, password, initial.current, id => listed.some(e=>e.id===id), async id => {
           const entry = listed.find(e=>e.id===id);
@@ -539,16 +545,29 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     const version = editVersion.current;
     if (target && entries.some(e => e.id === target.id && e.damaged)) throw new Error('復号できない原稿には上書きできません。');
     // An uncertain copy must never cause autosave or navigation to update its source.
+    const copyLog = copies.current;
+    const source = !target ? current : null;
+    if (source && !copyLog) throw Error('複製記録を保存できないため複製を中止しました。');
     if (target && pendingCopy()) {
       if (automatic || !accept || !window.confirm('複製の保存結果が未確認です。元の下書きに保存しますか？')) return null;
-      pendingCreate.current = undefined;
     }
-    setMessage('サーバーに保存中…');
-    const id = target?.id ?? (current ? (pendingCopy() ? pendingCreate.current!.id : crypto.randomUUID())
-      : resumed.current?.local.createId ?? writer.current.createId);
     const secret = passwordRef.current;
-    const attempt = !target && pendingCreate.current?.id === id && pendingCreate.current.source === current
-      ? pendingCreate.current : undefined;
+    const savedCopy = source ? await copyLog!.read(source.id, secret) : undefined;
+    if (!valid()) return null;
+    // Reopening a clean source must not replace an unacknowledged copy with
+    // the source's older (or subsequently changed) text.
+    if (savedCopy && !dirtyRef.current) snapshot = savedCopy.fields;
+    else if (savedCopy && JSON.stringify(snapshot)!==JSON.stringify(savedCopy.fields) &&
+      !window.confirm('前回の複製時から内容が変わっています。現在の編集内容を同じ複製先に保存しますか？')) return null;
+    const id = target?.id ?? (source ? savedCopy?.attempt.id ?? crypto.randomUUID()
+      : resumed.current?.local.createId ?? writer.current.createId);
+    const attempt = source ? savedCopy?.attempt :
+      !target && pendingCreate.current?.id === id ? pendingCreate.current : undefined;
+    // Edit counters start over on reload. Only an identical snapshot can
+    // acknowledge a previous copy without another revision.
+    const sentVersion = source ? await draftFingerprint(JSON.stringify(snapshot), id) : version;
+    if (!valid()) return null;
+    setMessage('サーバーに保存中…');
     let confirmed: Reply | undefined;
     let expectedRevision = target?.revision ?? null;
     let base: SentDraft | undefined;
@@ -567,7 +586,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
         const { row, matched } = await readPending(attempt);
         if (!valid()) return null;
         base = matched;
-        if (matched.version === version) confirmed = row;
+        if (matched.version === sentVersion) confirmed = row;
         else expectedRevision = matched.revision;
       } catch (error) {
         if (!valid()) return null;
@@ -581,13 +600,18 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       sealManaged(snapshot.title, secret, context(id, 'label')),
     ]);
     const fingerprint = !target && !confirmed ? await draftFingerprint(body, label) : undefined;
+    if (target && copyLog && valid()) await copyLog.checkSource(target.id);
     if (!valid()) return null;
-    const write = (revision: number | null): Promise<Reply> => {
+    const write = async (revision: number | null): Promise<Reply> => {
       if (fingerprint) {
         const nextRevision = (revision ?? 0) + 1;
         const sent = attempt?.sent.filter(item => item.revision === nextRevision) ?? [];
-        sent.push({ revision: nextRevision, fingerprint, version });
-        pendingCreate.current = { id, source:current, base, sent };
+        sent.push({ revision: nextRevision, fingerprint, version:sentVersion });
+        const next = { id, source, base, sent };
+        if (source) {
+          await copyLog!.write(source.id, {attempt:next,fields:snapshot}, secret, valid);
+          if (!valid()) throw Error();
+        } else pendingCreate.current = next;
       }
       return call(revision !== null ? (automatic ? 'autosave' : 'save') : 'create', {
         draft_id: id, expected_revision: revision, encrypted_body: body, encrypted_label: label,
@@ -600,10 +624,10 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       if (!valid()) return null;
       if (!attempt || expectedRevision !== null || !(error instanceof DraftError && error.code === '23505')) throw error;
       // The original INSERT may have committed between the missing-row check and our retry.
-      pendingCreate.current = attempt;
+      if (!source) pendingCreate.current = attempt;
       const { row, matched } = await readPending(attempt);
       if (!valid()) return null;
-      if (matched.version === version) r = row;
+      if (matched.version === sentVersion) r = row;
       else {
         base = matched;
         expectedRevision = matched.revision;
@@ -613,6 +637,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     if (!valid()) return null;
     if (r?.id !== id || !Number.isInteger(r.revision) || r.revision <= (expectedRevision ?? 0))
       throw new Error('保存結果を確認できません。原稿を保持しています。');
+    if (source) { fieldsRef.current=snapshot; setFields(snapshot); }
     pendingCreate.current = undefined;
     const next = { id: r.id, revision: r.revision, publishedId: target?.publishedId ?? null };
     setHistory(null); setProposal(null); baseFields.current=snapshot; currentRef.current = next; setCurrent(next);
@@ -633,10 +658,20 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       }
       return null;
     }
-    releaseResume(true);
+    const released = releaseResume(true);
     if (!target && current) setBefore(undefined);
-    dirtyRef.current = false; setConflict(null); setSaveFailed(false); finishRecovery();
+    dirtyRef.current = false; setConflict(null); setSaveFailed(false);
+    const cleaned = finishRecovery();
     setDirty(false); setMessage('保存済み ' + new Date().toLocaleTimeString());
+    if (source) {
+      // A stale recovery could otherwise autosave copy-only edits to the
+      // source if the tab closes between these two storage transactions.
+      const results = await Promise.all([released, cleaned]);
+      if (valid() && !results.includes(false)) {
+        try { await copyLog!.clear(source.id); }
+        catch { if (valid()) setBackup('複製は保存済みです。端末の複製記録を確認してください。'); }
+      }
+    }
     return next;
   }
   const open = (id: string) => void run(async valid => {
@@ -916,6 +951,10 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       <p>手元の内容は「別の下書きとして保存」で残せます。</p></details>}
     {compact && !editing && <div className="draft-list-status" role="status">{message} {backup}</div>}
     {pendingNotice.trim() && <p>{pendingNotice}</p>}
+    {!uncertain && entries.filter(e=>!e.trashedAt && !e.damaged && copies.current?.has(e.id) && e.id!==current?.id).map(e=>
+      <p key={e.id}>未確認の複製があります。
+        <button disabled={busy || dirty} onClick={()=>open(e.id)}>複製元を開く（{e.title||'無題'}）</button>
+      </p>)}
     {candidates.length > 0 && !uncertain && !recovering && <details className="draft-recovery" open={pendingCount>0}>
       <summary>{pendingCount ? '退避原稿を確認' : '自動復旧前の控え'}（{candidates.length}件）</summary>
       {candidates.map((item,index) => <div key={item.id+item.version+index}>
@@ -1059,6 +1098,11 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
         const saved = await save(valid, fields, null);
         if (saved && valid()) await refreshAfter(valid);
       })}>別の下書きとして保存</button>}
+      {pendingCopy() && current && !dirty && <button disabled={busy || uncertain} onClick={()=>void run(async valid=>{
+        if (!window.confirm('端末の複製記録とその中の編集内容を破棄しますか？ サーバーの原稿は残ります。複製済みの場合は、再度複製すると重複します。一覧と本文を確認してから破棄してください。')) return;
+        await copies.current!.clear(current.id);
+        if (valid()) setMessage('この端末の複製記録を破棄しました。');
+      })}>複製記録を破棄</button>}
       {current && !recovering && <button disabled={busy} onClick={loadHistory}>履歴</button>}
       {history && history.draft === current && history.owner === userId && history.rows.map(h => <div key={h.revision}>版 {h.revision}　{new Date(h.savedAt).toLocaleString()} <button disabled={busy} onClick={() => restoreVersion(h.revision)}>編集欄に復元</button></div>)}
     </fieldset>
