@@ -2,7 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyDraft } from './lib/adminDraftCrypto.ts';
 import { recoveryWriter, recoveries, readRecovery, removeRecovery } from './lib/adminRecovery.ts';
-import { copySlots } from './lib/draftCopies.ts';
+import { copySlots, legacyCandidates, sameDraftFields } from './lib/draftCopies.ts';
+
+test('unlinked drafts remain candidates after rename, without mixing in source or tracked copies',async()=>{
+  const source=crypto.randomUUID();
+  const [tracked]=await copySlots(crypto.randomUUID(),source);
+  const renamed={id:crypto.randomUUID(),title:'改題後'};
+  const same={id:crypto.randomUUID(),title:'同名'};
+  const rows=[renamed,{id:source,title:'同名'},{id:tracked,title:'同名'},same];
+  assert.deepEqual(legacyCandidates(rows,source,'同名'),[same,renamed]);
+  assert.equal(rows[0],renamed);
+  const fields=emptyDraft();
+  assert.ok(sameDraftFields(fields,{...fields,xHandle:'',xUrl:''}));
+  for(const key of [...Object.keys(fields),'xHandle','xUrl'])
+    assert.equal(sameDraftFields(fields,{...fields,[key]:'変更'}),false,key);
+});
 
 test('copy IDs stay compatible across releases and separate owners and sources', async () => {
   const owner='00000000-0000-4000-8000-000000000001';

@@ -1,5 +1,5 @@
 import { draftWriter, isPrior, planResume, type Resume } from '../lib/draftResume';
-import { copySlots, draftCopies, isCopyId, sameCopy, type PendingCreate, type SentDraft } from '../lib/draftCopies';
+import { copySlots, draftCopies, isCopyId, legacyCandidates, sameCopy, sameDraftFields, type PendingCreate, type SentDraft } from '../lib/draftCopies';
 import { ViewMasked } from './FootnoteRenderer';
 import { DelayedNotice } from './DelayedNotice';
 import { profileError } from '../lib/authorProfile';
@@ -74,7 +74,8 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
   const workspace=useRef<HTMLElement>(null);
   const [entries, setEntries] = useState<(Entry & { title: string })[]>([]);
   const [current, setCurrent] = useState<Current | null>(null);
-  const [copyMenu,setCopyMenu] = useState<{source:Current; existing:NamedEntry[]; available?:string}>();
+  const [copyMenu,setCopyMenu] = useState<{source:Current; existing:NamedEntry[]; candidates:NamedEntry[]; available?:string;
+    checked?:{id:string; fields:DraftFields; same:boolean}}>();
   const choosingCopy = copyMenu?.source === current ? copyMenu : undefined;
   const [fields, setFields] = useState<DraftFields>(emptyDraft);
   const counted = useMemo(()=>countedManuscript(fields.body),[fields.body]);
@@ -579,9 +580,10 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
         const byId=new Map(listed.map(entry=>[entry.id,entry]));
         const existing=slots.flatMap(id=>byId.get(id)??[]);
         destination=slots.find(id=>!byId.has(id));
-        if (existing.length) {
-          setCopyMenu({source,existing,available:destination});
-          setMessage('保存済みの複製があります。新しい下書きは作成していません。');
+        const candidates=legacyCandidates(listed,source.id,snapshot.title);
+        if (existing.length || candidates.length) {
+          setCopyMenu({source,existing,candidates,available:destination});
+          setMessage(candidates.length?'旧版の複製が含まれる可能性があります。新しい下書きは作成していません。':'保存済みの複製があります。新しい下書きは作成していません。');
           return null;
         }
       }
@@ -725,7 +727,18 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     }
     return next;
   }
+  const compareCandidate = (entry:NamedEntry) => void run(async valid=>{
+    const row=await call('get',{draft_id:entry.id}) as Reply;
+    if(!valid())return;
+    if(row.id!==entry.id || row.revision!==entry.revision || row.label!==entry.label || row.trashedAt || row.publishedId)
+      throw Error('候補が変更されました。「別の下書きとして保存」で一覧を再取得してください。');
+    const value=await unsealDraft<DraftFields>(row.body,passwordRef.current,context(entry.id,'body'));
+    if(!valid())return;
+    const checked={id:entry.id,fields,same:sameDraftFields(fields,value)};
+    setCopyMenu(menu=>menu && menu===choosingCopy?{...menu,checked}:menu);
+  });
   const open = (id: string, fromCopies=false) => void run(async valid => {
+    if (fromCopies && dirtyRef.current) return;
     if (dirtyRef.current && !await save(valid)) return;
     if (!valid()) return;
     const r = await call('get', { draft_id: id }) as Reply;
@@ -739,6 +752,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       throw new Error('本文を復号できません。履歴から別の下書きに復旧できます。');
     }
     if (!valid()) return;
+    if (fromCopies && dirtyRef.current) throw Error('未保存の編集があるため、原稿の切り替えを中止しました。');
     setBefore(undefined); showEditor(); setConflict(null); setSaveFailed(false); baseFields.current=value; setBaseline(value.body); setFields(value); setCurrent({ id, revision: r.revision, publishedId: r.publishedId, copyLabel:isCopyId(id)?r.label:undefined });
     setDirty(false); setPreview(false); setConfirm(false); setHistory(null); setMessage('');
   });
@@ -1157,15 +1171,30 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
         const saved = await save(valid, fields, null);
         if (saved && valid()) await refreshAfter(valid);
       })}>別の下書きとして保存</button>}
-      {choosingCopy && <div role="group" aria-label="保存済みの複製">
-        <p>保存済みの複製を選んでください。{dirty && '未保存の編集があるため、ほかの原稿は開けません。'}</p>
+      {choosingCopy && <div>
+        {dirty && <p>未保存の編集があるため、ほかの原稿は開けません。</p>}
+        {choosingCopy.existing.length>0 && <div role="group" aria-label="保存済みの複製">
+        <p>保存済みの複製を選んでください。</p>
         {choosingCopy.existing.map(e=><div key={e.id}>
           {e.title||'無題'} · 第{e.revision}版 · {new Date(e.updatedAt).toLocaleString('ja-JP')}　
           {e.trashedAt?'ごみ箱':e.publishedId?'公開済み':e.damaged?'復号できません':
             <button disabled={busy||dirty||uncertain} onClick={()=>open(e.id,true)}>複製を開く</button>}
         </div>)}
+        </div>}
+        {choosingCopy.candidates.length>0 && <div role="group" aria-label="複製元を確認できない下書き">
+          <p>旧版の複製と通常の下書きは区別できません。候補を確認してください。</p>
+          {choosingCopy.candidates.map(e=><div key={e.id}>
+            {e.title||'無題'} · 第{e.revision}版 · {new Date(e.updatedAt).toLocaleString('ja-JP')}　
+            {e.trashedAt?'ごみ箱':e.publishedId?'公開済み':e.damaged?'復号できません':<>
+              <button disabled={busy||uncertain} onClick={()=>compareCandidate(e)}>内容を照合</button>
+              <button disabled={busy||dirty||uncertain} onClick={()=>open(e.id,true)}>候補を開く</button>
+              {choosingCopy.checked?.id===e.id && choosingCopy.checked.fields===fields &&
+                <span role="status">{choosingCopy.checked.same?'編集内容と一致します':'編集内容と異なります'}</span>}
+            </>}
+          </div>)}
+        </div>}
         {choosingCopy.available && <button disabled={busy||uncertain} onClick={()=>void run(async valid=>{
-          if (!window.confirm('保存済みの複製を残し、現在の編集内容でもう1件作成しますか？')) return;
+          if (!window.confirm('一覧に同じ原稿がないことを確認しましたか？ 現在の編集内容でもう1件作成します。')) return;
           if (await save(valid,fields,null,false,false,choosingCopy.available) && valid()) await refreshAfter(valid);
         })}>もう1件複製する</button>}
         <button disabled={busy} onClick={()=>{setCopyMenu(undefined);setMessage('');}}>元の下書きに戻る</button>

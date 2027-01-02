@@ -556,6 +556,10 @@ for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','
       }
       if (scenario==='copyReloadEdited') await body.fill('複製だけの編集');
       await copy.click();
+      // The unrelated, unreadable fixture is also a possible legacy copy.
+      await expect(page.getByRole('group',{name:'複製元を確認できない下書き'})).toContainText('復号できません');
+      expect(writes).toHaveLength(0);
+      await button('もう1件複製する').click();
       if (other) {
         await expect(copy).toBeEnabled();
         await other.bringToFront();
@@ -985,6 +989,8 @@ for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','
   await expect(page.locator('.draft-compare')).toBeVisible();
   conflict = false;
   await button('別の下書きとして保存').click();
+  await expect(page.getByRole('group',{name:'複製元を確認できない下書き'})).toContainText('復号できません');
+  await button('もう1件複製する').click();
   await button('公開する').click();
   await button('一般公開する').click();
   await button('公開結果を確認').click();

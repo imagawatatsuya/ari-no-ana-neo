@@ -11,6 +11,19 @@ const context = (row: RecordVersion) => JSON.stringify(['ari-draft-copy-v1', row
 const changed = '複製記録を確認できません。別のタブでの操作や端末の保存設定を確認し、開き直してください。';
 
 export const isCopyId = (id:string) => id[14] === '8';
+// Before UUIDv8 slots, normal drafts and copies both used random UUIDs.
+// An edit can change every field, so a different title only affects order.
+export function legacyCandidates<T extends {id:string;title:string}>(rows:T[],source:string,title:string) {
+  return rows.filter(row=>row.id!==source && !isCopyId(row.id))
+    .sort((a,b)=>Number(b.title===title)-Number(a.title===title));
+}
+
+export function sameDraftFields(a:DraftFields,b:DraftFields) {
+  return a.title===b.title && a.body===b.body && a.author===b.author &&
+    a.description===b.description && a.authorMessage===b.authorMessage &&
+    a.authorIndentMode===b.authorIndentMode && (a.xHandle??'')===(b.xHandle??'') &&
+    (a.xUrl??'')===(b.xUrl??'');
+}
 export const sameCopy = (draft:Current, label:string) =>
   !isCopyId(draft.id) || (!!draft.copyLabel && draft.copyLabel===label);
 
