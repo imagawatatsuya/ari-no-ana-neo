@@ -422,13 +422,13 @@ export function noteReferences(body: string, includeInvalid = false) {
   for (const match of body.matchAll(reference)) {
     const { key, term } = sourceOf(match);
     if (key.length < 2 && !includeInvalid) continue;
-    result.push({ key, label: term ? rubyBase(term) : key.slice(1), hasTarget: !!term,
+    result.push({ key, term, label: term ? rubyBase(term) : key.slice(1), hasTarget: !!term,
       start: match.index!, end: match.index! + match[0].length });
   }
   return result;
 }
 
-function parseNotes(content: string, preview = false) {
+export function parseNotes(content: string, preview = false) {
   const source = content.replace(/\r\n?/g, '\n');
   const definitions = new Map<string, string>();
   const warnings: NoteIssue[] = [];

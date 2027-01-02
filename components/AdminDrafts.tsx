@@ -22,6 +22,7 @@ import { AuthorIndentModeControl } from './AuthorIndentModeControl';
 import { usePreviewReturn } from './usePreviewReturn';
 import { NearbyPreview } from './NearbyPreview';
 import { PreviewReturnButton } from './PreviewReturnButton';
+import { JournalPdfButton } from './JournalPdfButton';
 import { publicationErrors } from '../lib/manuscriptValidation';
 
 class DraftError extends Error {
@@ -1162,6 +1163,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       {preview && <ArticleProof layout={layout} title={fields.title} description={fields.description} content={fields.body} preview indentMode="author" authorIndentMode={fields.authorIndentMode}
             previewPosition={previewReturn.previewPosition} onPreviewEdit={uncertain || busy ? undefined : returnToEdit}
             onEditNote={busy || uncertain ? undefined : target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }}>
+          <JournalPdfButton manuscript={fields} />
           <AuthorInfo value={fields} preview />
         </ArticleProof>}
       {!preview && <NearbyPreview area={area} pointer={previewReturn.pointer} disabled={(busy && !autosaving) || uncertain} onPreview={() => { previewReturn.capture(); setPreview(true); setConfirm(false); }} />}

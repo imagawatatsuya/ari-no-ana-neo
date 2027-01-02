@@ -5,6 +5,7 @@ import { Novel, ReaderIndentMode } from '../types';
 import { formatDate, formatManuscriptPages } from '../utils';
 import { FootnoteRenderer, FootnoteMode } from './FootnoteRenderer';
 import { IndentModeControl } from './IndentModeControl';
+import { JournalPdfButton } from './JournalPdfButton';
 import { formatReaderBody } from '../services/jisageAdapter';
 import { BASE_PATH, navigate } from '../router';
 
@@ -44,6 +45,10 @@ export const RyuseigaiReader: React.FC<RyuseigaiReaderProps> = React.memo(({
         </button>
       </div>
 
+      <div className="journal-pdf-actions"><JournalPdfButton manuscript={{
+        title: novel.title, author: novel.author, description: novel.description,
+        body: novel.body, authorMessage: novel.authorMessage,
+      }} /></div>
       <div className="edition-info">{editions.updated} {editions.link}</div>
       <IndentModeControl
         mode={indentMode}

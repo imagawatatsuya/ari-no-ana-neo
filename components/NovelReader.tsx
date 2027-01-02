@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Novel, Comment, ReaderIndentMode } from '../types';
 import { calculateScore, formatDate, isCountedVote, resolveAuthorName, getCooldownRemainSec, markCooldown, cooldownErrorText, LAST_COMMENT_KEY } from '../utils';
 import { ArticleLayout } from './ArticleLayout';
+import { JournalPdfButton } from './JournalPdfButton';
 import { FootnoteMode, formatHeaderLength, FORMAT_HEADER, readerBodyContent } from './FootnoteRenderer';
 import { findBookmarkFragment, normalizeFragmentText } from '../lib/fragmentBookmark';
 import { formatReaderBody } from '../services/jisageAdapter';
@@ -330,6 +331,10 @@ export const NovelReader: React.FC<NovelReaderProps> = React.memo(({
         </button>
         {editions.link}
       </nav>
+      <div className="journal-pdf-actions">
+        <JournalPdfButton manuscript={{ title: novel.title, author: novel.author, description: novel.description,
+          body: novel.body, authorMessage: novel.authorMessage }} />
+      </div>
       {(bookmarkResumeMessage || bookmarkFeedback) && (
         <div className={bookmarkResumeMessage?'reader-bookmark-status':'reader-bookmark-status bookmark-feedback'} role="status" aria-live="polite">
           {bookmarkResumeMessage || bookmarkFeedback}

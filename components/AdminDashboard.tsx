@@ -18,6 +18,7 @@ import { formatReaderBody } from '../services/jisageAdapter';
 import { usePreviewReturn } from './usePreviewReturn';
 import { NearbyPreview } from './NearbyPreview';
 import { PreviewReturnButton } from './PreviewReturnButton';
+import { JournalPdfButton } from './JournalPdfButton';
 
 type FilterTab = 'drafts' | 'all' | 'published' | 'hidden' | 'archive' | 'trash';
 type EditFields = Pick<Novel, 'title' | 'description' | 'authorMessage' | 'author' | 'body' | 'xHandle' | 'xUrl'>;
@@ -486,6 +487,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         previewPosition={previewReturn.previewPosition} footnoteMode={footnoteMode}
         onPreviewEdit={directEdit && !busy && !awaitingRefresh ? returnToEdit : undefined}
         onEditNote={busy || awaitingRefresh ? undefined : target => { setPreview(false); apply(editPreviewNote(fields.body, target)); }}>
+          <JournalPdfButton manuscript={fields} />
           <AuthorInfo value={fields} preview />
         </ArticleProof>
         : preview ? <FootnoteRenderer content={fields.body} preview indentMode="author" authorIndentMode={novels.find(n => n.id === editingId)?.authorIndentMode} formatBody={formatReaderBody}
