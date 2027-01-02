@@ -18,6 +18,10 @@
 | 6 DB・認証・セキュリティ | `supabase/migrations/`、`services/supabaseClient.ts`、`scripts/security-policy.mjs`、`public/_headers` → `components/ProtectedView.tsx`、`lib/adminDraftCrypto.ts`、`scripts/check-security.mjs` | `node --import tsx --test tests.security.test.mjs tests.database.test.mjs`、`npx playwright test security.spec.ts` | 認証・可視性は `e2e/online.spec.ts`、互換性は `tests.supabase-compatibility.test.mjs`、復旧は `tests.rehearsal.test.mjs` と4・5 | 新規・旧DB移行、RLS・権限・セッション、CSP、バックアップと隔離復元。下記の運用検査も必須 |
 | 7 同期 | 本体の共有実装 → 単体 `sync-editor.mjs` の `files` と変換、`public/editor-source.json`、`verify-sync-patch.sh`。本体 `scripts/check-editor-sync.mjs` とCIが比較版を固定 | 単体 `node sync-editor.mjs --check`。反映確認と操作比較は下記 | 対象・依存・変換変更は許可リスト、パッチ制限、CIと検査スクリプトの固定先を照合。`e2e/online.spec.ts` 経由で `e2e/draft-layout.ts` を実行 | 同期元、生成物、比較した両SHA、配信候補を照合。版面・操作・保存の全比較 |
 
+### 学術論文PDF
+
+共有生成処理と注釈解析、閲覧・プレビューのボタン、書体を変更するときは分野1・2・4・7を確認する。生成内容と長注は `node --import tsx --test tests.journal-pdf.test.mjs`、実ダウンロードと通信は `npx playwright test e2e/journal-pdf.spec.ts --project chromium --project webkit`。単体版の同期検査とビルドも行う。版面は合成原稿のPDFを全頁目視する。詳細は [学術論文PDF](JOURNAL_PDF.md) を参照。
+
 ## 同期と症状別の絞り込み
 
 1. 単体の `--check` はローカルの許可対象・ハッシュ・固定依存などの整合性検査。最新版の証明にはならない。対象本体の先端を別途特定し、クリーンな単体の使い捨てコピーで `node sync-editor.mjs --check` → `node sync-editor.mjs ../ari-no-ana-neo` → `node sync-editor.mjs --check` → `git status --short` と `git diff --stat`。各段階の成功と差分を確認する。同期は指定した本体のコミット済みHEADを読む。未コミット修正は未検証。改行・参照型・import・配置を変換するため単純コピーや手修正は禁止。候補生成で差分が出れば元の単体は未反映。共有内容が同じなら記録SHAは古くてもよい。

@@ -2033,3 +2033,6 @@ select:focus-visible {
 .editions textarea {width:100%;display:block;box-sizing:border-box}
 dialog.editions button {min-height:44px;margin:.25em}
 .editions h1 {font-size:1.4em}
+.journal-pdf-actions { margin: 0.75rem 0; }
+.journal-pdf-control { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+.journal-pdf-control [role="alert"] { color: #b42318; }

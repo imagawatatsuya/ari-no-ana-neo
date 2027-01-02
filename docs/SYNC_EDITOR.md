@@ -36,6 +36,9 @@
 | `lib/formatLint.ts` | `lib/formatLint.ts` |
 | `assets/fonts/` の ari-novel-dashes、noto-serif-jp-dashes の2書体 | 同じパス |
 | `public/licenses/OFL-Noto-Serif-JP.txt` | `public/licenses/OFL-Noto-Serif-JP.txt` |
+| `shared/journalPdf.ts`、`public/fonts/journal-serif.woff` | `lib/journalPdf.ts`、同じ書体パス |
+
+PDF生成には両版で同じ固定版の PDFKit と Fontkit を使う。ボタンと取得処理は各アプリの固有UIに置く。書体の初回追加や変更は同期差分の容量制限を超えるため、単体版の手動PRで反映する。
 
 React 19 に合わせ、同期時に `AnnotationTools.tsx` と `ManuscriptEditor.tsx` のテキストエリアの参照型に `null` を加える。同期先の `sync-editor.mjs` が取得とステージを同じ許可リストで管理する。改行と参照型を調整した各ファイルの SHA-256、字下げライブラリの固定版、取り込み元コミットを `public/editor-source.json` に記録する。表示用ファイルに差分がないときは元コミットの記録を維持する。
 

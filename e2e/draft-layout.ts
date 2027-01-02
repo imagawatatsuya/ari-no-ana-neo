@@ -5,6 +5,8 @@ import { expect, test, webkit, type Page } from 'playwright/test';
 import {emptyDraft,sealManaged} from '../lib/adminDraftCrypto';
 import { resolve, sep } from 'node:path';
 import { readFileSync } from 'node:fs';
+import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { createCanvas } from '@napi-rs/canvas';
 
 const samples: Record<string,string> = JSON.parse(readFileSync(new URL('./fixtures/fragment-samples.json', import.meta.url), 'utf8'));
 
@@ -278,6 +280,41 @@ async function openStandalone(page: Page,title:string,content:string,fresh=false
   expect(await page.evaluate(()=>localStorage.getItem('ari_preview_editor_draft_v2'))).toBe(fresh?null:raw);
   return unexpected;
 }
+
+if(process.env.ARI_EDITOR_OUT) test('単体エディタ 学術論文PDFを手動生成する',async({page},testInfo)=>{
+  const body=['｜本文[^a]と｜補足[@b]。','[^a]: 脚注の説明。','[@b]: 傍注の説明。'].join('\n');
+  const unexpected=await openStandalone(page,'日本語PDF試験',body);
+  const requests:string[]=[];
+  page.on('request',r=>requests.push(r.url()));
+  await page.getByRole('button',{name:'プレビュー',exact:true}).click();
+  const button=page.getByRole('button',{name:'学術論文PDFをダウンロード'});
+  await expect(button).toBeVisible();
+  expect(requests.filter(url=>url.includes('journal-serif.woff'))).toEqual([]);
+  const download=page.waitForEvent('download');
+  await button.click();
+  const file=testInfo.outputPath('standalone-journal.pdf');
+  await (await download).saveAs(file);
+  const bytes=readFileSync(file);
+  expect(bytes.length).toBeLessThan(500000);
+  const pdf=await getDocument({data:new Uint8Array(bytes),isEvalSupported:false,useSystemFonts:false}).promise;
+  try {
+    const page=await pdf.getPage(1);
+    const content=await page.getTextContent();
+    const text=content.items.map(item=>'str' in item?item.str:'').join('');
+    expect(text).toContain('脚注の説明。');
+    expect(text).toContain('傍注の説明。');
+    const viewport=page.getViewport({scale:1});
+    const canvas=createCanvas(Math.ceil(viewport.width),Math.ceil(viewport.height));
+    const context=canvas.getContext('2d');
+    await page.render({canvas:canvas as unknown as HTMLCanvasElement,
+      canvasContext:context as unknown as CanvasRenderingContext2D,viewport}).promise;
+    const pixels=context.getImageData(54,75,320,150).data;
+    let dark=0;
+    for(let i=0;i<pixels.length;i+=4) if(pixels[i]<160&&pixels[i+1]<160&&pixels[i+2]<160) dark++;
+    expect(dark).toBeGreaterThan(500);
+  } finally { await pdf.destroy(); }
+  expect(unexpected).toEqual([]);
+});
 
 if(process.env.ARI_EDITOR_OUT) test('単体エディタで破損・競合・保存失敗時に元の原稿を保持する',async({page,context})=>{
   const key='ari_preview_editor_draft_v2';

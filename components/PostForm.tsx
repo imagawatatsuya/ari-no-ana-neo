@@ -11,6 +11,7 @@ import { formatReaderBody } from '../services/jisageAdapter';
 import { BASE_PATH, navigate } from '../router';
 import { FileInput, FileExports } from './ManuscriptFile';
 import { downloadFile } from '../lib/manuscriptFile';
+import { JournalPdfButton } from './JournalPdfButton';
 import { portableDraft } from '../lib/draftStorage';
 import { usePostDraft } from './usePostDraft';
 import { DelayedNotice } from './DelayedNotice';
@@ -511,6 +512,9 @@ export const PostForm: React.FC<PostFormProps> = ({ onPost, onComplete, leaveGua
         className={`post-form-panel${mode !== 'preview' ? ' post-form-panel--hidden' : ''}`}
         hidden={mode !== 'preview'}
        >
+         <div className="journal-pdf-actions"><JournalPdfButton manuscript={{
+           title, author: authorName, description, body, authorMessage,
+         }} /></div>
          <AuthorIndentModeControl
            mode={authorIndentMode}
            onChange={setAuthorIndentMode}
