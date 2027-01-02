@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from 'playwright/test';
+import { emptyDraft, sealManaged } from '../lib/adminDraftCrypto';
 
 type Row = {id:string; revision:number; body:string; label:string; trashedAt?:string; publishedId?:string};
 const api = 'http://127.0.0.1:54329/**';
@@ -8,7 +9,8 @@ const copy = (p:Page) => button(p,'別の下書きとして保存');
 
 // Only the server is shared. Neither authentication nor local storage is
 // transferred to the second device.
-for (const scenario of ['別端末','サイトデータ消去','未到達','同時作成','同時作成で別内容','ごみ箱','公開済み','追加複製','一覧取得失敗','同じ版番号で再作成'] as const) {
+for (const scenario of ['別端末','サイトデータ消去','未到達','同時作成','同時作成で別内容','ごみ箱','公開済み','追加複製','一覧取得失敗','同じ版番号で再作成',
+  '旧版別端末','旧版消去後改題','旧版同名別原稿','旧版ごみ箱','旧版公開済み','旧版破損','旧版未保存','旧版と新版'] as const) {
   test('下書きの端末間複製 '+scenario,async({page,browser,baseURL})=>{
     test.setTimeout(60000);
     const owner='00000000-0000-4000-8000-000000000001';
@@ -45,7 +47,7 @@ for (const scenario of ['別端末','サイトデータ消去','未到達','同�
         }
         case 'save':case 'autosave':
           updates.push(a.draft_id);
-          if(!row||row.revision!==a.expected_revision||a.publication?.expectedCopyLabel!==row.label)
+          if(!row||row.revision!==a.expected_revision||(row.id[14]==='8'&&a.publication?.expectedCopyLabel!==row.label))
             return route.fulfill({status:409,json:{code:'40001'}});
           row.revision++;row.body=a.encrypted_body;row.label=a.encrypted_label;
           return reply({id:row.id,revision:row.revision});
@@ -76,7 +78,20 @@ for (const scenario of ['別端末','サイトデータ消去','未到達','同�
     const original={...rows.get(source)!};
     if(scenario==='ごみ箱')rows.get(destination)!.trashedAt='2026-01-01';
     if(scenario==='公開済み')rows.get(destination)!.publishedId='published';
-    const cleared=scenario==='サイトデータ消去';
+    const legacy=scenario.startsWith('旧版');
+    const oldId=crypto.randomUUID();
+    const oldFields={...emptyDraft(),title:scenario==='旧版消去後改題'?'改題後':'端末間テスト',author:'架空',
+      body:scenario==='旧版消去後改題'||scenario==='旧版同名別原稿'?'別の内容':'元原稿'};
+    if(legacy){
+      // Pre-slot clients used an independent random ID and sealed both
+      // values with that ID. No source link survives on the server.
+      if(scenario!=='旧版と新版')rows.delete(destination);
+      const seal=(value:unknown,kind:string)=>sealManaged(value,'a'.repeat(64),JSON.stringify(['ari-draft-v1',owner,oldId,kind]));
+      rows.set(oldId,{id:oldId,revision:2,body:await seal(oldFields,'body'),
+        label:scenario==='旧版破損'?'ari2:broken':await seal(oldFields.title,'label'),
+        trashedAt:scenario==='旧版ごみ箱'?'2026-01-01':undefined,publishedId:scenario==='旧版公開済み'?'published':undefined});
+    }
+    const cleared=scenario==='サイトデータ消去'||scenario==='旧版消去後改題';
     const context=cleared?page.context():await browser.newContext({baseURL});
     if(cleared){
       const session=await context.newCDPSession(page);
@@ -92,10 +107,43 @@ for (const scenario of ['別端末','サイトデータ消去','未到達','同�
       await expect(body(next)).toHaveValue('元原稿');
       await expect(next.getByText(/複製の保存結果が未確認/)).toHaveCount(0);
       fail=scenario==='一覧取得失敗';
+      if(scenario==='旧版未保存')await body(next).fill('未保存の追記');
       await copy(next).click();
       await expect(copy(next)).toBeEnabled();
       expect(rows.get(source)).toEqual(original);
       expect(updates).toEqual([]);
+      if(legacy){
+        const panel=next.getByRole('group',{name:'複製元を確認できない下書き'});
+        await expect(panel).toBeVisible();
+        expect(creates).toHaveLength(2);
+        expect(rows.size).toBe(scenario==='旧版と新版'?3:2);
+        if(scenario==='旧版と新版')await expect(next.getByRole('group',{name:'保存済みの複製'})).toBeVisible();
+        if(scenario==='旧版破損'||scenario==='旧版ごみ箱'||scenario==='旧版公開済み'){
+          await expect(panel).toContainText(scenario==='旧版破損'?'復号できません':scenario.slice(2));
+          await expect(button(next,'候補を開く')).toHaveCount(0);
+          return;
+        }
+        await expect(panel).toContainText(oldFields.title);
+        await button(next,'内容を照合').click();
+        await expect(panel).toContainText(oldFields.body==='元原稿'&&scenario!=='旧版未保存'?'編集内容と一致':'編集内容と異なります');
+        if(scenario==='旧版未保存'){
+          await expect(button(next,'候補を開く')).toBeDisabled();
+          await expect(body(next)).toHaveValue('未保存の追記');
+        }else if(scenario==='旧版同名別原稿'){
+          await button(next,'もう1件複製する').click();
+          await expect.poll(()=>rows.size).toBe(3);
+          await expect(copy(next)).toBeEnabled();
+          expect(creates[2]).toBe(destination);
+        }else{
+          await button(next,'候補を開く').click();
+          await expect(panel).toBeHidden();
+          await expect(body(next)).toHaveValue(oldFields.body);
+        }
+        expect(creates).toHaveLength(scenario==='旧版同名別原稿'?3:2);
+        expect(updates).toEqual([]);
+        expect(rows.get(source)).toEqual(original);
+        return;
+      }
       expect(rows.size).toBe(2);
       if(scenario==='未到達'||scenario.startsWith('同時作成')){
         expect(creates).toEqual([source,destination,destination]);
