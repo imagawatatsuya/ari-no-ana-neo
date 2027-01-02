@@ -120,12 +120,18 @@ for (const scenario of ['別端末','サイトデータ消去','未到達','同�
         }
         if(scenario==='追加複製'){
           await button(next,'もう1件複製する').click();
+          await expect.poll(()=>rows.size).toBe(3);
+          await expect(copy(next)).toBeEnabled();
           await expect(next.locator('.draft-state')).toContainText('保存済み');
           expect(new Set(creates).size).toBe(3);
           expect(rows.size).toBe(3);
           return;
         }
         await panel.getByRole('button',{name:/複製を開く/}).click();
+        // The source and destination may have identical text. The panel
+        // disappears only once the decrypted destination becomes current.
+        await expect(panel).toBeHidden();
+        await expect(copy(next)).toBeEnabled();
         await expect(body(next)).toHaveValue(scenario==='別端末'?'複製だけの変更':'元原稿');
       }
       if(scenario==='同じ版番号で再作成') rows.get(destination)!.label='replacement';
