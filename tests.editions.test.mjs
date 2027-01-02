@@ -61,7 +61,7 @@ test('public editions, private transitions, comments and exceptional powers',asy
     insert into auth.sessions values ('${sid}','${owner}');
     set role authenticated;
     select set_config('request.jwt.claim.sub','${owner}',false);select set_config('request.jwt.claims',jsonb_build_object('session_id','${sid}')::text,false);`);
- await t.test('admin publication, correction, clear and edition restore',async()=>{
+ await t.test('admin publication, correction, clear and edition restore',async ctx=>{
    await db.exec(`reset role;
     insert into vault.decrypted_secrets values ('${sid}',repeat('a',64));
     insert into draft_internal.keyring values ('${owner}','${sid}',repeat('x',129),sha256(convert_to(repeat('a',64),'UTF8')));
@@ -70,6 +70,23 @@ test('public editions, private transitions, comments and exceptional powers',asy
     select set_config('request.jwt.claims',jsonb_build_object('session_id','${sid}','amr',jsonb_build_array(jsonb_build_object('method','password','timestamp',extract(epoch from now())::bigint)))::text,false)`);
    const cipher='ari2:-----BEGIN PGP MESSAGE-----fixture';
    const call=async(sql,params)=>(await db.query('select public.'+sql+' as v',params)).rows[0].v;
+   await ctx.test('a recycled copy slot rejects stale writes under the row lock',async()=>{
+     const id='00000000-0000-8000-8000-000000000004';
+     const create=label=>call("admin_draft_action('create',$1,null,$2,$2)",[id,label]);
+     const change=(action,rev,label)=>call("admin_draft_action($1,$2,$3,$4,$4,null,null,$5)",
+       [action,id,rev,cipher+'next',JSON.stringify({expectedCopyLabel:label})]);
+     await create(cipher);
+     await change('trash',1,cipher);
+     await change('delete',2,cipher);
+     await create(cipher+'new');
+     for(const action of ['save','autosave','publish','trash'])
+       await assert.rejects(change(action,1,cipher),{code:'40001'});
+     await assert.rejects(change('save',1,undefined),{code:'40001'});
+     await change('trash',1,cipher+'new');
+     for(const action of ['delete','restore']) await assert.rejects(change(action,2,cipher),{code:'40001'});
+     await change('restore',2,cipher+'new');
+     assert.equal((await change('save',3,cipher+'new')).revision,4);
+   });
    const d=await call("admin_draft_action('create',null,null,$1,$1)",[cipher]);
    const base={title:'test',body:'body',author:'管理人',authorIndentMode:'none'};
    const profile=profileFields('@abc');
