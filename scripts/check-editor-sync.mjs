@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 
 const dir=resolve('.e2e/editor-check');
 const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
-const expected='52a70d2846d3345d1162dd9b5629e6d739e98d7e';
+const expected='57ee53d0e6b6e115a776965deec9314dc7301b43';
 if(git('-C',dir,'rev-parse','HEAD')!==expected || git('-C',dir,'status','--porcelain'))
   throw Error('Expected a clean pinned editor checkout');
 // The pin can predate shared changes already merged into the PR base.
