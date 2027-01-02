@@ -25,10 +25,12 @@
 3. 開発中は次のように絞れる。いずれも本体ルート。単体分だけ手順2の環境を使う。
 
 - 長文ポップアップは `npx playwright test -g "長い脚注を読んでから番号を押せる"`（通常の読書・投稿）と `npx playwright test --project online -g "単体エディタ 長い脚注"`。`e2e/footnote-hit.ts` が両端・中央のヒット判定、末尾スクロール、Esc、再表示中の実クリック、復帰を検査する。
-- 作品の固定バーは `npx playwright test reader-toolbar.spec.ts fragment-reading.spec.ts note-return.spec.ts`。幅320〜1920px、幅320pxで32・36・40・48pxの文字拡大と0・2・3pxの文字間隔（本文の横溢れと各ボタンの収まり）、通常文字サイズの一段表示、三桁の版番号、入力対象の大きさ、スクロール中の「戻る」の位置、設定を閉じた後の復帰、長い脚注・しおりの遮蔽を検査する。しおり再開は幅960px以下で下部専用領域、広い画面で上部バーに収まり、追従中の長い傍注・脚注・文字拡大・再開・解除で遮蔽がないことを確認する。分野1・2・5・6・7にも従い、非表示・失権時にバーと履歴を残さない。変更前後は[閲覧バーの測定手順](DEVELOPMENT.md#閲覧バーの測定手順)で比較する。
+- 作品の固定バーは `npx playwright test reader-toolbar.spec.ts fragment-reading.spec.ts note-return.spec.ts`。幅320〜1920px、幅320pxで32・36・40・48pxの文字拡大と0・2・3pxの文字間隔（本文の横溢れと各ボタンの収まり）、しおりなしの320×256pxでの本文表示とフォーカス移動、通常文字サイズの一段表示、三桁の版番号、入力対象の大きさ、スクロール中の「戻る」の位置、設定を閉じた後の復帰、長い脚注・しおりの遮蔽を検査する。しおり再開は幅960px以下で下部専用領域、広い画面で上部バーに収まり、追従中の長い傍注・脚注・文字拡大・再開・解除で遮蔽がないことを確認する。分野1・2・5・6・7にも従い、非表示・失権時にバーと履歴を残さない。変更前後は[閲覧バーの測定手順](DEVELOPMENT.md#閲覧バーの測定手順)で比較する。
 - 広い画面の傍注は `npx playwright test note-return.spec.ts -g "傍注の復帰"` と単体の対応試験。参照元が見えるときは末尾の復帰ボタンを非表示、長い傍注のスクロール途中で参照元が画面外なら表示、再び見えれば非表示、フォーカス中の維持・元位置復帰を確認する。
 - 「本文へ」直前の余白は `npx playwright test note-return.spec.ts -g "本文へを表示しても"`。375×667を含む6幅で表示前後の最終行差1px以内、横溢れなし、タッチ時の高さ44px以上と復帰を確認する。
 - 単体の初回案内なら `npx playwright test --project online -g "単体エディタ 初回案内"`。320・1366pxで案内、ダイアログ、フォーカス、空原稿の保護を確認する。
+
+- 複製は `npx playwright test --project online -g "原稿の自動復旧と施錠 copy"` の4件で、応答消失・追記・未到達・内容不一致を検査する。作成ID、更新先と版、元原稿への自動保存停止を確認する。
 
 - 管理者下書きの初回保存からの再試行は `npx playwright test --project online -g "原稿の自動復旧と施錠 retry"`。全14件で書き込み回数、更新元の版、原稿保持を確認する。初回の応答消失・追記・競合・未作成に加え、連続した応答消失、更新の未到達、別の暗号文、確認済み原稿の消失、作成・更新が遅れて確定して競合応答も失われた場合を含む。
 
@@ -41,7 +43,7 @@
 
 ## 公開条件（全分野共通）
 
-- 両リポジトリで対象コミットの完全なPR CIを必須とする。本体 `.github/workflows/ci.yml` は Linux・Windows の `npm ci`、`npm audit --audit-level=moderate`、`npm test`、`npm run build`、`node scripts/check-release.mjs`、Chromium・WebKit導入と `npm run test:e2e`、Linux PRの固定単体版検査・ビルド・比較まで確認する。
+- 両リポジトリで対象コミットの完全なPR CIを必須とする。本体 `.github/workflows/ci.yml` は Linux・Windows の `npm ci`、`npm audit --audit-level=moderate`、`npm test`、`npm run build`、`node scripts/check-release.mjs`、Chromium・WebKit導入と `npm run test:e2e`、Linux PRの固定単体版への毎回のHEAD同期・検査・ビルド・比較まで確認する。
 - 単体 `.github/workflows/check.yml` はLinuxでパッチの許可・拒否、依存導入・監査、同期検査、Lint、ビルド、本体との全比較。自動同期時の `.github/workflows/sync-from-neo.yml` の候補検査・先端再確認と、配信時の `.github/workflows/main.yml` の再検査も維持する。同期差分なし、配信成功、監視結果だけでは完全CIを代替できない。
 - PRの固定版や相手の既定ブランチ、配信時の再取得先は候補とずれ得る。実際に検査された両SHAと対象を照合し、対象ペアでの全比較も必須。異なるコミットの成功、未実行、対象0件、予期しないスキップ・中断は合格にしない。想定スキップも条件と件数を確認し、未確認なら公開を止める。
 - CI外でも [同期ガイド](SYNC_EDITOR.md)・単体保守ガイドの必須確認を維持。PC・スマホ（iPhone 8相当375×667を含む）、ライト・ダーク、Chromium・WebKitで両アプリの組版と操作を目視・実操作で比較。キーボード、タッチ、読み上げ用の名前、フォーカス、コントラスト、拡大時の欠け、原稿保全も確認する。画面幅の模擬と実機の結果を区別する。

@@ -29,7 +29,7 @@ class DraftError extends Error {
 import {managedKey,decodeLabels,type Entry,type NamedEntry} from '../lib/managedKeys';
 type Reply = { trashedAt?: string | null; id: string; revision: number; body: string; label: string; novelId?: string; publishedId: string | null };
 type SentDraft = { revision: number; fingerprint: string; version: number };
-type PendingCreate = { id: string; sent: SentDraft[]; base?: SentDraft };
+type PendingCreate = { id: string; source: Current | null; sent: SentDraft[]; base?: SentDraft };
 // Keep only small fingerprints when multiple requests may still commit the same revision.
 async function draftFingerprint(body: string, label: string) {
   const bytes = new TextEncoder().encode(JSON.stringify([body, label]));
@@ -120,6 +120,8 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
   const [writer] = useState(() => ({ current: draftWriter(userId) }));
   // The last confirmed revision and the next write are the only two expected states.
   const pendingCreate = useRef<PendingCreate>();
+  // Object identity scopes a copy retry to this opening of the source draft.
+  const pendingCopy = () => !!current && pendingCreate.current?.source === current;
   const resumed = useRef<Resume>();
   const [before, setBefore] = useState<{ fields: DraftFields; revision: number }>();
   const [masked, setMasked] = useState(() => document.hidden);
@@ -369,7 +371,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     const valid = () => generation.current === g;
     try { await fn(valid); } catch (e) {
       if (valid() && dirtyRef.current) setSaveFailed(true);
-      if (valid() && e instanceof DraftError && e.code === 'conflict' && currentRef.current && !op.current) {
+      if (valid() && e instanceof DraftError && e.code === 'conflict' && currentRef.current && !op.current && !pendingCopy()) {
         reason.current = 'conflict'; durable.current = false; void preserve();
         const id = currentRef.current.id;
         setSaveFailed(true); setConfirm(false); setPreview(false);
@@ -536,11 +538,17 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     if (!proposal && recovering && !window.confirm('確認した復旧内容を保存しますか？')) return null;
     const version = editVersion.current;
     if (target && entries.some(e => e.id === target.id && e.damaged)) throw new Error('復号できない原稿には上書きできません。');
+    // An uncertain copy must never cause autosave or navigation to update its source.
+    if (target && pendingCopy()) {
+      if (automatic || !accept || !window.confirm('複製の保存結果が未確認です。元の下書きに保存しますか？')) return null;
+      pendingCreate.current = undefined;
+    }
     setMessage('サーバーに保存中…');
-    // Repeated attempts to save the same unsaved recovery must not create multiple copies.
-    const id = target?.id ?? (current ? crypto.randomUUID() : resumed.current?.local.createId ?? writer.current.createId);
+    const id = target?.id ?? (current ? (pendingCopy() ? pendingCreate.current!.id : crypto.randomUUID())
+      : resumed.current?.local.createId ?? writer.current.createId);
     const secret = passwordRef.current;
-    const attempt = !target && !current && pendingCreate.current?.id === id ? pendingCreate.current : undefined;
+    const attempt = !target && pendingCreate.current?.id === id && pendingCreate.current.source === current
+      ? pendingCreate.current : undefined;
     let confirmed: Reply | undefined;
     let expectedRevision = target?.revision ?? null;
     let base: SentDraft | undefined;
@@ -572,14 +580,14 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
       sealManaged(snapshot, secret, context(id, 'body')),
       sealManaged(snapshot.title, secret, context(id, 'label')),
     ]);
-    const fingerprint = !target && !current && !confirmed ? await draftFingerprint(body, label) : undefined;
+    const fingerprint = !target && !confirmed ? await draftFingerprint(body, label) : undefined;
     if (!valid()) return null;
     const write = (revision: number | null): Promise<Reply> => {
       if (fingerprint) {
         const nextRevision = (revision ?? 0) + 1;
         const sent = attempt?.sent.filter(item => item.revision === nextRevision) ?? [];
         sent.push({ revision: nextRevision, fingerprint, version });
-        pendingCreate.current = { id, base, sent };
+        pendingCreate.current = { id, source:current, base, sent };
       }
       return call(revision !== null ? (automatic ? 'autosave' : 'save') : 'create', {
         draft_id: id, expected_revision: revision, encrypted_body: body, encrypted_label: label,
@@ -677,7 +685,7 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     return () => window.clearInterval(timer);
   }, [unlocked, dirty]);
   useEffect(() => {
-    if (!unlocked || masked || !dirty || busy || composing || confirm || saveFailed || recovering) return;
+    if (!unlocked || masked || !dirty || busy || composing || confirm || saveFailed || recovering || pendingCopy()) return;
     const timer = window.setTimeout(() => {
       if (suspended.current || fieldsRef.current !== fields || !dirtyRef.current) return;
       void run(async valid => { await save(valid, fields, current, true); }, true);
@@ -983,7 +991,8 @@ export function AdminDrafts({ onEditArticle, request, userId, onPublished, leave
     <p role={saveFailed||backupFailed?"alert":"status"}>{autosaving && message==='サーバーに保存中…'
       ? <DelayedNotice fallback="未保存の変更があります。">{message}</DelayedNotice>
       : <>{message} {dirty && (busy && !autosaving ? '処理中…' : '未保存の変更があります。')}</>}
-      {saveFailed && dirty && !busy && ' 自動保存を一時停止しました。「下書き保存」で再試行してください。'}</p>
+      {!busy && (pendingCopy() ? ' 複製の保存結果が未確認です。「別の下書きとして保存」で再試行してください。' :
+        saveFailed && dirty && ' 自動保存を一時停止しました。「下書き保存」で再試行してください。')}</p>
     {backup && <DelayedNotice pending={backup==='端末に暗号化して退避中…'}><p role={backupFailed?'alert':'status'}>{backup}</p></DelayedNotice>}
     {dirty && (backupFailed || saveFailed) && <div role="group" aria-label="原稿の救出">
       <button disabled={busy || uncertain} onClick={()=>void preserve()}>退避を再試行</button>
