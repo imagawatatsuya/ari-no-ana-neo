@@ -25,12 +25,15 @@ export function JournalPdfButton({ manuscript }: { manuscript: JournalManuscript
     try {
       // Only the button loads the generator and the public font. The manuscript
       // and resulting PDF remain in this browser.
-      const [generator, response] = await Promise.all([
+      const [generator, response, mediumResponse] = await Promise.all([
         import('../shared/journalPdf'),
         fetch('/fonts/journal-serif.woff', { signal: controller.signal }),
+        manuscript.body.includes('太字') ? fetch('/fonts/journal-serif-medium.woff', { signal: controller.signal }) : undefined,
       ]);
       if (!response.ok) throw new Error('PDF用の書体を読み込めませんでした。');
-      const bytes = await generator.createJournalPdf(manuscript, new Uint8Array(await response.arrayBuffer()));
+      if (mediumResponse && !mediumResponse.ok) throw new Error('PDF用の強調書体を読み込めませんでした。');
+      const bytes = await generator.createJournalPdf(manuscript, new Uint8Array(await response.arrayBuffer()),
+        { mediumFont: mediumResponse ? new Uint8Array(await mediumResponse.arrayBuffer()) : undefined });
       if (controller.signal.aborted) return;
       if (document.hidden) {
         setState('idle');
@@ -60,7 +63,7 @@ export function JournalPdfButton({ manuscript }: { manuscript: JournalManuscript
   if (masked) return null;
   return <span className="journal-pdf-control">
     <button type="button" className="classic-button" disabled={state === 'working' || !manuscript.body.trim()}
-      onClick={() => void download()}>学術論文PDFをダウンロード</button>
+      onClick={() => void download()}>印刷向けPDFをダウンロード</button>
     <span role={state === 'error' ? 'alert' : message ? 'status' : undefined} aria-live="polite">{message}</span>
   </span>;
 }

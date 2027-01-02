@@ -36,7 +36,7 @@
 | `lib/formatLint.ts` | `lib/formatLint.ts` |
 | `assets/fonts/` の ari-novel-dashes、noto-serif-jp-dashes の2書体 | 同じパス |
 | `public/licenses/OFL-Noto-Serif-JP.txt` | `public/licenses/OFL-Noto-Serif-JP.txt` |
-| `shared/journalPdf.ts`、`public/fonts/journal-serif.woff` | `lib/journalPdf.ts`、同じ書体パス |
+| `shared/journalPdf.ts`、`public/fonts/journal-serif.woff`、`public/fonts/journal-serif-medium.woff` | `lib/journalPdf.ts`、同じ書体パス |
 
 PDF生成には両版で同じ固定版の PDFKit と Fontkit を使う。ボタンと取得処理は各アプリの固有UIに置く。書体の初回追加や変更は同期差分の容量制限を超えるため、単体版の手動PRで反映する。
 

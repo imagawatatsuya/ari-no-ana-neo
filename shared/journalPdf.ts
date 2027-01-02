@@ -15,9 +15,9 @@ type Reference = { offset: number; note: Note };
 type Style = { start: number; end: number; kind: FormatKind };
 type Paragraph = { text: string; kind: 'body' | 'heading' | 'subheading' | 'minor' | 'quote' | 'title' | 'meta';
   refs: Reference[]; styles?: Style[] };
-type Line = { text: string; x: number; size: number; height: number; refs: Note[]; styles: Style[] };
+type Line = { text: string; x: number; size: number; height: number; refs: Note[]; styles: Style[]; spacing?: number };
 type PendingNote = { note: Note; lines: string[]; offset: number };
-type PlacedLine = { text: string; x: number; y: number; size: number; styles?: Style[] };
+type PlacedLine = { text: string; x: number; y: number; size: number; styles?: Style[]; spacing?: number };
 type Page = {
   body: PlacedLine[];
   foot: string[];
@@ -44,10 +44,23 @@ const LEFT = 54;
 const RIGHT = 48;
 const TOP = 66;
 const BOTTOM = 782;
-const SIDE_W = 112;
-const SIDE_GAP = 16;
-const NOTE_SIZE = 8.5;
-const NOTE_LEADING = 13;
+export type JournalProfile = 'current' | 'standard' | 'readable';
+export type JournalLayoutSettings = {
+  body: number; note: number; title: number; heading: number; subheading: number; minor: number; meta: number;
+  bodyLeading: number; noteLeading: number; sideWidth: number; sideGap: number;
+  left: number; right: number; top: number; bottom: number; justify: boolean;
+};
+const mm = (value: number) => value * 72 / 25.4;
+// Print dimensions are in PDF points. Profiles remain internal until a settings UI is added.
+export const journalProfiles = {
+  current: { body: 11, note: 8.5, title: 19, heading: 15, subheading: 13, minor: 12, meta: 10,
+    bodyLeading: 18, noteLeading: 13, sideWidth: 112, sideGap: 16, left: LEFT, right: RIGHT, top: TOP, bottom: BOTTOM, justify: false },
+  standard: { body: 12.5, note: 11, title: 20, heading: 16, subheading: 14, minor: 13, meta: 11.5,
+    bodyLeading: 20, noteLeading: 17, sideWidth: mm(47), sideGap: mm(6), left: mm(20), right: mm(18), top: mm(23), bottom: 841.89 - mm(23), justify: true },
+  readable: { body: 14, note: 12, title: 22, heading: 18, subheading: 16, minor: 14.5, meta: 12.5,
+    bodyLeading: 24, noteLeading: 20, sideWidth: mm(50), sideGap: mm(6), left: mm(20), right: mm(18), top: mm(23), bottom: 841.89 - mm(23), justify: true },
+} satisfies Record<JournalProfile, JournalLayoutSettings>;
+type Profile = JournalLayoutSettings;
 const FOOT_MAX = 14;
 const FOOT_RULE_GAP = 12;
 
@@ -159,10 +172,10 @@ function wrap(doc: PDFKit.PDFDocument, text: string, width: number, size: number
   return lines;
 }
 
-function noteLines(doc: PDFKit.PDFDocument, note: Note, width: number) {
+function noteLines(doc: PDFKit.PDFDocument, note: Note, width: number, profile: Profile) {
   const prefix = note.kind === 'foot' ? '[' + note.index + '] ' : '傍' + note.index + '　';
   return (prefix + note.text).split('\n').flatMap(line => {
-    const rows = wrap(doc, line, width, NOTE_SIZE).map(row => row.text.trimEnd());
+    const rows = wrap(doc, line, width, profile.note).map(row => row.text.trimEnd());
     return rows.length ? rows : [''];
   });
 }
@@ -192,14 +205,16 @@ function takeFoot(incoming: PendingNote[], fresh: PendingNote[], referenced = ne
   return { rows, pending };
 }
 
-function bodyLimit(footCount: number) {
-  return BOTTOM - (footCount ? footCount * NOTE_LEADING + FOOT_RULE_GAP : 0);
+function bodyLimit(footCount: number, profile: Profile) {
+  return profile.bottom - (footCount ? footCount * profile.noteLeading + FOOT_RULE_GAP : 0);
 }
 
 // Page placement is limited to coordinating already wrapped PDFKit lines.
 // Long notes continue on following pages and never cover the body or each other.
-function paginate(doc: PDFKit.PDFDocument, paragraphs: Paragraph[], hasSide: boolean) {
-  const bodyWidth = PAGE_W - LEFT - RIGHT - (hasSide ? SIDE_W + SIDE_GAP : 0);
+function paginate(doc: PDFKit.PDFDocument, paragraphs: Paragraph[], hasSide: boolean, profile: Profile) {
+  const { left: LEFT, top: TOP, bottom: BOTTOM, sideWidth: SIDE_W, sideGap: SIDE_GAP,
+    note: NOTE_SIZE, noteLeading: NOTE_LEADING } = profile;
+  const bodyWidth = PAGE_W - LEFT - profile.right - (hasSide ? SIDE_W + SIDE_GAP : 0);
   const pages: Page[] = [];
   let footQueue: PendingNote[] = [];
   const sideQueue: PendingNote[] = [];
@@ -207,7 +222,7 @@ function paginate(doc: PDFKit.PDFDocument, paragraphs: Paragraph[], hasSide: boo
   let pageFresh: PendingNote[] = [];
   const cache = new Map<string, string[]>();
   const getLines = (note: Note) => {
-    if (!cache.has(note.id)) cache.set(note.id, noteLines(doc, note, note.kind === 'foot' ? bodyWidth : SIDE_W));
+    if (!cache.has(note.id)) cache.set(note.id, noteLines(doc, note, note.kind === 'foot' ? bodyWidth : SIDE_W, profile));
     return cache.get(note.id)!;
   };
   const fillSide = (page: Page, anchor: number) => {
@@ -251,13 +266,14 @@ function paginate(doc: PDFKit.PDFDocument, paragraphs: Paragraph[], hasSide: boo
         .filter(note => !pageIncoming.some(p => p.note.id === note.id))
         .map(note => ({ note, lines: getLines(note), offset: 0 }))];
       const foot = newFeet.length ? takeFoot(pageIncoming, fresh, ids) : { rows: page.foot, pending: footQueue };
-      if (page.y + line.height <= bodyLimit(foot.rows.length) || !page.body.length) {
+      if (page.y + line.height <= bodyLimit(foot.rows.length, profile) || !page.body.length) {
         page.foot = foot.rows;
         footQueue = foot.pending;
         pageFresh = fresh;
         newFeet.forEach(n => page.feet.add(n.id));
         const y = page.y;
-        page.body.push({ text: line.text, x: LEFT + line.x, y, size: line.size, styles: line.styles });
+        page.body.push({ text: line.text, x: LEFT + line.x, y, size: line.size, styles: line.styles,
+          spacing: line.spacing });
         page.y += line.height;
         const sides = line.refs.filter(n => n.kind === 'side');
         sideQueue.push(...sides.map(note => ({ note, lines: getLines(note), offset: 0 })));
@@ -272,25 +288,41 @@ function paginate(doc: PDFKit.PDFDocument, paragraphs: Paragraph[], hasSide: boo
       if (page.body.length) page.y = Math.min(BOTTOM, page.y + 8);
       continue;
     }
-    const size = paragraph.kind === 'title' ? 19 : paragraph.kind === 'heading' ? 15 :
-      paragraph.kind === 'subheading' ? 13 : paragraph.kind === 'minor' ? 12 :
-      paragraph.kind === 'meta' ? 10 : 11;
-    const height = paragraph.kind === 'title' ? 29 : paragraph.kind === 'heading' ? 24 :
-      paragraph.kind === 'subheading' ? 21 : paragraph.kind === 'minor' ? 19 :
-      paragraph.kind === 'meta' ? 16 : 18;
-    const indent = paragraph.kind === 'body' && !/^[\s　]/u.test(paragraph.text) ? 11 : 0;
+    const size = paragraph.kind === 'body' || paragraph.kind === 'quote' ? profile.body : profile[paragraph.kind];
+    const height = paragraph.kind === 'body' || paragraph.kind === 'quote' ? profile.bodyLeading :
+      profile === journalProfiles.current ? ({ title: 29, heading: 24, subheading: 21, minor: 19, meta: 16 })[paragraph.kind] : Math.ceil(size * 1.5);
+    const indent = paragraph.kind === 'body' && !/^[\s　]/u.test(paragraph.text) ? profile.body : 0;
     const inset = paragraph.kind === 'quote' ? 18 : 0;
-    const rows = wrap(doc, paragraph.text, bodyWidth - inset * 2, size, indent);
+    let rows = wrap(doc, paragraph.text, bodyWidth - inset * 2, size, indent);
+    if (profile.justify && ['heading', 'subheading', 'minor', 'title'].includes(paragraph.kind)) {
+      // Ask PDFKit to rewrap slightly earlier when a heading ends in a very short line.
+      for (let reduction = 1; rows.length > 1 && [...rows[rows.length - 1].text.trim()].length < 4 && reduction <= 4; reduction++) {
+        rows = wrap(doc, paragraph.text, bodyWidth - inset * 2 - size * reduction, size, indent);
+      }
+    }
+    if (profile.justify && ['heading', 'subheading', 'minor', 'title'].includes(paragraph.kind) &&
+      page.body.length && page.y + rows.length * height + 2 * profile.bodyLeading + 6 > bodyLimit(page.foot.length, profile)) {
+      page = newPage();
+    }
     let refIndex = 0;
     let start = 0;
-    for (const row of rows) {
+    for (const [rowIndex, row] of rows.entries()) {
       const refs: Note[] = [];
       while (refIndex < paragraph.refs.length && paragraph.refs[refIndex].offset < row.end) {
         refs.push(paragraph.refs[refIndex++].note);
       }
       const styles = (paragraph.styles ?? []).filter(s => s.start < row.end && s.end > start)
         .map(s => ({ ...s, start: Math.max(0, s.start - start), end: Math.min(row.text.trimEnd().length, s.end - start) }));
-      place({ text: row.text.trimEnd(), x: row.x + inset, size, height, refs, styles });
+      const text = row.text.trimEnd();
+      // Limit expansion to a small fraction of an em. PDFKit measures and draws the text.
+      const gaps = [...text].length - 1;
+      const width = bodyWidth - inset * 2 - row.x;
+      doc.fontSize(size);
+      const spare = width - doc.widthOfString(text);
+      const spacing = profile.justify && ['body', 'quote'].includes(paragraph.kind) &&
+        rowIndex < rows.length - 1 && gaps > 0 && spare > 0
+        ? Math.min(spare / gaps, size * 0.12) : 0;
+      place({ text, x: row.x + inset, size, height, refs, styles, spacing });
       start = row.end;
     }
     if (refIndex !== paragraph.refs.length) throw new Error('注の参照位置を配置できませんでした。');
@@ -300,10 +332,26 @@ function paginate(doc: PDFKit.PDFDocument, paragraphs: Paragraph[], hasSide: boo
   return { pages, bodyWidth };
 }
 
-export async function createJournalPdf(input: JournalManuscript, fontBytes: Uint8Array): Promise<Uint8Array> {
+export async function createJournalPdf(input: JournalManuscript, fontBytes: Uint8Array,
+  options: { profile?: JournalProfile; mediumFont?: Uint8Array } = {}): Promise<Uint8Array> {
+  const profile = journalProfiles[options.profile ?? 'standard'];
   const face = createFont(fontBytes as Buffer);
   if (!('hasGlyphForCodePoint' in face)) throw new Error('PDF用の書体を読み込めませんでした。');
   const paragraphs = journalParagraphs(input);
+  if (options.profile !== 'current' && paragraphs.some(p => p.styles?.some(s => s.kind === '太字'))) {
+    if (!options.mediumFont) throw new Error('PDF用の強調書体が必要です。');
+    const medium = createFont(options.mediumFont as Buffer);
+    if (!('hasGlyphForCodePoint' in medium)) throw new Error('PDF用の強調書体を読み込めませんでした。');
+    for (const p of paragraphs) for (const s of p.styles ?? []) {
+      if (s.kind !== '太字') continue;
+      for (const ch of p.text.slice(s.start, s.end)) {
+        const cp = ch.codePointAt(0)!;
+        if (cp >= 32 && cp !== 0x200d && !(cp >= 0xfe00 && cp <= 0xfe0f) &&
+          !(cp >= 0xe0100 && cp <= 0xe01ef) && !medium.hasGlyphForCodePoint(cp))
+          throw new Error('PDF用の強調書体にない文字があります（' + ch + '）。');
+      }
+    }
+  }
   const missing = new Set<string>();
   for (const text of [...paragraphs.map(p => p.text), ...paragraphs.flatMap(p => p.refs.map(r => r.note.text))]) {
     for (const ch of text) {
@@ -330,11 +378,13 @@ export async function createJournalPdf(input: JournalManuscript, fontBytes: Uint
   try {
     doc.font(fontBytes as Buffer);
     const hasSide = paragraphs.some(p => p.refs.some(r => r.note.kind === 'side'));
-    const { pages, bodyWidth } = paginate(doc, paragraphs, hasSide);
+    const { pages, bodyWidth } = paginate(doc, paragraphs, hasSide, profile);
+    const { left: LEFT, right: RIGHT, bottom: BOTTOM, sideGap: SIDE_GAP,
+      note: NOTE_SIZE, noteLeading: NOTE_LEADING } = profile;
     const draw = (line: PlacedLine, color: string) => {
       doc.fontSize(line.size).fillColor(color);
       if (!line.styles?.length) {
-        doc.text(line.text, line.x, line.y, { lineBreak: false });
+        doc.text(line.text, line.x, line.y, { lineBreak: false, characterSpacing: line.spacing || 0 });
         return;
       }
       const boundaries = [...new Set([0, line.text.length, ...line.styles.flatMap(s => [s.start, s.end])])]
@@ -347,17 +397,21 @@ export async function createJournalPdf(input: JournalManuscript, fontBytes: Uint
         const bold = kinds.includes('太字');
         const underline = kinds.some(k => k.includes('傍点'));
         doc.save();
-        if (bold) doc.lineWidth(0.25).strokeColor(color);
-        doc.text(text, x, line.y, { lineBreak: false, stroke: bold, fill: true,
-          underline, strike: kinds.includes('取消線') });
+        const medium = bold && options.profile !== 'current' && options.mediumFont;
+        if (medium) doc.font(medium as Buffer);
+        if (bold && options.profile === 'current') doc.lineWidth(0.25).strokeColor(color);
+        doc.text(text, x, line.y, { lineBreak: false, stroke: bold && options.profile === 'current', fill: true,
+          characterSpacing: line.spacing || 0, underline,
+          strike: kinds.includes('取消線') });
+        x += doc.widthOfString(text, { characterSpacing: line.spacing || 0 });
         doc.restore();
-        x += doc.widthOfString(text);
+        doc.font(fontBytes as Buffer);
       }
     };
     pages.forEach((page, i) => {
       if (i) doc.addPage({ size: [PAGE_W, PAGE_H], margin: 0 });
       doc.font(fontBytes as Buffer);
-      draw({ text: '文章アリの穴 NEO', x: LEFT, y: 30, size: 9 }, '#555555');
+      draw({ text: '文章アリの穴 NEO', x: LEFT, y: 30, size: profile.justify ? 10.5 : 9 }, '#555555');
       doc.strokeColor('#888888').lineWidth(0.5).moveTo(LEFT, 49).lineTo(PAGE_W - RIGHT, 49).stroke();
       page.body.forEach(line => draw(line, '#171717'));
       if (page.foot.length) {
@@ -371,7 +425,10 @@ export async function createJournalPdf(input: JournalManuscript, fontBytes: Uint
           .lineTo(x, page.side[page.side.length - 1].y + NOTE_LEADING - 2).stroke();
         page.side.forEach(line => draw(line, '#444444'));
       }
-      draw({ text: String(i + 1), x: PAGE_W / 2 - 5, y: 803, size: 9 }, '#555555');
+      const folioSize = profile.justify ? 10.5 : 9;
+      doc.fontSize(folioSize);
+      draw({ text: String(i + 1), x: profile.justify ? (PAGE_W - doc.widthOfString(String(i + 1))) / 2 : PAGE_W / 2 - 5,
+        y: 803, size: folioSize }, '#555555');
     });
     doc.end();
     return await completed;
