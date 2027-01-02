@@ -389,6 +389,8 @@ for (const width of [390,1366]) test('delayed correction and failed refresh ' + 
 
 for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','new','stale','same','active','lostCreate','trash','published',
   'copyLost','copyEdited','copyMissing','copyMismatch',
+  'copyReload','copyClosed','copyReloadMissing','copyReloadEdited','copyReloadMismatch','copyStorage',
+  'copyReloadUpdate','copyOtherTab',
   'retryCreate','retryEdited','retryStale','retryMismatch','retryMissing','retryRace',
   'retryTwice','retryTriple','retryNotCommitted','retryDifferent','retryRaceTwice','retryGone',
   'retryLateInsert','retryLateUpdate'] as const) test(
@@ -454,7 +456,7 @@ for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','
           }
           if (retryCreate || (copying && original)) {
             writes.push({action:a.action,draft_id:a.draft_id,expected_revision:a.expected_revision});
-            if (scenario==='copyMissing' && writes.length===1) return route.abort();
+            if ((scenario==='copyMissing'||scenario==='copyReloadMissing') && writes.length===1) return route.abort();
             if (scenario==='retryMissing' && writes.length===1) return route.abort();
             if (scenario==='retryNotCommitted' && writes.length===2) return route.abort();
             // The earlier request committed after GET. The conflict response is lost too.
@@ -468,6 +470,8 @@ for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','
           if (a.action==='autosave') await delaySave?.();
           if (fail) return route.fulfill({ status: 403, json: { message: 'denied' } });
           saved = { id: a.draft_id, label: a.encrypted_label, body: a.encrypted_body, revision: (saved?.revision ?? 0)+1 };
+          if (scenario==='copyClosed' && writes.length===1) return; // close while the reply is outstanding
+          if (scenario==='copyReloadUpdate' && writes.length===2) return route.abort();
           if (copying && writes.length===1) return route.abort();
           if (scenario==='retryLateUpdate' && writes.length===1) firstRevision = saved;
           if (scenario==='retryLateUpdate' && writes.length===2) return route.abort();
@@ -527,7 +531,113 @@ for (const scenario of ['publish','autosave',375,1366,'resume375','resume1366','
     }
     if (copying) {
       const copy=button('別の下書きとして保存');
+      const other=scenario==='copyOtherTab' ? await page.context().newPage() : undefined;
+      if (other) {
+        other.on('dialog',d=>void d.accept());
+        await other.goto('/admin?draft=new');
+        await other.locator('.draft-choice').first().click();
+        await expect(other.getByRole('button',{name:'別の下書きとして保存'})).toBeEnabled();
+        await page.bringToFront();
+      }
+      if (scenario==='copyStorage') {
+        await page.evaluate(()=>{
+          const open=IDBFactory.prototype.open;
+          IDBFactory.prototype.open=function(name,version){
+            if(name.includes('ari-draft-copy')) throw Error('unavailable');
+            return open.call(this,name,version);
+          };
+        });
+        await copy.click();
+        await expect(copy).toBeEnabled();
+        expect(writes).toHaveLength(0);
+        await expect(state).toContainText('複製記録');
+        return;
+      }
+      if (scenario==='copyReloadEdited') await body.fill('複製だけの編集');
       await copy.click();
+      if (other) {
+        await expect(copy).toBeEnabled();
+        await other.bringToFront();
+        await other.locator('.admin-drafts textarea[aria-label="本文"]').fill('別タブの独立した編集');
+        await expect(other.locator('.draft-state')).toContainText('複製記録',{timeout:12000});
+        expect(writes).toHaveLength(1);
+        await other.getByRole('button',{name:'別の下書きとして保存'}).click();
+        await expect(other.getByRole('button',{name:'別の下書きとして保存'})).toBeEnabled();
+        await expect(other.locator('.draft-state')).toContainText('複製記録');
+        expect(writes).toHaveLength(1);
+        await other.close();
+        return;
+      }
+      if (scenario==='copyClosed'||scenario.startsWith('copyReload')) {
+        await expect.poll(()=>writes.length).toBe(1);
+        const id=writes[0].draft_id;
+        const context=page.context();
+        let next=page;
+        if (scenario==='copyClosed') {
+          await page.close();
+          next=await context.newPage();
+          next.on('dialog',d=>void d.accept());
+          await next.goto('/admin?draft=new');
+        } else {
+          await expect(copy).toBeEnabled();
+          if (scenario==='copyReloadUpdate') {
+            await body.fill('応答が消えた更新');
+            await copy.click();
+            await expect(copy).toBeEnabled();
+            expect(writes).toHaveLength(2);
+          }
+          if (scenario==='copyReloadMismatch') saved!.body='different';
+          await page.reload();
+          const enter=button('＋ 新しい原稿');
+          if (!page.url().includes('draft=new')) await enter.click();
+        }
+        const retry=next.getByRole('button',{name:'別の下書きとして保存',exact:true});
+        await expect(next.getByRole('button',{name:'下書き保存',exact:true})).toBeEnabled({timeout:15000});
+        if (!await retry.count()) await next.getByRole('button',{name:/複製元を開く/}).click();
+        const status=next.locator('.draft-state');
+        await expect(status).toContainText('複製の保存結果が未確認');
+        if (scenario==='copyReloadEdited') {
+          await next.waitForTimeout(5500); // A restored edit must not autosave to the source.
+          await expect(status).toContainText('複製の保存結果が未確認');
+        }
+        const records=()=>next.evaluate(async()=>{
+          const req=indexedDB.open('ari-draft-copy-v1');
+          const db=await new Promise<IDBDatabase>((resolve,reject)=>{
+            req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+          });
+          const all=db.transaction('drafts').objectStore('drafts').getAll();
+          db.close();
+          return new Promise<string[]>((resolve,reject)=>{
+            all.onsuccess=()=>resolve(all.result.map(row=>JSON.stringify(row)));all.onerror=()=>reject(all.error);
+          });
+        });
+        const rows=await records();
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).not.toMatch(/合成原稿|架空の初稿|複製だけの編集|応答が消えた更新/);
+        expect(rows[0]).not.toContain(id);
+        const updated=scenario==='copyReloadUpdate';
+        expect(writes).toHaveLength(updated?2:1);
+        await retry.click();
+        await expect(retry).toBeEnabled();
+        const create={action:'create',draft_id:id,expected_revision:null};
+        expect(writes).toEqual(scenario==='copyReloadMissing'?[create,create]:
+          updated?[create,{action:'save',draft_id:id,expected_revision:1}]:[create]);
+        if (scenario==='copyReloadMismatch') {
+          await expect(status).toContainText('上書きせず');
+          expect(await records()).toEqual(rows);
+          return;
+        }
+        await expect(status).toContainText('保存済み');
+        expect(await records()).toHaveLength(0);
+        await expect(status).not.toContainText('複製の保存結果が未確認');
+        const editor=next.locator('.admin-drafts textarea[aria-label="本文"]');
+        await expect(editor).toHaveValue(scenario==='copyReloadEdited'?'複製だけの編集':updated?'応答が消えた更新':'架空の初稿');
+        await editor.fill('再開後の追記');
+        await next.getByRole('button',{name:'下書き保存',exact:true}).click();
+        await expect(status).toContainText('保存済み');
+        expect(writes[writes.length-1]).toEqual({action:'save',draft_id:id,expected_revision:updated?2:1});
+        return;
+      }
       await expect(copy).toBeEnabled();
       expect(writes).toHaveLength(1);
       const id=writes[0].draft_id;
